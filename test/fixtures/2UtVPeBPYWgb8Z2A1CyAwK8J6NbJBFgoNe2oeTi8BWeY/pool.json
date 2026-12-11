@@ -1,0 +1,113 @@
+{
+  "data": {
+    "data": {
+      "id": "solana_2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj",
+      "type": "pool",
+      "attributes": {
+        "base_token_price_usd": "0.0000186307303546229190186899618979383522925651827044175789002105498",
+        "base_token_price_native_currency": "0.000000334958263160532",
+        "quote_token_price_usd": "139.945125566766450399755134268020059563869000515702700085024503",
+        "quote_token_price_native_currency": "2.46416934615914",
+        "base_token_price_quote_token": "0.0000001359315112",
+        "quote_token_price_base_token": "7356645.93823787",
+        "address": "2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj",
+        "name": "KOSMO / SPCXx",
+        "pool_name": "KOSMO / SPCXx",
+        "pool_fee_percentage": null,
+        "pool_created_at": "2026-12-07T02:05:42Z",
+        "fdv_usd": "18630.73035",
+        "market_cap_usd": null,
+        "price_change_percentage": {
+          "m5": "0",
+          "m15": "0",
+          "m30": "0",
+          "h1": "0",
+          "h6": "3.947",
+          "h24": "26.695"
+        },
+        "transactions": {
+          "m5": {
+            "buys": 0,
+            "sells": 0,
+            "buyers": 0,
+            "sellers": 0,
+            "unique_traders": 0
+          },
+          "m15": {
+            "buys": 0,
+            "sells": 0,
+            "buyers": 0,
+            "sellers": 0,
+            "unique_traders": 0
+          },
+          "m30": {
+            "buys": 0,
+            "sells": 0,
+            "buyers": 0,
+            "sellers": 0,
+            "unique_traders": 0
+          },
+          "h1": {
+            "buys": 0,
+            "sells": 0,
+            "buyers": 0,
+            "sellers": 0,
+            "unique_traders": 0
+          },
+          "h6": {
+            "buys": 4,
+            "sells": 3,
+            "buyers": 3,
+            "sellers": 3,
+            "unique_traders": 5
+          },
+          "h24": {
+            "buys": 32,
+            "sells": 31,
+            "buyers": 23,
+            "sellers": 13,
+            "unique_traders": 25
+          }
+        },
+        "volume_usd": {
+          "m5": "0.0",
+          "m15": "0.0",
+          "m30": "0.0",
+          "h1": "0.0",
+          "h6": "121.3518248393",
+          "h24": "1884.7544521593"
+        },
+        "reserve_in_usd": "9855.7861",
+        "locked_liquidity_percentage": "100.0",
+        "launchpad_details": {
+          "graduation_percentage": 71.45,
+          "completed": false,
+          "completed_at": null,
+          "migrated_destination_pool_address": null
+        }
+      },
+      "relationships": {
+        "base_token": {
+          "data": {
+            "id": "solana_2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY",
+            "type": "token"
+          }
+        },
+        "quote_token": {
+          "data": {
+            "id": "solana_Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+            "type": "token"
+          }
+        },
+        "dex": {
+          "data": {
+            "id": "meteora-dbc",
+            "type": "dex"
+          }
+        }
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/pools/2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj",
+  "fetchedAt": "2026-12-11T19:36:22.212Z"
+}

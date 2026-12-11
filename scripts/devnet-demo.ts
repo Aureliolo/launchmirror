@@ -3,6 +3,7 @@
 //   ... create-token [mint]    creates the demo mint unless one is passed or saved in deployments/devnet.json
 //   ... sign <mint>            signs one update memo for the mint
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { URL } from 'node:url';
 import {
   balanceLamports,
   DEMO_NAME,

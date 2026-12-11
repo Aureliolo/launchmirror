@@ -1,5 +1,6 @@
 // Records the RPC fixtures under test/fixtures/rpc. Needs a mainnet memo transaction signature as argv 2.
 import { mkdir, writeFile } from 'node:fs/promises';
+import { URL } from 'node:url';
 import { rpcCall } from '../src/shared/solana';
 import { inspectMint, verifySignature } from '../src/worker/verify';
 

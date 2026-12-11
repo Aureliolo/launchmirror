@@ -17,7 +17,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "lib": ["ES2023"],
-    "types": ["node"]
+    "types": ["node", "@cloudflare/workers-types"]
   },
   "include": ["scripts", "vite.config.ts"]
 }

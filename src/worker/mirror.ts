@@ -38,13 +38,13 @@ function obj(value: unknown): Json | undefined {
     : undefined;
 }
 
-function dig(value: unknown, ...path: string[]): unknown {
+export function dig(value: unknown, ...path: string[]): unknown {
   let current = value;
   for (const key of path) current = obj(current)?.[key];
   return current;
 }
 
-function num(value: unknown): number | undefined {
+export function num(value: unknown): number | undefined {
   const n = typeof value === 'string' ? Number(value) : value;
   return typeof n === 'number' && Number.isFinite(n) && value !== ''
     ? n

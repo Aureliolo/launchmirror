@@ -1,0 +1,250 @@
+import type { Figure, Source } from '../shared/evidence';
+import { percentileRank } from '../shared/rank';
+import { cachedGet, withinRateLimit } from './cache';
+import { CoinGeckoError, type CgEnv } from './coingecko';
+import {
+  cohortCacheKey,
+  cohortQuery,
+  halfWindowFor,
+  MAX_HALF_WINDOW_MINUTES,
+  MAX_PAGES,
+  MEGAFILTER,
+  MIN_LIQUIDITY_USD,
+  MINUTE_MS,
+  PAGE_SIZE,
+} from './cohort-query';
+import { dig, num } from './mirror';
+
+const MIN_PEERS = 10;
+const MAX_REFINES = 4;
+const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export interface CohortEnv extends CgEnv {
+  readonly WATCH: KVNamespace;
+}
+
+export interface CohortResult {
+  readonly pool: string;
+  readonly dex: string;
+  readonly window: { readonly from: string; readonly to: string };
+  readonly peers: Figure;
+  /** True when pools remain past MAX_PAGES, so the peers are the newest pools of the window only. A capped read that never reaches the token is not ranked. */
+  readonly truncated: boolean;
+  /** Where the token's own values came from. Each rank figure's source is the peer list. */
+  readonly ownSource: Source;
+  /** Empty when the cohort is too small to rank. */
+  readonly ranks: readonly Figure[];
+  readonly status: 'ranked' | 'too_small';
+}
+
+interface PoolMetrics {
+  readonly address: string;
+  readonly createdAtMs: number;
+  readonly liquidity: number | undefined;
+  readonly values: Readonly<Record<MetricId, number | undefined>>;
+}
+
+const METRICS = [
+  ['liquidity', 'Liquidity (USD)'],
+  ['volume24h', '24h volume (USD)'],
+  ['fdv', 'Fully diluted value (USD)'],
+  ['transactions24h', '24h transactions'],
+  ['uniqueTraders24h', '24h unique traders'],
+  ['priceChange24h', '24h price change'],
+] as const;
+type MetricId = (typeof METRICS)[number][0];
+
+function parsePool(raw: unknown): PoolMetrics | undefined {
+  const address = dig(raw, 'attributes', 'address');
+  const createdAtMs = Date.parse(
+    String(dig(raw, 'attributes', 'pool_created_at')),
+  );
+  if (typeof address !== 'string' || Number.isNaN(createdAtMs))
+    return undefined;
+  const attr = (...path: string[]) => dig(raw, 'attributes', ...path);
+  const buys = num(attr('transactions', 'h24', 'buys'));
+  const sells = num(attr('transactions', 'h24', 'sells'));
+  const liquidity = num(attr('reserve_in_usd'));
+  return {
+    address,
+    createdAtMs,
+    liquidity,
+    values: {
+      liquidity,
+      volume24h: num(attr('volume_usd', 'h24')),
+      fdv: num(attr('fdv_usd')),
+      transactions24h:
+        buys === undefined || sells === undefined ? undefined : buys + sells,
+      uniqueTraders24h: num(attr('transactions', 'h24', 'unique_traders')),
+      priceChange24h: num(attr('price_change_percentage', 'h24')),
+    },
+  };
+}
+
+function windowName(minutes: number): string {
+  if (minutes === 1) return '1 minute';
+  if (minutes % 60 !== 0) return `${String(minutes)} minutes`;
+  const hours = minutes / 60;
+  return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+}
+
+function describe(
+  dex: string,
+  count: number,
+  halfMinutes: number,
+  truncated: boolean,
+): string {
+  const what = `${dex} pools launched within ${windowName(halfMinutes)} of yours with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  return truncated
+    ? `the newest ${String(count)} of the ${what}`
+    : `${String(count)} ${what}`;
+}
+
+/**
+ * Peers are pools on the token's own dex created within a window either side
+ * of the token's pool with at least $1,000 liquidity. The window starts at 12
+ * hours and narrows to what the page cap can read in full, down to 1 minute.
+ * The dex and creation time come from the pool, not the caller. The API
+ * measures the window from its own now, so each page reads the clock again to
+ * keep the same absolute window while paging.
+ */
+export async function buildCohort(
+  env: CohortEnv,
+  poolAddress: string,
+  fetchFn: typeof fetch = fetch,
+  clock: () => Date = () => new Date(),
+): Promise<CohortResult> {
+  if (!ADDRESS.test(poolAddress))
+    throw new RangeError('pool is not a Solana address');
+  const own = await cachedGet(
+    env.WATCH,
+    env,
+    `/onchain/networks/solana/pools/${poolAddress}`,
+    {},
+    fetchFn,
+  );
+  const ownRaw = dig(own.data, 'data');
+  const ownPool = parsePool(ownRaw);
+  const dex = dig(ownRaw, 'relationships', 'dex', 'data', 'id');
+  if (!ownPool || typeof dex !== 'string')
+    throw new CoinGeckoError(502, own.endpoint);
+
+  let fetchedAt: string | undefined;
+  const readPage = async (half: number, page: number) => {
+    const response = await cachedGet(
+      env.WATCH,
+      env,
+      MEGAFILTER,
+      cohortQuery(dex, ownPool.createdAtMs, clock(), page, half),
+      fetchFn,
+      cohortCacheKey(dex, ownPool.createdAtMs, page, half),
+    );
+    fetchedAt ??= response.fetchedAt;
+    const list = dig(response.data, 'data');
+    return (Array.isArray(list) ? (list as unknown[]) : []).flatMap(
+      (row) => parsePool(row) ?? [],
+    );
+  };
+
+  // The widest window's newest page is far from the token, so the density is re-read near it.
+  let half = MAX_HALF_WINDOW_MINUTES;
+  for (let refine = 0; refine < MAX_REFINES; refine += 1) {
+    const first = await readPage(half, 1);
+    if (first.length < PAGE_SIZE) break;
+    const next = halfWindowFor(first.map((p) => p.createdAtMs));
+    if (next >= half) break;
+    half = next;
+  }
+
+  const fromMs = ownPool.createdAtMs - half * MINUTE_MS;
+  const toMs = ownPool.createdAtMs + half * MINUTE_MS;
+  const peers = new Map<string, PoolMetrics>();
+  let full = false;
+  let oldestReadMs = Infinity;
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const rows = await readPage(half, page);
+    for (const pool of rows) {
+      oldestReadMs = Math.min(oldestReadMs, pool.createdAtMs);
+      if (
+        pool.liquidity !== undefined &&
+        pool.liquidity >= MIN_LIQUIDITY_USD &&
+        pool.address !== poolAddress &&
+        pool.createdAtMs >= fromMs &&
+        pool.createdAtMs <= toMs
+      )
+        peers.set(pool.address, pool);
+    }
+    full = rows.length === PAGE_SIZE;
+    if (!full) break;
+  }
+  // A full last page may also be the end of the window, so one more page tells.
+  const truncated = full && (await readPage(half, MAX_PAGES + 1)).length > 0;
+
+  const source = {
+    endpoint: MEGAFILTER,
+    fetchedAt: fetchedAt ?? clock().toISOString(),
+  };
+  // Newest first: a capped read that never got back to the token holds only later pools.
+  const missesToken = truncated && oldestReadMs > ownPool.createdAtMs;
+  const peerList = [...peers.values()];
+  const ranks: Figure[] = [];
+  for (const [id, label] of METRICS) {
+    const value = ownPool.values[id];
+    if (value === undefined) continue;
+    const others = peerList.flatMap((p) => p.values[id] ?? []);
+    if (missesToken || others.length < MIN_PEERS) continue;
+    const percentile = percentileRank(value, others);
+    if (percentile === null) continue;
+    ranks.push({
+      id: `cohort.${id}.percentile`,
+      value: percentile,
+      label: `${label} percentile among ${describe(dex, others.length, half, truncated)}`,
+      unit: 'percentile',
+      source,
+    });
+  }
+  return {
+    pool: poolAddress,
+    dex,
+    window: {
+      from: new Date(fromMs).toISOString(),
+      to: new Date(toMs).toISOString(),
+    },
+    peers: {
+      id: 'cohort.peers',
+      value: peerList.length,
+      label: describe(dex, peerList.length, half, truncated),
+      unit: 'pools',
+      source,
+    },
+    truncated,
+    ownSource: { endpoint: own.endpoint, fetchedAt: own.fetchedAt },
+    ranks,
+    status: ranks.length > 0 ? 'ranked' : 'too_small',
+  };
+}
+
+export async function handleCohort(
+  request: Request,
+  env: CohortEnv,
+  fetchFn: typeof fetch = fetch,
+): Promise<Response> {
+  const pool = new URL(request.url).searchParams.get('pool');
+  if (!pool || !ADDRESS.test(pool))
+    return Response.json({ error: 'pool is required' }, { status: 400 });
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (!withinRateLimit(ip))
+    return Response.json({ error: 'rate limited' }, { status: 429 });
+  try {
+    return Response.json(await buildCohort(env, pool, fetchFn));
+  } catch (error) {
+    if (error instanceof CoinGeckoError && error.status === 404)
+      return Response.json({ error: 'pool not found' }, { status: 404 });
+    if (error instanceof CoinGeckoError)
+      return Response.json(
+        { error: 'upstream unavailable' },
+        { status: error.status === 429 ? 503 : 502 },
+      );
+    throw error;
+  }
+}

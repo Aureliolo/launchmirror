@@ -20,15 +20,16 @@ export function cacheKey(
   return `cg:${path}?${parts.join('&')}`;
 }
 
-/** A hit returns the original fetchedAt, so figures never claim a fresher source than they have. */
+/** keyQuery names the cached request when the query itself carries values that change every call. A hit returns the original fetchedAt, so figures never claim a fresher source than they have. */
 export async function cachedGet(
   kv: KVNamespace,
   env: CgEnv,
   path: string,
   query: Readonly<Record<string, string | number>> = {},
   fetchFn: typeof fetch = fetch,
+  keyQuery: Readonly<Record<string, string | number>> = query,
 ): Promise<CgResponse> {
-  const key = cacheKey(path, query);
+  const key = cacheKey(path, keyQuery);
   const hit = await kv.get<CgResponse | { missing: number }>(key, 'json');
   if (hit && 'missing' in hit) throw new CoinGeckoError(hit.missing, path);
   if (hit) return hit;

@@ -1,6 +1,7 @@
 import { handleWatch, runAll } from './watch';
 import { handleMirror } from './mirror';
 import { handleVerify } from './verify';
+import { handleCohort } from './cohort';
 
 export interface Env {
   readonly CG_API_KEY: string;
@@ -18,6 +19,8 @@ export default {
       return handleMirror(request, env);
     if (request.method === 'GET' && pathname === '/api/verify')
       return handleVerify(request);
+    if (request.method === 'GET' && pathname === '/api/cohort')
+      return handleCohort(request, env);
     return Response.json({ error: 'not found' }, { status: 404 });
   },
   scheduled(_controller, env, ctx) {

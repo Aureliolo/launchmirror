@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { cgGet, cgGetAllPages, type CgResponse } from '../src/worker/coingecko';
+import { cgGet, type CgResponse } from '../src/worker/coingecko';
+import { buildCohort, type CohortEnv } from '../src/worker/cohort';
 
 const mint = process.argv[2];
 const key = process.env['CG_API_KEY'];
@@ -31,25 +32,43 @@ await save(
   await cgGet(env, `${token}/holders_chart`, { days: 30 }),
 );
 
-// The launch week is the 168 hours centred on the main pool's creation time.
-const pool = (
-  pools.data as {
-    data: {
-      relationships: { dex: { data: { id: string } } };
-      attributes: { pool_created_at: string };
-    }[];
-  }
-).data[0];
-if (!pool) throw new Error('Token has no pools');
-const ageHours =
-  (Date.now() - Date.parse(pool.attributes.pool_created_at)) / 3_600_000;
-await save(
-  'megafilter',
-  await cgGetAllPages(env, '/onchain/pools/megafilter', {
-    networks: 'solana',
-    dexes: pool.relationships.dex.data.id,
-    pool_created_hour_min: Math.max(0, Math.floor(ageHours - 84)),
-    pool_created_hour_max: Math.ceil(ageHours + 84),
-    sort: 'reserve_in_usd_desc',
-  }),
+const poolAddress = (
+  pools.data as { data: { attributes: { address: string } }[] }
+).data[0]?.attributes.address;
+if (!poolAddress) throw new Error('Token has no pools');
+const own = await cgGet(env, `/onchain/networks/solana/pools/${poolAddress}`);
+await save('pool', own);
+// Runs the Worker's own cohort build and keeps every megafilter reply it reads, so tests replay the same calls.
+const calls: { search: string; data: unknown }[] = [];
+const store = new Map<string, string>();
+const memoryKv = {
+  get: (k: string) => {
+    const v = store.get(k);
+    return Promise.resolve(v === undefined ? null : JSON.parse(v));
+  },
+  put: (k: string, v: string) => {
+    store.set(k, v);
+    return Promise.resolve();
+  },
+} as unknown as CohortEnv['WATCH'];
+const recordingFetch = (async (url: URL, init?: RequestInit) => {
+  const response = await fetch(url, init);
+  if (url.pathname.endsWith('/megafilter'))
+    calls.push({ search: url.search, data: await response.clone().json() });
+  return response;
+}) as typeof fetch;
+const times: string[] = [];
+await buildCohort(
+  { ...env, WATCH: memoryKv },
+  poolAddress,
+  recordingFetch,
+  () => {
+    const now = new Date();
+    times.push(now.toISOString());
+    return now;
+  },
+);
+await writeFile(
+  `${dir}/megafilter.json`,
+  JSON.stringify({ times, calls }, null, 2) + '\n',
 );
