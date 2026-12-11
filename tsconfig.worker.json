@@ -21,5 +21,6 @@
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/worker", "src/shared", "test"]
+  "include": ["src/worker", "src/shared", "test"],
+  "exclude": ["test/web"]
 }

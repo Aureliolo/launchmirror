@@ -1,0 +1,128 @@
+{
+  "mint": "D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump",
+  "name": "Sailor",
+  "symbol": "Sailor",
+  "image": "https://assets.geckoterminal.com/b0eo21zwmif8707ybfkvwylenmlw",
+  "launchpad": {
+    "dexId": "pump-fun",
+    "graduated": false
+  },
+  "mainPool": {
+    "address": "8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy",
+    "dex": "pump-fun",
+    "createdAt": "2026-12-07T21:27:50Z"
+  },
+  "figures": [
+    {
+      "id": "price_usd",
+      "value": 0.000008716255193,
+      "label": "Price",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "fdv_usd",
+      "value": 8716.2340166996,
+      "label": "Fully diluted value",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "liquidity_usd",
+      "value": 5258.8754,
+      "label": "Liquidity",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "volume_24h_usd",
+      "value": 2490.8269424486,
+      "label": "Volume 24h",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "price_change_24h_pct",
+      "value": 31.53,
+      "label": "Price change 24h",
+      "unit": "%",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "buys_24h",
+      "value": 55,
+      "label": "Buys 24h",
+      "unit": "trades",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "sells_24h",
+      "value": 25,
+      "label": "Sells 24h",
+      "unit": "trades",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "unique_traders_24h",
+      "value": 41,
+      "label": "Unique traders 24h",
+      "unit": "wallets",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
+      "id": "holders_count",
+      "value": 41,
+      "label": "Holders",
+      "unit": "wallets",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info",
+        "fetchedAt": "2026-12-11T19:12:25.853Z"
+      }
+    },
+    {
+      "id": "top10_holder_share_pct",
+      "value": 88.88860000000001,
+      "label": "Top 10 holder share",
+      "unit": "%",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders",
+        "fetchedAt": "2026-12-11T19:12:25.866Z"
+      }
+    },
+    {
+      "id": "gt_score",
+      "value": 27.27272727272727,
+      "label": "GT Score",
+      "unit": "points",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info",
+        "fetchedAt": "2026-12-11T19:12:25.853Z"
+      }
+    }
+  ],
+  "skipped": []
+}

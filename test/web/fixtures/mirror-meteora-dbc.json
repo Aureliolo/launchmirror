@@ -1,0 +1,128 @@
+{
+  "mint": "2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY",
+  "name": "Kosmo the Corgi",
+  "symbol": "KOSMO",
+  "image": null,
+  "launchpad": {
+    "dexId": "meteora-dbc",
+    "graduated": false
+  },
+  "mainPool": {
+    "address": "2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj",
+    "dex": "meteora-dbc",
+    "createdAt": "2026-12-07T02:05:42Z"
+  },
+  "figures": [
+    {
+      "id": "price_usd",
+      "value": 0.00001863073035,
+      "label": "Price",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "fdv_usd",
+      "value": 18630.73035,
+      "label": "Fully diluted value",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "liquidity_usd",
+      "value": 9943.2073,
+      "label": "Liquidity",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "volume_24h_usd",
+      "value": 2188.893328848,
+      "label": "Volume 24h",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "price_change_24h_pct",
+      "value": 31.4,
+      "label": "Price change 24h",
+      "unit": "%",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "buys_24h",
+      "value": 35,
+      "label": "Buys 24h",
+      "unit": "trades",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "sells_24h",
+      "value": 33,
+      "label": "Sells 24h",
+      "unit": "trades",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "unique_traders_24h",
+      "value": 26,
+      "label": "Unique traders 24h",
+      "unit": "wallets",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "holders_count",
+      "value": 40,
+      "label": "Holders",
+      "unit": "wallets",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info",
+        "fetchedAt": "2026-12-11T19:12:25.868Z"
+      }
+    },
+    {
+      "id": "top10_holder_share_pct",
+      "value": 80.21570000000001,
+      "label": "Top 10 holder share",
+      "unit": "%",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders",
+        "fetchedAt": "2026-12-11T19:12:25.870Z"
+      }
+    },
+    {
+      "id": "gt_score",
+      "value": 13.706493506493509,
+      "label": "GT Score",
+      "unit": "points",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info",
+        "fetchedAt": "2026-12-11T19:12:25.868Z"
+      }
+    }
+  ],
+  "skipped": []
+}

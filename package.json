@@ -27,6 +27,7 @@
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^26.6.12",
     "eslint": "^10.16.0",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

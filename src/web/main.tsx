@@ -1,8 +1,6 @@
 import { render } from 'preact';
-
-function App() {
-  return <h1>Launchmirror</h1>;
-}
+import { App } from './app';
+import './style.css';
 
 const root = document.getElementById('app');
 if (root) render(<App />, root);

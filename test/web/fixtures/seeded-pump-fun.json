@@ -1,0 +1,72 @@
+[
+  {
+    "day": "2026-12-07",
+    "seeded": true,
+    "holders": {
+      "id": "holders.seeded.2026-12-07",
+      "value": 160,
+      "label": "Holders (seeded from CoinGecko history)",
+      "unit": "holders",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+        "fetchedAt": "2026-12-11T19:12:25.867Z"
+      }
+    }
+  },
+  {
+    "day": "2026-12-08",
+    "seeded": true,
+    "holders": {
+      "id": "holders.seeded.2026-12-08",
+      "value": 156,
+      "label": "Holders (seeded from CoinGecko history)",
+      "unit": "holders",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+        "fetchedAt": "2026-12-11T19:12:25.867Z"
+      }
+    }
+  },
+  {
+    "day": "2026-12-09",
+    "seeded": true,
+    "holders": {
+      "id": "holders.seeded.2026-12-09",
+      "value": 38,
+      "label": "Holders (seeded from CoinGecko history)",
+      "unit": "holders",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+        "fetchedAt": "2026-12-11T19:12:25.867Z"
+      }
+    }
+  },
+  {
+    "day": "2026-12-10",
+    "seeded": true,
+    "holders": {
+      "id": "holders.seeded.2026-12-10",
+      "value": 35,
+      "label": "Holders (seeded from CoinGecko history)",
+      "unit": "holders",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+        "fetchedAt": "2026-12-11T19:12:25.867Z"
+      }
+    }
+  },
+  {
+    "day": "2026-12-11",
+    "seeded": true,
+    "holders": {
+      "id": "holders.seeded.2026-12-11",
+      "value": 35,
+      "label": "Holders (seeded from CoinGecko history)",
+      "unit": "holders",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+        "fetchedAt": "2026-12-11T19:12:25.867Z"
+      }
+    }
+  }
+]
