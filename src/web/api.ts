@@ -43,28 +43,15 @@ export interface WatchData {
   readonly alerts: readonly Alert[];
 }
 
-export type SignerMatch =
-  'update_authority' | 'mint_authority' | 'creator' | 'none';
-
-export interface VerifyResult {
-  readonly mint: string;
-  readonly cluster: Cluster;
-  readonly signature: string;
-  readonly memo: { readonly mint: string; readonly textHash: string };
-  readonly textHash: string;
-  readonly signer: string;
-  readonly signerMatches: SignerMatch;
-  readonly textMatches: boolean | null;
-  readonly note: string;
-}
-
-/** Wallet signing sits behind this so src/web/sign.ts can be wired in with one line in app.tsx. */
+/** Wallet signing sits behind this so tests can swap in a fake. */
 export interface WalletChoice {
   readonly name: string;
 }
 
 export interface MemoSigner {
   readonly wallets: () => readonly WalletChoice[];
+  /** Calls back when a wallet registers or leaves, and returns the unsubscribe. */
+  readonly onWalletsChange?: (listener: () => void) => () => void;
   /** Signs the memo for this mint and update text and resolves the base58 signature. */
   readonly sign: (
     wallet: WalletChoice,
@@ -73,11 +60,6 @@ export interface MemoSigner {
     text: string,
   ) => Promise<string>;
 }
-
-export const unwiredSigner: MemoSigner = {
-  wallets: () => [],
-  sign: () => Promise.reject(new Error('Wallet signing is not available.')),
-};
 
 export class ApiError extends Error {
   constructor(
@@ -92,7 +74,6 @@ export class ApiError extends Error {
 function plain(status: number): string {
   if (status === 400) return 'That request was not valid. Check the address.';
   if (status === 404) return 'CoinGecko has no data for that token.';
-  if (status === 422) return 'That transaction is not a Launchmirror update.';
   if (status === 429 || status === 503)
     return 'Too many requests right now. Wait a minute and try again.';
   return 'CoinGecko or the network did not answer. Try again in a moment.';
@@ -163,15 +144,4 @@ export const runWatch = (fetchFn: typeof fetch, mint: string) =>
     fetchFn,
     `/api/watch/run?${q({ mint })}`,
     { method: 'POST' },
-  );
-
-export const getVerify = (
-  fetchFn: typeof fetch,
-  sig: string,
-  cluster: Cluster,
-  text?: string,
-) =>
-  request<VerifyResult>(
-    fetchFn,
-    `/api/verify?${q(text === undefined ? { sig, cluster } : { sig, cluster, text })}`,
   );

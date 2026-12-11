@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
+import devnet from '../../deployments/devnet.json';
 import {
   getCohort,
   getMirror,
   getWatch,
-  unwiredSigner,
   type Cluster,
   type MemoSigner,
 } from './api';
@@ -11,6 +11,7 @@ import { CohortView, MirrorView } from './mirror-view';
 import { Async, useRemote } from './ui';
 import { UpdateView } from './update-view';
 import { VerifyView } from './verify-view';
+import { walletSigner } from './wallet-signer';
 import { WatchView } from './watch-view';
 
 export const EXAMPLES = [
@@ -24,11 +25,13 @@ export const EXAMPLES = [
   },
 ] as const;
 
+export const EXAMPLE_VERIFY = devnet.update.verify;
+
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 export interface AppProps {
   readonly fetchFn?: typeof fetch;
-  /** Swap in the wallet signer from src/web/sign.ts here. */
+  /** Defaults to the browser's Wallet Standard wallets. */
   readonly signer?: MemoSigner;
   readonly location?: { readonly pathname: string; readonly search: string };
 }
@@ -107,7 +110,7 @@ function Mirrored(props: {
 
 export function App(props: AppProps) {
   const fetchFn = props.fetchFn ?? defaultFetch;
-  const signer = props.signer ?? unwiredSigner;
+  const signer = props.signer ?? walletSigner(fetchFn);
   const where = props.location ?? window.location;
   const [draft, setDraft] = useState('');
   const [mint, setMint] = useState<string | null>(null);
@@ -127,14 +130,19 @@ export function App(props: AppProps) {
       </header>
       <main>
         {verifying ? (
-          sig === null || cluster === null ? (
-            <p class="error" role="alert">
-              This link needs a signature and a network of mainnet-beta or
-              devnet.
+          <>
+            {sig === null || cluster === null ? (
+              <p class="error" role="alert">
+                This link needs a signature and a network of mainnet-beta or
+                devnet.
+              </p>
+            ) : (
+              <VerifyView sig={sig} cluster={cluster} fetchFn={fetchFn} />
+            )}
+            <p class="muted">
+              <a href={EXAMPLE_VERIFY}>See a real example</a>
             </p>
-          ) : (
-            <VerifyView sig={sig} cluster={cluster} fetchFn={fetchFn} />
-          )
+          </>
         ) : (
           <>
             <form

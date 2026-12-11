@@ -1,16 +1,20 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
+import { getWallets } from '@wallet-standard/app';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Alert } from '../../src/shared/watch-diff';
+import devnet from '../../deployments/devnet.json';
 import {
   type CohortResult,
   type Mirror,
   type MemoSigner,
-  type VerifyResult,
   type WatchData,
 } from '../../src/web/api';
-import { App, EXAMPLES } from '../../src/web/app';
+import { buildMemo } from '../../src/shared/attest';
+import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
+import { fakeWallet } from '../fake-wallet';
+import { fixtureFetch, recorded } from '../rpc-fixtures';
 import dbcMirror from './fixtures/mirror-meteora-dbc.json';
 import pumpMirror from './fixtures/mirror-pump-fun.json';
 import seeded from './fixtures/seeded-pump-fun.json';
@@ -428,6 +432,175 @@ describe('signing', () => {
     expect(links).toContain(`/verify?sig=${signature}&cluster=devnet`);
   });
 
+  it('defaults to the cluster the mirrored mint lives on', async () => {
+    const sign = vi.fn(() => Promise.resolve(signature));
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({
+      fetchFn,
+      signer: { wallets: () => [{ name: 'Test Wallet' }], sign },
+    });
+    await click(button('Sailor'));
+    await until(() => button('Sign with Test Wallet') !== undefined);
+    await click(button('Sign with Test Wallet'));
+    await until(() => document.querySelector('.sign .notice') !== null);
+    expect(sign).toHaveBeenCalledWith(
+      { name: 'Test Wallet' },
+      'mainnet-beta',
+      PUMP,
+      expect.any(String),
+    );
+  });
+
+  it('signs with a registered Wallet Standard wallet by default', async () => {
+    const { wallet, signAndSendTransaction } = fakeWallet();
+    const unregister = getWallets().register(wallet);
+    try {
+      const api = router({
+        'GET /api/mirror': mirrorRoute(sailor),
+        'GET /api/watch': notWatched,
+        'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      });
+      const rpc = fixtureFetch((_cluster, method) =>
+        method === 'getLatestBlockhash'
+          ? recorded('devnet', method, 'latest')
+          : undefined,
+      );
+      const fetchFn = ((input: URL | string, init?: RequestInit) =>
+        String(input).startsWith('http')
+          ? rpc(input, init)
+          : api.fetchFn(input, init)) as typeof fetch;
+      await mount({ fetchFn });
+      await click(button('Sailor'));
+      await until(() => button('Sign with Fake') !== undefined);
+      await click(button('Sign with Fake'));
+      await until(() => document.querySelector('.sign .notice') !== null);
+      expect(signAndSendTransaction).toHaveBeenCalledOnce();
+      const links = [...document.querySelectorAll('.sign a')].map((a) =>
+        a.getAttribute('href'),
+      );
+      const sig = '1'.repeat(64);
+      expect(links).toContain(`https://explorer.solana.com/tx/${sig}`);
+      expect(links).toContain(`/verify?sig=${sig}&cluster=mainnet-beta`);
+    } finally {
+      unregister();
+    }
+  });
+
+  it('signs on mainnet and the share link verifies against a host that refuses browser origins on api.mainnet-beta', async () => {
+    const { wallet } = fakeWallet();
+    const unregister = getWallets().register(wallet);
+    const hosts: string[] = [];
+    const memoTx = structuredClone(
+      recorded(
+        'mainnet-beta',
+        'getTransaction',
+        '2zYez94ehw5YsTvi47rRkXJSUgHn2wZuwT2rUVbg8Pp9NrstnuoRQaqTqDQpYcrNVCML2UCjiiHQasdZ7zuSeRjK',
+      ),
+    ) as {
+      result: {
+        transaction: {
+          message: { instructions: { programId: string; parsed: string }[] };
+        };
+      };
+    };
+    const memo = memoTx.result.transaction.message.instructions.find(
+      (ix) => ix.programId === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
+    );
+    if (memo === undefined) throw new Error('fixture has no memo');
+    memo.parsed = await buildMemo(PUMP, 'signed text');
+    const sig = '1'.repeat(64);
+    const rpc = fixtureFetch((cluster, method, key) => {
+      if (method === 'getLatestBlockhash')
+        return recorded('devnet', method, 'latest');
+      return cluster === 'mainnet-beta' &&
+        method === 'getTransaction' &&
+        key === sig
+        ? memoTx
+        : undefined;
+    });
+    const hostAware = ((input: URL | string, init?: RequestInit) => {
+      const host = new URL(String(input), 'http://localhost').host;
+      if (host === 'localhost') return api.fetchFn(input, init);
+      hosts.push(host);
+      return host === 'api.mainnet-beta.solana.com'
+        ? Promise.resolve(new Response('Access forbidden', { status: 403 }))
+        : rpc(input, init);
+    }) as typeof fetch;
+    const api = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    try {
+      const first = await mount({ fetchFn: hostAware });
+      await click(button('Sailor'));
+      await until(() => button('Sign with Fake') !== undefined);
+      await click(button('Sign with Fake'));
+      await until(() => document.querySelector('.sign .notice') !== null);
+      const link = [...document.querySelectorAll('.sign a')]
+        .map((a) => a.getAttribute('href'))
+        .find((href) => href?.startsWith('/verify'));
+      render(null, first);
+      first.remove();
+      await mount({
+        fetchFn: hostAware,
+        location: {
+          pathname: '/verify',
+          search: link?.slice('/verify'.length) ?? '',
+        },
+      });
+      await until(() => document.querySelector('.facts') !== null);
+      expect(document.querySelector('.facts')?.textContent).toContain(PUMP);
+      expect(hosts).not.toContain('api.mainnet-beta.solana.com');
+    } finally {
+      unregister();
+    }
+  });
+
+  it('warns that a devnet signature verifies only a devnet token', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    const warning = 'A devnet signature verifies only a devnet token.';
+    await mount({ fetchFn, signer });
+    await click(button('Sailor'));
+    await until(() => button('Sign with Test Wallet') !== undefined);
+    expect(document.body.textContent).not.toContain(warning);
+    const network = document.querySelector('.sign select');
+    await act(() => {
+      (network as HTMLSelectElement).value = 'devnet';
+      network?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.querySelector('.sign')?.textContent).toContain(warning);
+  });
+
+  it('shows a wallet that registers after the sign view mounts', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.sign') !== null);
+    expect(button('Sign with Fake')).toBeUndefined();
+    let unregister: (() => void) | undefined;
+    await act(() => {
+      unregister = getWallets().register(fakeWallet().wallet);
+    });
+    try {
+      await until(() => button('Sign with Fake') !== undefined);
+    } finally {
+      unregister?.();
+    }
+  });
+
   it('asks for a wallet when none is installed', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
@@ -444,48 +617,88 @@ describe('signing', () => {
 });
 
 describe('the verify view', () => {
-  const result: VerifyResult = {
-    mint: PUMP,
-    cluster: 'devnet',
-    signature: '5'.repeat(88),
-    memo: { mint: PUMP, textHash: 'a'.repeat(64) },
-    textHash: 'a'.repeat(64),
-    signer: DBC,
-    signerMatches: 'creator',
-    textMatches: null,
-    note: 'Signed by the token creator.',
-  };
-
-  it('shows memo, signer, the match and checks pasted text', async () => {
-    const { fetchFn, calls } = router({
-      'GET /api/verify': (url) =>
-        Response.json({
-          ...result,
-          textMatches: url.searchParams.has('text')
-            ? url.searchParams.get('text') === 'the update'
-            : null,
-        }),
-    });
+  it('verifies the devnet demo in the browser and checks pasted text locally', async () => {
+    const hosts: string[] = [];
+    const rpc = fixtureFetch();
+    const fetchFn: typeof fetch = (input, init) => {
+      hosts.push(new URL(input instanceof Request ? input.url : input).host);
+      return rpc(input, init);
+    };
     await mount({
       fetchFn,
       location: {
         pathname: '/verify',
-        search: `?sig=${result.signature}&cluster=devnet`,
+        search: `?sig=${devnet.update.signature}&cluster=devnet`,
       },
     });
+    expect(document.body.textContent).toContain('runs in your browser');
     await until(() => document.querySelector('.facts') !== null);
     const facts = document.querySelector('.facts')?.textContent;
-    expect(facts).toContain(PUMP);
-    expect(facts).toContain('a'.repeat(64));
-    expect(facts).toContain(DBC);
-    expect(facts).toContain("the token's creator");
-    expect(calls[0]?.url.searchParams.get('cluster')).toBe('devnet');
-    await type(document.querySelector('textarea'), 'the update');
+    expect(facts).toContain(devnet.mint);
+    expect(facts).toContain(devnet.authority);
+    expect(facts).toContain("the token's update authority");
+    expect(new Set(hosts)).toEqual(new Set(['api.devnet.solana.com']));
+    const calls = hosts.length;
+    await type(document.querySelector('textarea'), devnet.update.text);
     await click(button('Check text'));
     await until(() => document.body.textContent.includes('this text matches'));
     await type(document.querySelector('textarea'), 'edited');
+    expect(document.body.textContent).not.toContain('this text matches');
     await click(button('Check text'));
     await until(() => document.body.textContent.includes('does not match'));
+    expect(hosts).toHaveLength(calls);
+  });
+
+  it('links to Solana Explorer when mainnet history no longer holds the transaction', async () => {
+    const sig = '1'.repeat(64);
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: {
+        pathname: '/verify',
+        search: `?sig=${sig}&cluster=mainnet-beta`,
+      },
+    });
+    await until(() => document.querySelector('[role="alert"]') !== null);
+    expect(document.body.textContent).toContain('keeps only recent history');
+    const link = [...document.querySelectorAll('a')].find((a) =>
+      a.getAttribute('href')?.startsWith('https://explorer.solana.com/tx/'),
+    );
+    expect(link?.getAttribute('href')).toBe(
+      `https://explorer.solana.com/tx/${sig}`,
+    );
+  });
+
+  it('keeps the plain message and no Explorer link on devnet', async () => {
+    const sig = '1'.repeat(64);
+    await mount({
+      fetchFn: fixtureFetch((cluster, method) =>
+        cluster === 'devnet' && method === 'getTransaction'
+          ? { jsonrpc: '2.0', id: 1, result: null }
+          : undefined,
+      ),
+      location: { pathname: '/verify', search: `?sig=${sig}&cluster=devnet` },
+    });
+    await until(() => document.querySelector('[role="alert"]') !== null);
+    expect(document.body.textContent).toContain('transaction not found');
+    expect(document.body.textContent).not.toContain('keeps only recent');
+    expect(
+      document.querySelector('a[href^="https://explorer.solana"]'),
+    ).toBeNull();
+  });
+
+  it('links to the example recorded in deployments/devnet.json', async () => {
+    await mount({
+      fetchFn: router({}).fetchFn,
+      location: { pathname: '/verify', search: '' },
+    });
+    const link = [...document.querySelectorAll('a')].find(
+      (a) => a.textContent === 'See a real example',
+    );
+    expect(link?.getAttribute('href')).toBe(EXAMPLE_VERIFY);
+    const url = new URL(EXAMPLE_VERIFY, 'http://x');
+    expect(url.pathname).toBe('/verify');
+    expect(url.searchParams.get('sig')).toBe(devnet.update.signature);
+    expect(url.searchParams.get('cluster')).toBe('devnet');
   });
 
   it('rejects a link without a signature', async () => {

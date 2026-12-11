@@ -64,7 +64,7 @@ export function explorerUrl(kind: 'address' | 'tx', id: string): string {
 }
 
 export function verifyPath(signature: string): string {
-  return `/api/verify?sig=${signature}&cluster=${CLUSTER}`;
+  return `/verify?sig=${signature}&cluster=${CLUSTER}`;
 }
 
 export async function balanceLamports(

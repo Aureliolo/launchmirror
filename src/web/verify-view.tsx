@@ -1,10 +1,13 @@
 import { useState } from 'preact/hooks';
+import { textMatchesMemo } from '../shared/attest';
 import {
-  getVerify,
-  type Cluster,
+  explorerTxUrl,
+  verifySignature,
+  VerifyError,
   type SignerMatch,
   type VerifyResult,
-} from './api';
+} from '../shared/verify';
+import type { Cluster } from './api';
 import { Async, message, useRemote } from './ui';
 
 const MATCH_TEXT: Readonly<Record<SignerMatch, string>> = {
@@ -20,26 +23,26 @@ export function VerifyView(props: {
   readonly fetchFn: typeof fetch;
 }) {
   const { sig, cluster, fetchFn } = props;
-  const [remote] = useRemote(`${sig}@${cluster}`, () =>
-    getVerify(fetchFn, sig, cluster),
-  );
+  const [historyLimit, setHistoryLimit] = useState(false);
+  const [remote] = useRemote(`${sig}@${cluster}`, () => {
+    setHistoryLimit(false);
+    return verifySignature(sig, cluster, fetchFn).catch((error: unknown) => {
+      setHistoryLimit(
+        error instanceof VerifyError && error.kind === 'history-limit',
+      );
+      throw error;
+    });
+  });
   const [pasted, setPasted] = useState('');
-  const [checked, setChecked] = useState<VerifyResult | null>(null);
+  const [matches, setMatches] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-
-  const check = () => {
-    setFailure(null);
-    getVerify(fetchFn, sig, cluster, pasted).then(
-      setChecked,
-      (error: unknown) => {
-        setFailure(message(error));
-      },
-    );
-  };
 
   return (
     <section aria-labelledby="verify-h">
       <h2 id="verify-h">Check a signed update</h2>
+      <p class="muted">
+        This check runs in your browser, straight against Solana's public RPC.
+      </p>
       <Async remote={remote} what="the transaction">
         {(result: VerifyResult) => (
           <>
@@ -68,10 +71,23 @@ export function VerifyView(props: {
                 value={pasted}
                 onInput={(e) => {
                   setPasted(e.currentTarget.value);
+                  setMatches(null);
                 }}
               />
             </label>
-            <button type="button" disabled={pasted === ''} onClick={check}>
+            <button
+              type="button"
+              disabled={pasted === ''}
+              onClick={() => {
+                setFailure(null);
+                textMatchesMemo(pasted, result.memo).then(
+                  setMatches,
+                  (error: unknown) => {
+                    setFailure(message(error));
+                  },
+                );
+              }}
+            >
               Check text
             </button>
             {failure !== null && (
@@ -79,12 +95,12 @@ export function VerifyView(props: {
                 {failure}
               </p>
             )}
-            {checked?.textMatches === true && (
+            {matches === true && (
               <p class="notice" role="status">
                 Yes, this text matches the signed hash.
               </p>
             )}
-            {checked?.textMatches === false && (
+            {matches === false && (
               <p class="error" role="status">
                 No, this text does not match the signed hash.
               </p>
@@ -92,6 +108,13 @@ export function VerifyView(props: {
           </>
         )}
       </Async>
+      {historyLimit && (
+        <p>
+          <a href={explorerTxUrl(sig, cluster)}>
+            {explorerTxUrl(sig, cluster)}
+          </a>
+        </p>
+      )}
     </section>
   );
 }

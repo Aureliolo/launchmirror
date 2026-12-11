@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { draftFromTemplate, render } from '../shared/draft';
 import { EvidenceLedger, type Figure } from '../shared/evidence';
 import type { Alert } from '../shared/watch-diff';
@@ -181,6 +181,14 @@ function SignView(props: {
   readonly signer: MemoSigner;
 }) {
   const { mint, text, signer } = props;
+  const [, setWalletsSeen] = useState(0);
+  useEffect(
+    () =>
+      signer.onWalletsChange?.(() => {
+        setWalletsSeen((n) => n + 1);
+      }),
+    [signer],
+  );
   const wallets = signer.wallets();
   const [cluster, setCluster] = useState<Cluster>('mainnet-beta');
   const [pick, setPick] = useState(0);
@@ -272,6 +280,11 @@ function SignView(props: {
               <option value="devnet">Devnet</option>
             </select>
           </label>
+          {cluster === 'devnet' && (
+            <p class="muted">
+              A devnet signature verifies only a devnet token.
+            </p>
+          )}
           <button type="button" disabled={busy} onClick={sign}>
             {busy ? 'Waiting for wallet...' : `Sign with ${wallet.name}`}
           </button>

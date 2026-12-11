@@ -4,14 +4,8 @@ import {
   getAddressEncoder,
   getProgramDerivedAddress,
 } from '@solana/kit';
-import { parseMemo, textMatchesMemo, type Attestation } from '../shared/attest';
-import {
-  MEMO_PROGRAM,
-  parseCluster,
-  rpcCall,
-  RpcError,
-  type Cluster,
-} from '../shared/solana';
+import { parseMemo, type Attestation } from './attest';
+import { MEMO_PROGRAM, rpcCall, type Cluster } from './solana';
 
 const METADATA_PROGRAM = 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s';
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
@@ -55,14 +49,22 @@ export interface VerifyResult extends MintInspection {
   readonly signer: string;
   readonly signers: readonly string[];
   readonly signerMatches: SignerMatch;
-  readonly textMatches: boolean | null;
   readonly note: string;
+}
+
+/** history-limit: the RPC returned null for a mainnet signature, which a host with short history does for old transactions. */
+export type VerifyErrorKind = 'failed' | 'history-limit';
+
+export function explorerTxUrl(signature: string, cluster: Cluster): string {
+  const base = `https://explorer.solana.com/tx/${signature}`;
+  return cluster === 'devnet' ? `${base}?cluster=devnet` : base;
 }
 
 export class VerifyError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly kind: VerifyErrorKind = 'failed',
   ) {
     super(message);
     this.name = 'VerifyError';
@@ -321,7 +323,6 @@ export async function verifySignature(
   signature: string,
   cluster: Cluster,
   fetchFn: typeof fetch = fetch,
-  updateText: string | null = null,
 ): Promise<VerifyResult> {
   const tx = await rpcCall(
     cluster,
@@ -336,7 +337,14 @@ export async function verifySignature(
     ],
     fetchFn,
   );
-  if (tx === null) throw new VerifyError(404, 'transaction not found');
+  if (tx === null)
+    throw cluster === 'mainnet-beta'
+      ? new VerifyError(
+          404,
+          'This free Solana RPC keeps only recent history, so it cannot load this transaction. Check it on Solana Explorer:',
+          'history-limit',
+        )
+      : new VerifyError(404, 'transaction not found');
   if (dig(tx, 'meta', 'err') !== null)
     throw new VerifyError(422, 'transaction failed on chain');
 
@@ -374,41 +382,9 @@ export async function verifySignature(
     signer,
     signers,
     signerMatches,
-    textMatches:
-      updateText === null ? null : await textMatchesMemo(updateText, memo),
     note: describe({
       updateAuthority: inspection.updateAuthority,
       signerMatches,
     }),
   };
-}
-
-export async function handleVerify(
-  request: Request,
-  fetchFn: typeof fetch = fetch,
-): Promise<Response> {
-  const params = new URL(request.url).searchParams;
-  const signature = params.get('sig');
-  const cluster = parseCluster(params.get('cluster') ?? 'mainnet-beta');
-  if (signature === null || !/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(signature))
-    return Response.json(
-      { error: 'sig is missing or malformed' },
-      { status: 400 },
-    );
-  if (cluster === null)
-    return Response.json(
-      { error: 'cluster must be mainnet-beta or devnet' },
-      { status: 400 },
-    );
-  try {
-    return Response.json(
-      await verifySignature(signature, cluster, fetchFn, params.get('text')),
-    );
-  } catch (error) {
-    if (error instanceof VerifyError)
-      return Response.json({ error: error.message }, { status: error.status });
-    if (error instanceof RpcError)
-      return Response.json({ error: error.message }, { status: 502 });
-    throw error;
-  }
 }

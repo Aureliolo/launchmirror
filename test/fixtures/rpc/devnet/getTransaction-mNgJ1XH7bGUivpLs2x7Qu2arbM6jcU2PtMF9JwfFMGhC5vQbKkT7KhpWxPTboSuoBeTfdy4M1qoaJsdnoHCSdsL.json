@@ -1,0 +1,69 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "blockTime": 1797023450,
+    "meta": {
+      "computeUnitsConsumed": 59296,
+      "costUnits": 60371,
+      "err": null,
+      "fee": 5000,
+      "innerInstructions": [],
+      "logMessages": [
+        "Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr invoke [1]",
+        "Program log: Signed by GGeFJVbtpRVLPe4qzcHtPpWLdeoirt7xGrZR9q42dzTR",
+        "Program log: Memo (len 125): \"launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:ebff73066b69fa829454f6da86380ceb3bade514418dd234947cc6ddb8e54a85\"",
+        "Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr consumed 59296 of 200000 compute units",
+        "Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr success"
+      ],
+      "postBalances": [
+        4997986800,
+        41509631334
+      ],
+      "postTokenBalances": [],
+      "preBalances": [
+        4997991800,
+        41509631334
+      ],
+      "preTokenBalances": [],
+      "rewards": [],
+      "status": {
+        "Ok": null
+      }
+    },
+    "slot": 532033604,
+    "transaction": {
+      "message": {
+        "accountKeys": [
+          {
+            "pubkey": "GGeFJVbtpRVLPe4qzcHtPpWLdeoirt7xGrZR9q42dzTR",
+            "signer": true,
+            "source": "transaction",
+            "writable": true
+          },
+          {
+            "pubkey": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+            "signer": false,
+            "source": "transaction",
+            "writable": false
+          }
+        ],
+        "addressTableLookups": [],
+        "instructions": [
+          {
+            "parsed": "launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:ebff73066b69fa829454f6da86380ceb3bade514418dd234947cc6ddb8e54a85",
+            "program": "spl-memo",
+            "programId": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+            "stackHeight": 1
+          }
+        ],
+        "recentBlockhash": "BeF4UEGK8AZg5tuF2bBEMYNRZhpJW5xqbp8AnZRWxtK3"
+      },
+      "signatures": [
+        "mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL"
+      ]
+    },
+    "transactionIndex": 8,
+    "version": 0
+  },
+  "id": 1
+}

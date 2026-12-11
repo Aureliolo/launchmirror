@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import devnet from '../deployments/devnet.json';
 import { buildMemo } from '../src/shared/attest';
-import worker from '../src/worker/index';
 import {
   classifySigner,
-  handleVerify,
+  explorerTxUrl,
   inspectMint,
   verifySignature,
   VerifyError,
-} from '../src/worker/verify';
+} from '../src/shared/verify';
+import worker from '../src/worker/index';
 import { fixtureFetch, recorded, type FixtureOverride } from './rpc-fixtures';
 
 const PUMP = 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump';
@@ -80,6 +81,17 @@ describe('inspectMint', () => {
     },
   );
 
+  it('reports no creator when the oldest transaction is beyond the RPC history', async () => {
+    const fetchFn = fixtureFetch((_cluster, method) =>
+      method === 'getTransaction'
+        ? { jsonrpc: '2.0', id: 1, result: null }
+        : undefined,
+    );
+    expect(
+      (await inspectMint(METEORA, 'mainnet-beta', fetchFn)).creator,
+    ).toBeNull();
+  });
+
   it('reads the Metaplex metadata account of a classic mint', async () => {
     expect(await inspectMint(CLASSIC, 'mainnet-beta', fixtureFetch())).toEqual({
       mint: CLASSIC,
@@ -141,20 +153,39 @@ describe('verifySignature', () => {
     ).rejects.toMatchObject({ status: 422 });
   });
 
-  it('rejects an unknown signature', async () => {
+  it('says a null mainnet transaction is beyond the RPC history', async () => {
     await expect(
       verifySignature(UNKNOWN_TX, 'mainnet-beta', fixtureFetch()),
-    ).rejects.toMatchObject({ status: 404 });
+    ).rejects.toMatchObject({ status: 404, kind: 'history-limit' });
   });
 
-  it('reports memo, signer, authorities and the text check', async () => {
-    const fetchFn = await launchmirrorMemoTx(PUMP, 'abc');
-    const result = await verifySignature(
-      MEMO_TX,
-      'mainnet-beta',
-      fetchFn,
-      'abc',
+  it('keeps the plain not-found error on devnet', async () => {
+    const fetchFn = fixtureFetch((cluster, method) =>
+      cluster === 'devnet' && method === 'getTransaction'
+        ? { jsonrpc: '2.0', id: 1, result: null }
+        : undefined,
     );
+    await expect(
+      verifySignature(UNKNOWN_TX, 'devnet', fetchFn),
+    ).rejects.toMatchObject({
+      status: 404,
+      kind: 'failed',
+      message: 'transaction not found',
+    });
+  });
+
+  it('builds the Explorer link per cluster', () => {
+    expect(explorerTxUrl('abc', 'mainnet-beta')).toBe(
+      'https://explorer.solana.com/tx/abc',
+    );
+    expect(explorerTxUrl('abc', 'devnet')).toBe(
+      'https://explorer.solana.com/tx/abc?cluster=devnet',
+    );
+  });
+
+  it('reports memo, signer and authorities', async () => {
+    const fetchFn = await launchmirrorMemoTx(PUMP, 'abc');
+    const result = await verifySignature(MEMO_TX, 'mainnet-beta', fetchFn);
     expect(result).toMatchObject({
       cluster: 'mainnet-beta',
       memo: {
@@ -168,17 +199,23 @@ describe('verifySignature', () => {
       updateAuthority: { address: null, source: 'token-2022' },
       mintAuthority: null,
       signerMatches: 'none',
-      textMatches: true,
     });
     expect(result.signers).toContain(MEMO_TX_PAYER);
     expect(result.note).toContain('revoked');
-    expect(
-      (await verifySignature(MEMO_TX, 'mainnet-beta', fetchFn, 'abd'))
-        .textMatches,
-    ).toBe(false);
-    expect(
-      (await verifySignature(MEMO_TX, 'mainnet-beta', fetchFn)).textMatches,
-    ).toBeNull();
+  });
+
+  it('matches the update authority of the recorded devnet demo update', async () => {
+    const result = await verifySignature(
+      devnet.update.signature,
+      'devnet',
+      fixtureFetch(),
+    );
+    expect(result).toMatchObject({
+      memo: { mint: devnet.mint },
+      signer: devnet.authority,
+      updateAuthority: { address: devnet.authority, source: 'token-2022' },
+      signerMatches: 'update_authority',
+    });
   });
 
   it('matches the pump.fun creator as signer', async () => {
@@ -240,41 +277,11 @@ describe('verifySignature', () => {
   });
 });
 
-describe('GET /api/verify', () => {
-  it('answers 400 for a missing signature or a bad cluster', async () => {
-    expect(
-      (await handleVerify(new Request('https://x.test/api/verify'))).status,
-    ).toBe(400);
-    const bad = new Request(
-      `https://x.test/api/verify?sig=${MEMO_TX}&cluster=testnet`,
-    );
-    expect((await handleVerify(bad)).status).toBe(400);
-  });
-
-  it('answers 502 when the RPC fails', async () => {
-    const failing = () =>
-      Promise.resolve(new Response('busy', { status: 429 }));
-    const response = await handleVerify(
-      new Request(`https://x.test/api/verify?sig=${MEMO_TX}`),
-      failing,
-    );
-    expect(response.status).toBe(502);
-  });
-
-  it('answers with the error status of a failed verification', async () => {
-    const response = await handleVerify(
-      new Request(
-        `https://x.test/api/verify?sig=${MEMO_TX}&cluster=mainnet-beta`,
-      ),
-      fixtureFetch(),
-    );
-    expect(response.status).toBe(422);
-  });
-
-  it('is routed by the worker', async () => {
+describe('the worker', () => {
+  it('serves no verify route, since Solana RPC rejects Worker requests', async () => {
     const response = await (
       worker.fetch as (request: Request) => Response | Promise<Response>
-    )(new Request('https://x.test/api/verify'));
-    expect(response.status).toBe(400);
+    )(new Request(`https://x.test/api/verify?sig=${MEMO_TX}`));
+    expect(response.status).toBe(404);
   });
 });

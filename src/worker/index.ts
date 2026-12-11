@@ -1,6 +1,5 @@
 import { handleWatch, runAll } from './watch';
 import { handleMirror } from './mirror';
-import { handleVerify } from './verify';
 import { handleCohort } from './cohort';
 
 export interface Env {
@@ -17,8 +16,6 @@ export default {
     if (watch) return watch;
     if (request.method === 'GET' && pathname === '/api/mirror')
       return handleMirror(request, env);
-    if (request.method === 'GET' && pathname === '/api/verify')
-      return handleVerify(request);
     if (request.method === 'GET' && pathname === '/api/cohort')
       return handleCohort(request, env);
     return Response.json({ error: 'not found' }, { status: 404 });

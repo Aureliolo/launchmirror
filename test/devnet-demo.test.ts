@@ -323,7 +323,7 @@ describe('update text and signing', () => {
   });
 
   it('names the verify route on devnet', () => {
-    expect(verifyPath('abc')).toBe('/api/verify?sig=abc&cluster=devnet');
+    expect(verifyPath('abc')).toBe('/verify?sig=abc&cluster=devnet');
   });
 });
 

@@ -2,44 +2,12 @@ import {
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
 } from '@solana/kit';
-import { describe, expect, it, vi } from 'vitest';
-import type { SigningWallet } from '../src/web/sign';
+import { describe, expect, it } from 'vitest';
 import { findWallets, signMemo, supportsMemoSigning } from '../src/web/sign';
+import { fakeWallet, PAYER } from './fake-wallet';
 import { fixtureFetch, recorded } from './rpc-fixtures';
 
-const PAYER = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM';
 const MEMO = 'launchmirror:v1:D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump:abc';
-
-function fakeWallet() {
-  const account = {
-    address: PAYER,
-    publicKey: new Uint8Array(32),
-    chains: [],
-    features: [],
-  };
-  const signAndSendTransaction = vi.fn(() =>
-    Promise.resolve([{ signature: new Uint8Array(64) }]),
-  );
-  const wallet = {
-    version: '1.0.0',
-    name: 'Fake',
-    icon: 'data:image/svg+xml;base64,',
-    chains: ['solana:devnet'],
-    accounts: [],
-    features: {
-      'standard:connect': {
-        version: '1.0.0',
-        connect: () => Promise.resolve({ accounts: [account] }),
-      },
-      'solana:signAndSendTransaction': {
-        version: '1.0.0',
-        supportedTransactionVersions: [0],
-        signAndSendTransaction,
-      },
-    },
-  } as unknown as SigningWallet;
-  return { wallet, signAndSendTransaction };
-}
 
 describe('signMemo', () => {
   it('sends one Memo instruction paid by the connected account', async () => {

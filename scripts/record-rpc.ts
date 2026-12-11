@@ -2,7 +2,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { URL } from 'node:url';
 import { rpcCall } from '../src/shared/solana';
-import { inspectMint, verifySignature } from '../src/worker/verify';
+import { inspectMint, verifySignature } from '../src/shared/verify';
 
 const OUT = new URL('../test/fixtures/rpc/', import.meta.url);
 const MINTS = [
