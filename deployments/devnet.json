@@ -1,0 +1,17 @@
+{
+  "cluster": "devnet",
+  "authority": "GGeFJVbtpRVLPe4qzcHtPpWLdeoirt7xGrZR9q42dzTR",
+  "name": "Launchmirror Demo (devnet)",
+  "symbol": "LMDEMO",
+  "mint": "477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV",
+  "mintExplorer": "https://explorer.solana.com/address/477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV?cluster=devnet",
+  "createSignature": "4RRoqSKa74fcAcMyGMkEQecktdyKHhJSE5JN4PXDpgNrLWgVT2iuo11oYU7BrBAf2QBtANAGcZPejEATKJa1Sp8N",
+  "createExplorer": "https://explorer.solana.com/tx/4RRoqSKa74fcAcMyGMkEQecktdyKHhJSE5JN4PXDpgNrLWgVT2iuo11oYU7BrBAf2QBtANAGcZPejEATKJa1Sp8N?cluster=devnet",
+  "update": {
+    "signature": "mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL",
+    "memo": "launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:ebff73066b69fa829454f6da86380ceb3bade514418dd234947cc6ddb8e54a85",
+    "text": "LMDEMO (devnet test token) community update\nLMDEMO (devnet test token) update: here is how traders see us on CoinGecko.\nRight now: Total supply 1,000,000 [1].\nEvery number links to its CoinGecko source below.\n[1] Total supply: /devnet/getTokenSupply, fetched 2026-12-11T21:10:44.477Z",
+    "explorer": "https://explorer.solana.com/tx/mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL?cluster=devnet",
+    "verify": "/api/verify?sig=mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL&cluster=devnet"
+  }
+}
