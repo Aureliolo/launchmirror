@@ -68,7 +68,7 @@ export function buildMemoTransaction(
   );
 }
 
-async function latestLifetime(
+export async function latestLifetime(
   cluster: Cluster,
   fetchFn: typeof fetch,
 ): Promise<Lifetime> {

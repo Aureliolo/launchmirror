@@ -196,6 +196,35 @@ describe('verifySignature', () => {
     });
   });
 
+  it('matches a Token-2022 mint whose metadata update authority is the memo signer', async () => {
+    const account = structuredClone(
+      recorded('mainnet-beta', 'getAccountInfo', PUMP),
+    ) as {
+      result: {
+        value: { data: { parsed: { info: { extensions: unknown[] } } } };
+      };
+    };
+    account.result.value.data.parsed.info.extensions = [
+      {
+        extension: 'tokenMetadata',
+        state: { updateAuthority: MEMO_TX_PAYER, mint: PUMP },
+      },
+    ];
+    const fetchFn = await launchmirrorMemoTx(PUMP, 'abc', (_c, method, key) =>
+      method === 'getAccountInfo' && key === PUMP
+        ? account
+        : method === 'getAccountInfo' && key === MEMO_TX_PAYER
+          ? {
+              jsonrpc: '2.0',
+              id: 1,
+              result: { context: { slot: 1 }, value: null },
+            }
+          : undefined,
+    );
+    const result = await verifySignature(MEMO_TX, 'mainnet-beta', fetchFn);
+    expect(result.signerMatches).toBe('update_authority');
+  });
+
   it('says plainly when the update authority belongs to a program', async () => {
     // Serves a real Token-2022 mint account (owned by a program) as the authority account.
     const fetchFn = await launchmirrorMemoTx(
