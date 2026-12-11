@@ -23,14 +23,23 @@ function formatUsd(value: number): string {
   return `${sign}$${abs.toFixed(decimals)}`;
 }
 
+/** Whole percent; 0 and 100 only when the rank is exactly that. */
+export function percentileShown(value: number): number {
+  if (value <= 0) return 0;
+  if (value >= 100) return 100;
+  return Math.min(99, Math.max(1, Math.round(value)));
+}
+
 /**
  * The one display format for a figure. Unit 'USD' gives $1.23M style,
- * unit '%' gives one decimal and a percent sign, any other unit a plain
- * number with comma groups.
+ * unit '%' gives one decimal and a percent sign, 'percentile' a whole
+ * percent, any other unit a plain number with comma groups.
  */
 export function formatFigure(figure: Figure): string {
   const { value, unit } = figure;
   if (unit === 'USD') return formatUsd(value);
   if (unit === '%') return `${value.toFixed(1)}%`;
+  // Display only: the figure keeps its exact value.
+  if (unit === 'percentile') return `${String(percentileShown(value))}%`;
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }

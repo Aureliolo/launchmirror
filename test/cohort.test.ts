@@ -221,13 +221,13 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(inWindow.some((a) => Date.parse(a.pool_created_at) > own)).toBe(
       true,
     );
-    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${minutes === 1 ? '1 minute' : `${String(minutes)} minutes`} of yours with at least $1,000 liquidity`;
+    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${minutes === 1 ? '1 minute' : `${String(minutes)} minutes`} of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
     expect(result.peers.value).toBe(inWindow.length);
     expect(result.peers.label).toBe(cohort);
     expect(result.ranks).toHaveLength(6);
     for (const rank of result.ranks)
-      expect(rank.label.endsWith(`percentile among ${cohort}`)).toBe(true);
+      expect(rank.label).not.toContain('percentile');
   });
 
   it('sources every figure and the own pool', async () => {

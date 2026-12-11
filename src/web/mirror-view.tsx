@@ -1,5 +1,7 @@
 import type { Mirror, CohortResult } from './api';
-import { FigureValue } from './ui';
+import { formatFigure } from '../shared/format';
+import { formatWindow } from '../shared/cohort-wording';
+import { FigureValue, SourceMark } from './ui';
 
 const KNOWN_LABELS: Readonly<Record<string, string>> = {
   price_usd: 'Price',
@@ -71,11 +73,11 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
     <section aria-labelledby="cohort-h">
       <h2 id="cohort-h">Against its peers</h2>
       <p>
-        {peers.label}: <FigureValue figure={peers} />
+        Ranked against {peers.label}.
+        <SourceMark figure={peers} />
       </p>
       <p class="muted">
-        Pools created {cohort.window.from.slice(0, 10)} to{' '}
-        {cohort.window.to.slice(0, 10)}.
+        Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
       {cohort.status === 'too_small' ? (
         <p class="notice">
@@ -85,11 +87,13 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
         <ul class="bars">
           {cohort.ranks.map((rank) => (
             <li key={rank.id}>
-              <span class="bar-label">{rank.label}</span>
+              <span class="bar-label">
+                {rank.label}: better than {formatFigure(rank)} of peers
+              </span>
               <span
                 class="bar"
                 role="img"
-                aria-label={`${rank.label}: percentile ${String(Math.round(rank.value))} of 100`}
+                aria-label={`${rank.label}: better than ${formatFigure(rank)} of peers`}
               >
                 <span
                   class="fill"
@@ -98,7 +102,7 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
                   }}
                 />
               </span>
-              <FigureValue figure={rank} />
+              <SourceMark figure={rank} />
             </li>
           ))}
         </ul>

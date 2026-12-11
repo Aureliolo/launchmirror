@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { draftFromTemplate, render } from '../src/shared/draft';
+import { formatUtc } from '../src/shared/cohort-wording';
 import { EvidenceLedger } from '../src/shared/evidence';
 import { verifyNumbers } from '../src/shared/verify-numbers';
+import type { Figure } from '../src/shared/evidence';
 import {
   change,
   fdv,
@@ -10,6 +12,33 @@ import {
   liquidity,
   top10,
 } from './helpers';
+
+const source = {
+  endpoint: '/onchain/pools/megafilter',
+  fetchedAt: '2026-12-11T21:33:05.000Z',
+};
+const rank = (id: string, label: string, value: number): Figure => ({
+  id: `cohort.${id}.percentile`,
+  value,
+  label,
+  unit: 'percentile',
+  source,
+});
+const peers: Figure = {
+  id: 'cohort.peers',
+  value: 38,
+  label: '38 pump-fun pools launched within 1 minute of yours',
+  unit: 'pools',
+  source,
+};
+const ranks = [
+  rank('liquidity', 'Liquidity', 94.74),
+  rank('volume24h', '24h volume', 99.6),
+];
+const window = {
+  from: '2026-12-07T21:26:10.000Z',
+  to: '2026-12-07T21:28:10.000Z',
+};
 
 const input = {
   name: 'Sailor',
@@ -38,7 +67,7 @@ describe('draftFromTemplate and render', () => {
     const rendered = render(draftFromTemplate(input), fixtureLedger());
     expect(rendered.body).toContain('Liquidity $5.26k [1]');
     expect(rendered.footnotes[0]).toBe(
-      `[1] Liquidity: ${liquidity.source.endpoint}, fetched ${liquidity.source.fetchedAt}`,
+      `[1] Liquidity, CoinGecko ${liquidity.source.endpoint}, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
     );
     expect(rendered.footnotes).toHaveLength(4);
   });
@@ -49,6 +78,53 @@ describe('draftFromTemplate and render', () => {
     expect(
       verifyNumbers(rendered.body, fixtureLedger(), draft.literals),
     ).toEqual([]);
+  });
+
+  it('shortens a footnote to the endpoint and a UTC time', () => {
+    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    expect(render(draft, ledger).footnotes).toContain(
+      '[4] Liquidity, CoinGecko /onchain/pools/megafilter, fetched 11 Dec 2026 21:33 UTC',
+    );
+  });
+
+  it('names the cohort once with whole percentiles and sources every number', () => {
+    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    const rendered = render(draft, ledger);
+    expect(rendered.body).toContain(
+      'Against 38 [3] pump-fun pools launched within a minute of ours: our liquidity beats 95% of peers [4], 24h volume beats 99% of peers [5].',
+    );
+    expect(rendered.body.match(/pump-fun/g)).toHaveLength(1);
+    expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
+  });
+
+  it('blocks an unsourced percentile in the cohort line', () => {
+    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    const forged = render(draft, ledger).body.replace('95%', '96%');
+    expect(
+      verifyNumbers(forged, ledger, draft.literals).map((n) => n.text),
+    ).toEqual(['96%']);
+  });
+
+  it('stays vague about a window that needs another number', () => {
+    const wide = {
+      from: '2026-12-07T21:00:00.000Z',
+      to: '2026-12-07T22:30:00.000Z',
+    };
+    const text = render(
+      draftFromTemplate({ ...input, cohort: ranks, peers, window: wide }),
+      (() => {
+        const l = fixtureLedger();
+        for (const f of [peers, ...ranks]) l.add(f);
+        return l;
+      })(),
+    ).body;
+    expect(text).toContain('launched around the same time as ours');
   });
 
   it('refuses an unknown token, an empty mirror and an unsafe id', () => {

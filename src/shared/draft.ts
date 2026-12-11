@@ -1,4 +1,5 @@
 import type { EvidenceLedger, Figure } from './evidence';
+import { formatUtc, windowPhrase } from './cohort-wording';
 import { formatFigure } from './format';
 
 export interface DraftInput {
@@ -8,6 +9,9 @@ export interface DraftInput {
   /** The mirror figures, at least one. Only the first three are used per group. */
   readonly mirror: readonly Figure[];
   readonly cohort: readonly Figure[];
+  /** The peer count and launch window, named once in the cohort line. */
+  readonly peers?: Figure;
+  readonly window?: { readonly from: string; readonly to: string };
   readonly alerts: readonly Figure[];
 }
 
@@ -47,6 +51,25 @@ function group(prefix: string, figures: readonly Figure[]): string[] {
   return [`${prefix} ${items.join(', ')}.`];
 }
 
+const lowerFirst = (text: string): string =>
+  text.charAt(0).toLowerCase() + text.slice(1);
+
+function cohortLine(input: DraftInput, peerName: string): string[] {
+  if (input.cohort.length === 0) return [];
+  const items = input.cohort.slice(0, MAX_PER_GROUP).map((f, i) => {
+    if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
+      throw new Error(`Figure id ${f.id} cannot be used in a token`);
+    }
+    return `${i === 0 ? 'our ' : ''}${lowerFirst(f.label)} beats {fig:${f.id}}`;
+  });
+  const { peers, window } = input;
+  const lead =
+    peers && window
+      ? `Against {fig:${peers.id}} ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours:`
+      : `Against ${peerName} peers:`;
+  return [`${lead} ${items.join(', ')}.`];
+}
+
 export function draftFromTemplate(input: DraftInput): Draft {
   if (input.mirror.length === 0) {
     throw new Error('A draft needs at least one mirror figure');
@@ -55,7 +78,7 @@ export function draftFromTemplate(input: DraftInput): Draft {
   const lines = [
     `${input.name} update: here is how traders see us on CoinGecko.`,
     ...group('Right now:', input.mirror),
-    ...group(`Against ${peers} peers:`, input.cohort),
+    ...cohortLine(input, peers),
     ...group('Watch:', input.alerts),
     'Every number links to its CoinGecko source below.',
   ];
@@ -63,7 +86,12 @@ export function draftFromTemplate(input: DraftInput): Draft {
   return {
     title: `${input.name} community update`,
     lines,
-    literals: [input.name, peers, ...all.map((f) => f.label)],
+    literals: [
+      input.name,
+      peers,
+      ...all.map((f) => f.label),
+      ...input.cohort.map((f) => lowerFirst(f.label)),
+    ],
   };
 }
 
@@ -75,13 +103,17 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
       if (!figure) throw new Error(`No figure ${id} in the ledger`);
       let at = order.indexOf(figure);
       if (at < 0) at = order.push(figure) - 1;
-      return `${formatFigure(figure)} [${String(at + 1)}]`;
+      const shown =
+        figure.unit === 'percentile'
+          ? `${formatFigure(figure)} of peers`
+          : formatFigure(figure);
+      return `${shown} [${String(at + 1)}]`;
     });
   const title = replace(draft.title);
   const lines = draft.lines.map(replace);
   const footnotes = order.map(
     (f, i) =>
-      `[${String(i + 1)}] ${f.label}: ${f.source.endpoint}, fetched ${f.source.fetchedAt}`,
+      `[${String(i + 1)}] ${f.label}, CoinGecko ${f.source.endpoint}, fetched ${formatUtc(f.source.fetchedAt)}`,
   );
   const body = [title, ...lines].join('\n');
   return {

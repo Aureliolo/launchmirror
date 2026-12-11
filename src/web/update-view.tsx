@@ -47,6 +47,7 @@ export function UpdateView(props: {
         : { launchpad: mirror.launchpad.dexId }),
       mirror: pickMirror(mirror.figures),
       cohort: ranks,
+      ...(cohort ? { peers: cohort.peers, window: cohort.window } : {}),
       alerts: alertFigures,
     });
     return { draft, ledger, rendered: render(draft, ledger) };

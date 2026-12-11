@@ -45,9 +45,9 @@ interface PoolMetrics {
 }
 
 const METRICS = [
-  ['liquidity', 'Liquidity (USD)'],
-  ['volume24h', '24h volume (USD)'],
-  ['fdv', 'Fully diluted value (USD)'],
+  ['liquidity', 'Liquidity'],
+  ['volume24h', '24h volume'],
+  ['fdv', 'Fully diluted value'],
   ['transactions24h', '24h transactions'],
   ['uniqueTraders24h', '24h unique traders'],
   ['priceChange24h', '24h price change'],
@@ -94,7 +94,7 @@ function describe(
   halfMinutes: number,
   truncated: boolean,
 ): string {
-  const what = `${dex} pools launched within ${windowName(halfMinutes)} of yours with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  const what = `${dex} pools launched within ${windowName(halfMinutes)} of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
   return truncated
     ? `the newest ${String(count)} of the ${what}`
     : `${String(count)} ${what}`;
@@ -198,7 +198,7 @@ export async function buildCohort(
     ranks.push({
       id: `cohort.${id}.percentile`,
       value: percentile,
-      label: `${label} percentile among ${describe(dex, others.length, half, truncated)}`,
+      label,
       unit: 'percentile',
       source,
     });

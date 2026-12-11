@@ -287,7 +287,7 @@ describe('update text and signing', () => {
     const text = await buildUpdateText(WSOL, devnet(true), NOW);
     expect(text).toContain('Total supply 1,000,000 [1]');
     expect(text).toContain(
-      '[1] Total supply: /devnet/getTokenSupply, fetched 2026-12-11T12:00:00.000Z',
+      '[1] Total supply, CoinGecko /devnet/getTokenSupply, fetched 11 Dec 2026 12:00 UTC',
     );
   });
 

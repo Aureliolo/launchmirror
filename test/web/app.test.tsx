@@ -177,11 +177,12 @@ describe('the mirror', () => {
 
 const cohort: CohortResult = {
   dex: 'pump-fun',
-  window: { from: '2026-12-04T09:27:50.000Z', to: '2026-12-11T09:27:50.000Z' },
+  window: { from: '2026-12-07T21:26:10.000Z', to: '2026-12-07T21:28:10.000Z' },
   peers: {
     id: 'cohort.peers',
     value: 42,
-    label: 'Exactly this label from the response',
+    label:
+      '42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity',
     unit: 'pools',
     source: {
       endpoint: '/onchain/pools/megafilter',
@@ -193,7 +194,7 @@ const cohort: CohortResult = {
     {
       id: 'cohort.liquidity.percentile',
       value: 63.5,
-      label: 'Liquidity (USD) percentile among 42 peers',
+      label: 'Liquidity',
       unit: 'percentile',
       source: {
         endpoint: '/onchain/pools/megafilter',
@@ -222,8 +223,13 @@ describe('the cohort', () => {
     const text = document.querySelector(
       '[aria-labelledby=cohort-h]',
     )?.textContent;
-    expect(text).toContain('Exactly this label from the response');
-    expect(text).toContain('Liquidity (USD) percentile among 42 peers');
+    expect(text).toContain(
+      'Ranked against 42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
+    );
+    expect(text).toContain('Pools created 7 Dec 2026, 21:26 to 21:28 UTC.');
+    expect(text).toContain('Liquidity: better than 64% of peers');
+    expect(text).not.toContain('peers: 42');
+    expect(text).not.toContain('percentile');
     expect(document.querySelectorAll('.bars li')).toHaveLength(1);
     expect(
       document.querySelector('.bars .fill')?.getAttribute('style'),
