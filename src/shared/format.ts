@@ -23,7 +23,7 @@ function formatUsd(value: number): string {
   return `${sign}$${abs.toFixed(decimals)}`;
 }
 
-/** Whole percent; 0 and 100 only when the rank is exactly that. */
+/** Whole percent. 0 and 100 only when the rank is exactly that. */
 export function percentileShown(value: number): number {
   if (value <= 0) return 0;
   if (value >= 100) return 100;

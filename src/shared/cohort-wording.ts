@@ -30,7 +30,7 @@ export function formatUtc(iso: string): string {
   return `${date} ${time} UTC`;
 }
 
-/** The window as UTC times; a cohort window never exceeds a day. */
+/** The window as UTC times. A cohort window never exceeds a day. */
 export function formatWindow(from: string, to: string): string {
   const start = parts(from);
   const end = parts(to);
