@@ -1,0 +1,69 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 480297490
+    },
+    "value": {
+      "data": {
+        "parsed": {
+          "info": {
+            "decimals": 6,
+            "extensions": [
+              {
+                "extension": "metadataPointer",
+                "state": {
+                  "authority": null,
+                  "metadataAddress": "2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY"
+                }
+              },
+              {
+                "extension": "transferFeeConfig",
+                "state": {
+                  "newerTransferFee": {
+                    "epoch": 1107,
+                    "maximumFee": 18446744073709552000,
+                    "transferFeeBasisPoints": 100
+                  },
+                  "olderTransferFee": {
+                    "epoch": 1107,
+                    "maximumFee": 18446744073709552000,
+                    "transferFeeBasisPoints": 100
+                  },
+                  "transferFeeConfigAuthority": null,
+                  "withdrawWithheldAuthority": "9j1KdV1ZkH9duaim2jmyDEDqpQf5x2m71YapnNB92RL4",
+                  "withheldAmount": 0
+                }
+              },
+              {
+                "extension": "tokenMetadata",
+                "state": {
+                  "additionalMetadata": [],
+                  "mint": "2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY",
+                  "name": "Kosmo the Corgi",
+                  "symbol": "KOSMO",
+                  "updateAuthority": null,
+                  "uri": "https://arweave.net/DXKuvrH3cHnh9UD39sU2aNgTrwUR5f16pXVW_rMLi-E"
+                }
+              }
+            ],
+            "freezeAuthority": null,
+            "isInitialized": true,
+            "mintAuthority": null,
+            "supply": "1000000000000000"
+          },
+          "type": "mint"
+        },
+        "program": "spl-token-2022",
+        "space": 513
+      },
+      "executable": false,
+      "lamports": 3256280,
+      "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "rentEpoch": 18446744073709552000,
+      "space": 513
+    }
+  },
+  "id": 1
+}

@@ -1,0 +1,51 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "context": {
+      "apiVersion": "4.5.0-rc.1",
+      "slot": 480297483
+    },
+    "value": {
+      "data": {
+        "parsed": {
+          "info": {
+            "decimals": 6,
+            "extensions": [
+              {
+                "extension": "metadataPointer",
+                "state": {
+                  "authority": null,
+                  "metadataAddress": "D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump"
+                }
+              },
+              {
+                "extension": "tokenMetadata",
+                "state": {
+                  "additionalMetadata": [],
+                  "mint": "D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump",
+                  "name": "Sailor",
+                  "symbol": "Sailor",
+                  "updateAuthority": null,
+                  "uri": "https://ipfs.io/ipfs/bafkreifr4aw33owclcgfenou7teh2bfjsa6wfh6ewtjdajyvm764ctx3bq"
+                }
+              }
+            ],
+            "freezeAuthority": null,
+            "isInitialized": true,
+            "mintAuthority": null,
+            "supply": "999997570481825"
+          },
+          "type": "mint"
+        },
+        "program": "spl-token-2022",
+        "space": 410
+      },
+      "executable": false,
+      "lamports": 2733040,
+      "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "rentEpoch": 18446744073709552000,
+      "space": 410
+    }
+  },
+  "id": 1
+}

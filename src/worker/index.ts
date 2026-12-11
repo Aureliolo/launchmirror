@@ -1,5 +1,6 @@
 import { handleWatch, runAll } from './watch';
 import { handleMirror } from './mirror';
+import { handleVerify } from './verify';
 
 export interface Env {
   readonly CG_API_KEY: string;
@@ -15,6 +16,8 @@ export default {
     if (watch) return watch;
     if (request.method === 'GET' && pathname === '/api/mirror')
       return handleMirror(request, env);
+    if (request.method === 'GET' && pathname === '/api/verify')
+      return handleVerify(request);
     return Response.json({ error: 'not found' }, { status: 404 });
   },
   scheduled(_controller, env, ctx) {
