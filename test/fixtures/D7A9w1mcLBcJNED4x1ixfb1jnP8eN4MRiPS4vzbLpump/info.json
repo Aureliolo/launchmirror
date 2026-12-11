@@ -1,0 +1,68 @@
+{
+  "data": {
+    "data": {
+      "id": "solana_D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump",
+      "type": "token",
+      "attributes": {
+        "address": "D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump",
+        "name": "Sailor",
+        "symbol": "Sailor",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/b0eo21zwmif8707ybfkvwylenmlw",
+        "image": {
+          "thumb": "https://assets.geckoterminal.com/k4n0amfq59nbq3zqy9vujqet6dgz",
+          "small": "https://assets.geckoterminal.com/hd9o0r4wf8glfn2dkzayfmkcxwh0",
+          "large": "https://assets.geckoterminal.com/b0eo21zwmif8707ybfkvwylenmlw"
+        },
+        "banner_image_url": null,
+        "coingecko_coin_id": null,
+        "websites": [],
+        "discord_url": null,
+        "farcaster_url": null,
+        "zora_url": null,
+        "telegram_handle": null,
+        "twitter_handle": null,
+        "description": null,
+        "gt_score": 27.27272727272727,
+        "gt_score_details": {
+          "pool": 14.286,
+          "transaction": 0,
+          "creation": 0,
+          "info": 20,
+          "holders": 50
+        },
+        "gt_verified": false,
+        "categories": [
+          "Pump Fun"
+        ],
+        "gt_category_ids": [
+          "pump-fun"
+        ],
+        "holders": {
+          "count": 41,
+          "distribution_percentage": {
+            "top_10": "91.6481",
+            "11_20": "6.2983",
+            "21_40": "2.0533",
+            "rest": "0.0003"
+          },
+          "last_updated": "2026-12-11T16:11:23Z"
+        },
+        "mint_authority": null,
+        "freeze_authority": null,
+        "is_honeypot": "unknown",
+        "is_nsfw": false,
+        "developer_address": "BVFdtmBqBkXdZVqQtRZpeJVDad6s6GQ56sUnNVGHTwFg",
+        "developer_holding_percentage": "0.0",
+        "launchpad_details": {
+          "graduation_percentage": 55.84,
+          "completed": false,
+          "completed_at": null,
+          "migrated_destination_pool_address": null
+        }
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info",
+  "fetchedAt": "2026-12-11T17:30:43.082Z"
+}

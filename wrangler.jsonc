@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "launchmirror",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist/web", "run_worker_first": ["/api/*"] },
+  "triggers": { "crons": ["0 6 * * *"] },
+  "kv_namespaces": [{ "binding": "WATCH" }],
+}

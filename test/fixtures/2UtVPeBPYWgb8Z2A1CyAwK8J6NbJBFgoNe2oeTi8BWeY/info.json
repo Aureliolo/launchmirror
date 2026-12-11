@@ -1,0 +1,64 @@
+{
+  "data": {
+    "data": {
+      "id": "solana_2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY",
+      "type": "token",
+      "attributes": {
+        "address": "2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY",
+        "name": "Kosmo the Corgi",
+        "symbol": "KOSMO",
+        "decimals": 6,
+        "image_url": null,
+        "image": {
+          "thumb": null,
+          "small": null,
+          "large": null
+        },
+        "banner_image_url": null,
+        "coingecko_coin_id": null,
+        "websites": [],
+        "discord_url": null,
+        "farcaster_url": null,
+        "zora_url": null,
+        "telegram_handle": null,
+        "twitter_handle": null,
+        "description": null,
+        "gt_score": 13.706493506493509,
+        "gt_score_details": {
+          "pool": 14.286,
+          "transaction": 0,
+          "creation": 0,
+          "info": 0,
+          "holders": 37.5
+        },
+        "gt_verified": false,
+        "categories": [],
+        "gt_category_ids": [],
+        "holders": {
+          "count": 40,
+          "distribution_percentage": {
+            "top_10": "80.2157",
+            "11_20": "13.4276",
+            "21_40": "6.3565",
+            "rest": "0.0002"
+          },
+          "last_updated": "2026-12-11T17:29:38Z"
+        },
+        "mint_authority": null,
+        "freeze_authority": null,
+        "is_honeypot": "unknown",
+        "is_nsfw": false,
+        "developer_address": null,
+        "developer_holding_percentage": null,
+        "launchpad_details": {
+          "graduation_percentage": 71.45,
+          "completed": false,
+          "completed_at": null,
+          "migrated_destination_pool_address": null
+        }
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info",
+  "fetchedAt": "2026-12-11T17:31:01.859Z"
+}

@@ -1,0 +1,6 @@
+dist
+.wrangler
+node_modules
+package-lock.json
+test/fixtures
+README.md

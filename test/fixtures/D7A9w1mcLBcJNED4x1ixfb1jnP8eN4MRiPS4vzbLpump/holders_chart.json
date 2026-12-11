@@ -1,0 +1,42 @@
+{
+  "data": {
+    "data": {
+      "id": "da195e25-1767-4ef5-8049-b5529ef1eb46",
+      "type": "token_holders_snapshot",
+      "attributes": {
+        "token_holders_list": [
+          [
+            "2026-12-07T00:00:00.000Z",
+            160
+          ],
+          [
+            "2026-12-08T00:00:00.000Z",
+            156
+          ],
+          [
+            "2026-12-09T00:00:00.000Z",
+            38
+          ],
+          [
+            "2026-12-10T00:00:00.000Z",
+            35
+          ],
+          [
+            "2026-12-11T00:00:00.000Z",
+            35
+          ]
+        ]
+      }
+    },
+    "meta": {
+      "token": {
+        "name": "Sailor",
+        "symbol": "Sailor",
+        "coingecko_coin_id": null,
+        "address": "D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump"
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart",
+  "fetchedAt": "2026-12-11T17:30:43.774Z"
+}

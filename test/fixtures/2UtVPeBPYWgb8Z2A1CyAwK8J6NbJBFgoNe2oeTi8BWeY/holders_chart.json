@@ -1,0 +1,42 @@
+{
+  "data": {
+    "data": {
+      "id": "a5463515-438a-45e5-a3ad-13840ee81271",
+      "type": "token_holders_snapshot",
+      "attributes": {
+        "token_holders_list": [
+          [
+            "2026-12-07T00:00:00.000Z",
+            10
+          ],
+          [
+            "2026-12-08T00:00:00.000Z",
+            11
+          ],
+          [
+            "2026-12-09T00:00:00.000Z",
+            32
+          ],
+          [
+            "2026-12-10T00:00:00.000Z",
+            35
+          ],
+          [
+            "2026-12-11T00:00:00.000Z",
+            39
+          ]
+        ]
+      }
+    },
+    "meta": {
+      "token": {
+        "name": "Kosmo the Corgi",
+        "symbol": "KOSMO",
+        "coingecko_coin_id": null,
+        "address": "2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY"
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/holders_chart",
+  "fetchedAt": "2026-12-11T17:31:02.587Z"
+}
