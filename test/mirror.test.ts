@@ -1,0 +1,329 @@
+import p_info from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json?raw';
+import p_pools from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools.json?raw';
+import p_top_holders from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders.json?raw';
+import d_info from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info.json?raw';
+import d_pools from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools.json?raw';
+import d_top_holders from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders.json?raw';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  cacheKey,
+  cachedGet,
+  RATE_LIMIT,
+  withinRateLimit,
+} from '../src/worker/cache';
+import { buildMirror, handleMirror, isValidMint } from '../src/worker/mirror';
+
+const PUMP = 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump';
+const DBC = '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY';
+
+function kvStub(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: (key: string, type?: string) => {
+      const value = store.get(key) ?? null;
+      return Promise.resolve(
+        value !== null && type === 'json'
+          ? (JSON.parse(value) as unknown)
+          : value,
+      );
+    },
+    put: (key: string, value: string) => {
+      store.set(key, value);
+      return Promise.resolve();
+    },
+  } as unknown as KVNamespace;
+}
+
+const raws: Record<string, string> = {
+  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info': p_info,
+  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools': p_pools,
+  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders': p_top_holders,
+  '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info': d_info,
+  '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools': d_pools,
+  '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders': d_top_holders,
+};
+
+function fixture(mint: string, name: string): unknown {
+  const raw = raws[`${mint}/${name}`];
+  if (raw === undefined) throw new Error(`no fixture ${mint}/${name}`);
+  return (JSON.parse(raw) as { data: unknown }).data;
+}
+
+function fixtureFetch(mint: string, skip: string[] = []) {
+  return vi.fn((url: URL | string) => {
+    const path = new URL(url).pathname;
+    const name = path.split('/').pop() ?? '';
+    if (!path.includes(mint) || skip.includes(name))
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    return Promise.resolve(Response.json(fixture(mint, name)));
+  });
+}
+
+const makeEnv = () => ({ CG_API_KEY: 'k', WATCH: kvStub() });
+const asFetch = (f: unknown) => f as typeof fetch;
+
+describe('isValidMint', () => {
+  it('accepts base58 of 32 to 44 chars and rejects the rest', () => {
+    expect(isValidMint(PUMP)).toBe(true);
+    expect(isValidMint('short')).toBe(false);
+    expect(isValidMint(PUMP.replace('D', '0'))).toBe(false);
+    expect(isValidMint(PUMP + PUMP)).toBe(false);
+  });
+});
+
+describe('buildMirror', () => {
+  it('builds sourced figures for a pump.fun token', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    const byId = Object.fromEntries(mirror.figures.map((f) => [f.id, f]));
+    expect(mirror.name).toBe('Sailor');
+    expect(mirror.launchpad).toEqual({ dexId: 'pump-fun', graduated: false });
+    expect(mirror.mainPool?.address).toBe(
+      '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+    );
+    expect(byId['liquidity_usd']?.value).toBeCloseTo(5258.8754);
+    expect(byId['buys_24h']?.value).toBe(55);
+    expect(byId['unique_traders_24h']?.value).toBe(41);
+    expect(byId['holders_count']?.value).toBe(41);
+    expect(byId['gt_score']?.value).toBeCloseTo(27.27, 2);
+    expect(byId['top10_holder_share_pct']?.source.endpoint).toMatch(
+      /top_holders$/,
+    );
+    expect(mirror.skipped).toEqual([]);
+    for (const f of mirror.figures)
+      expect(f.source.endpoint.startsWith('/')).toBe(true);
+  });
+
+  it('works for a meteora-dbc token', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      DBC,
+      asFetch(fixtureFetch(DBC)),
+    );
+    expect(mirror.symbol).toBe('KOSMO');
+    expect(mirror.image).toBeNull();
+    expect(mirror.launchpad.dexId).toMatch(/meteora/);
+    expect(mirror.figures.length).toBeGreaterThan(5);
+  });
+
+  it('picks the pool with the highest reserve', async () => {
+    const pools = fixture(PUMP, 'pools') as {
+      data: { attributes: Record<string, unknown> }[];
+    };
+    const first = pools.data[0];
+    if (!first) throw new Error('fixture has no pool');
+    const rich = structuredClone(first);
+    rich.attributes['address'] = 'RichPool';
+    rich.attributes['reserve_in_usd'] = '999999';
+    pools.data.push(rich);
+    const fetchFn = vi.fn((url: URL | string) => {
+      const name = new URL(url).pathname.split('/').pop() ?? '';
+      return Promise.resolve(
+        Response.json(name === 'pools' ? pools : fixture(PUMP, name)),
+      );
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.mainPool?.address).toBe('RichPool');
+  });
+
+  it('skips top holders when that endpoint fails with any status', async () => {
+    const fetchFn = vi.fn((url: URL | string) => {
+      const name = new URL(url).pathname.split('/').pop() ?? '';
+      return Promise.resolve(
+        name === 'top_holders'
+          ? new Response('{}', { status: 403 })
+          : Response.json(fixture(PUMP, name)),
+      );
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.skipped).toEqual(['top10_holder_share_pct']);
+  });
+
+  it('names the launchpad, not the deepest pool', async () => {
+    const pools = fixture(PUMP, 'pools') as {
+      data: { attributes: Record<string, unknown> }[];
+    };
+    const first = pools.data[0];
+    if (!first) throw new Error('fixture has no pool');
+    const rich = structuredClone(first) as unknown as {
+      attributes: Record<string, unknown>;
+      relationships: { dex: { data: { id: string } } };
+    };
+    rich.attributes['reserve_in_usd'] = '999999';
+    rich.relationships.dex.data.id = 'meteora-damm-v2';
+    pools.data.push(rich);
+    const fetchFn = vi.fn((url: URL | string) => {
+      const name = new URL(url).pathname.split('/').pop() ?? '';
+      return Promise.resolve(
+        Response.json(name === 'pools' ? pools : fixture(PUMP, name)),
+      );
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.launchpad).toEqual({ dexId: 'pump-fun', graduated: false });
+  });
+
+  function withInfo(
+    mint: string,
+    patch: (attrs: Record<string, unknown>) => void,
+  ) {
+    const info = structuredClone(fixture(mint, 'info')) as {
+      data: { attributes: Record<string, unknown> };
+    };
+    patch(info.data.attributes);
+    return vi.fn((url: URL | string) => {
+      const name = new URL(url).pathname.split('/').pop() ?? '';
+      return Promise.resolve(
+        Response.json(name === 'info' ? info : fixture(mint, name)),
+      );
+    });
+  }
+
+  it('ignores theme categories and their order when naming the launchpad', async () => {
+    const fetchFn = withInfo(PUMP, (a) => {
+      a['gt_category_ids'] = ['ai', 'pump-fun', 'bonk-flippers'];
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.launchpad.dexId).toBe('pump-fun');
+  });
+
+  it('gives a token without launchpad details no launchpad', async () => {
+    const fetchFn = withInfo(PUMP, (a) => {
+      a['gt_category_ids'] = ['bonk-flippers'];
+      delete a['launchpad_details'];
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.launchpad).toEqual({ dexId: null, graduated: null });
+  });
+
+  it('maps a Believe token to meteora-dbc', async () => {
+    const fetchFn = withInfo(DBC, (a) => {
+      a['gt_category_ids'] = ['believeapp-launchpad'];
+    });
+    const mirror = await buildMirror(makeEnv(), DBC, asFetch(fetchFn));
+    expect(mirror.launchpad.dexId).toBe('meteora-dbc');
+  });
+
+  it('skips figures the API does not return and lists them', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP, ['top_holders'])),
+    );
+    expect(mirror.skipped).toEqual(['top10_holder_share_pct']);
+    expect(mirror.figures.some((f) => f.id === 'top10_holder_share_pct')).toBe(
+      false,
+    );
+  });
+
+  it('rejects an invalid mint before any call', async () => {
+    const fetchFn = fixtureFetch(PUMP);
+    await expect(
+      buildMirror(makeEnv(), 'nope', asFetch(fetchFn)),
+    ).rejects.toThrow(RangeError);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+describe('cache', () => {
+  it('sorts query keys', () => {
+    expect(cacheKey('/p', { b: 1, a: 2 })).toBe(cacheKey('/p', { a: 2, b: 1 }));
+  });
+
+  it('serves a hit with the original fetchedAt and no second fetch', async () => {
+    const env = makeEnv();
+    const fetchFn = fixtureFetch(PUMP);
+    const path = `/onchain/networks/solana/tokens/${PUMP}/info`;
+    const first = await cachedGet(env.WATCH, env, path, {}, asFetch(fetchFn));
+    const second = await cachedGet(env.WATCH, env, path, {}, asFetch(fetchFn));
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(second.fetchedAt).toBe(first.fetchedAt);
+  });
+
+  it('limits per IP per minute', () => {
+    for (let i = 0; i < RATE_LIMIT; i++)
+      expect(withinRateLimit('a', 0)).toBe(true);
+    expect(withinRateLimit('a', 0)).toBe(false);
+    expect(withinRateLimit('b', 0)).toBe(true);
+    expect(withinRateLimit('a', 61_000)).toBe(true);
+  });
+
+  it('shares one bucket across an IPv6 /64', () => {
+    for (let i = 0; i < RATE_LIMIT; i++)
+      expect(withinRateLimit(`2001:db8::${i.toString(16)}`, 0)).toBe(true);
+    expect(withinRateLimit('2001:db8:0:0:ffff::1', 0)).toBe(false);
+    expect(withinRateLimit('2001:db8:0:1::1', 0)).toBe(true);
+  });
+
+  it('never writes the limiter to KV', async () => {
+    const env = makeEnv();
+    const put = vi.spyOn(env.WATCH, 'put');
+    await handleMirror(
+      new Request(`https://x/api/mirror?mint=${PUMP}`, {
+        headers: { 'cf-connecting-ip': '9.9.9.9' },
+      }),
+      env,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    expect(put.mock.calls.every(([key]) => !key.startsWith('rl:'))).toBe(true);
+  });
+
+  it('caches an unknown token and stops after the info call', async () => {
+    const env = makeEnv();
+    const fetchFn = fixtureFetch(DBC);
+    for (let i = 0; i < 3; i++) {
+      const response = await handleMirror(
+        new Request(`https://x/api/mirror?mint=${PUMP}`),
+        env,
+        asFetch(fetchFn),
+      );
+      expect(response.status).toBe(404);
+    }
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GET /api/mirror', () => {
+  const call = (
+    env: ReturnType<typeof makeEnv>,
+    mint: string,
+    fetchFn: unknown,
+  ) =>
+    handleMirror(
+      new Request(`https://x/api/mirror?mint=${mint}`),
+      env,
+      asFetch(fetchFn),
+    );
+
+  it('returns the mirror', async () => {
+    const response = await call(makeEnv(), PUMP, fixtureFetch(PUMP));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ mint: PUMP });
+  });
+
+  it('returns 400 for a bad mint', async () => {
+    expect((await call(makeEnv(), 'bad', fixtureFetch(PUMP))).status).toBe(400);
+  });
+
+  it('returns 404 when CoinGecko does not know the token', async () => {
+    expect((await call(makeEnv(), DBC, fixtureFetch(PUMP))).status).toBe(404);
+  });
+
+  it('returns a JSON 502 when CoinGecko fails', async () => {
+    const down = vi.fn(() =>
+      Promise.resolve(new Response('x', { status: 500 })),
+    );
+    const response = await call(makeEnv(), PUMP, down);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: 'upstream unavailable' });
+  });
+
+  it('returns 429 once the limit is hit', async () => {
+    const env = makeEnv();
+    const fetchFn = fixtureFetch(PUMP);
+    for (let i = 0; i < RATE_LIMIT; i++) await call(env, PUMP, fetchFn);
+    expect((await call(env, PUMP, fetchFn)).status).toBe(429);
+  });
+});
