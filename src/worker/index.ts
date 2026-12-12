@@ -1,3 +1,4 @@
+import { handleActivity } from './activity';
 import { handleWatch, runAll } from './watch';
 import { handleMirror } from './mirror';
 import { handleCohort } from './cohort';
@@ -12,6 +13,8 @@ export default {
     const { pathname } = new URL(request.url);
     if (request.method === 'GET' && pathname === '/api/health')
       return Response.json({ ok: true });
+    if (request.method === 'GET' && pathname === '/api/activity')
+      return handleActivity(env);
     const watch = await handleWatch(request, env);
     if (watch) return watch;
     if (request.method === 'GET' && pathname === '/api/mirror')

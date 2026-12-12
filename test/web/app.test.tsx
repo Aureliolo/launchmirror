@@ -101,11 +101,12 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     expect(document.body.textContent).toContain('examples of public tokens');
     expect(document.body.textContent).toContain(
-      'See your token the way traders do.',
+      'An agent that watches your token',
     );
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    expect(calls[0]?.url.searchParams.get('mint')).toBe(PUMP);
+    const asked = calls.find((c) => c.url.pathname === '/api/mirror');
+    expect(asked?.url.searchParams.get('mint')).toBe(PUMP);
     expect(button('KOSMO')).toBeDefined();
     expect(EXAMPLES[1].mint).toBe(DBC);
   });
@@ -750,5 +751,86 @@ describe('review fixes', () => {
     const field =
       document.querySelector<HTMLTextAreaElement>('textarea[readonly]');
     expect(field?.value).toBe(signed);
+  });
+});
+
+describe('the home page', () => {
+  const rows = [
+    { at: '2026-12-11T10:00:00.000Z', mint: PUMP, text: 'Snapshot taken' },
+  ];
+
+  it('leads with the headline for token teams and lists what the agent did', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () => Response.json({ rows }),
+    });
+    await mount({ fetchFn });
+    expect(document.querySelector('.headline')?.textContent).toContain(
+      'For token teams',
+    );
+    await until(() => document.querySelector('.activity li') !== null);
+    const item = document.querySelector('.activity li');
+    expect(item?.textContent).toContain('Snapshot taken');
+    expect(item?.querySelector('a')?.getAttribute('href')).toBe(
+      `/?mint=${PUMP}`,
+    );
+  });
+
+  it('opens a deep link on the mirror and fetches no activity', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json(cohort),
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.querySelector('.activity')).toBeNull();
+    expect(calls.some((c) => c.url.pathname === '/api/activity')).toBe(false);
+    expect(
+      calls.find((c) => c.url.pathname === '/api/mirror')?.url.search,
+    ).toBe(`?mint=${PUMP}`);
+  });
+
+  it('shows the peer rank above the figures', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json(cohort),
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(
+      () =>
+        document.querySelector('#cohort-h') !== null &&
+        document.querySelector('.grid') !== null,
+    );
+    const heading = document.querySelector('#cohort-h');
+    const grid = document.querySelector('.grid');
+    expect(
+      (heading?.compareDocumentPosition(grid as Node) ?? 0) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
+
+describe('the page entry', () => {
+  it('clears the static crawler text before it renders the app', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(Response.json({ rows: [] }))),
+    );
+    document.body.innerHTML = '<div id="app"><p id="static">crawler</p></div>';
+    try {
+      await import('../../src/web/main');
+      await until(() => document.querySelector('h1') !== null);
+      expect(document.querySelector('#static')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    }
   });
 });

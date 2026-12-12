@@ -1,6 +1,7 @@
 // Local UI preview only: run with `wrangler dev -c dev/wrangler.mock.jsonc`. Never deployed.
 // It runs the real mirror and watch handlers against the recorded test fixtures.
 import { buildCohort } from '../src/worker/cohort';
+import { activityRows, type ActivityRow } from '../src/shared/activity';
 import { handleMirror } from '../src/worker/mirror';
 import { handleWatch } from '../src/worker/watch';
 import pumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
@@ -71,6 +72,21 @@ const COHORTS: Record<
   },
 };
 
+const MOCK_MINTS = [
+  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
+  '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY',
+] as const;
+
+function mockActivity(): ActivityRow[] {
+  const hour = 3_600_000;
+  return MOCK_MINTS.flatMap((mint, i) =>
+    [0, 1, 2].flatMap((ago) => {
+      const at = new Date(Date.now() - (ago * 2 + i) * hour).toISOString();
+      return activityRows(mint, at, []);
+    }),
+  ).slice(0, 5);
+}
+
 export default {
   async fetch(
     request: Request,
@@ -79,6 +95,8 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === '/api/mirror')
       return handleMirror(request, env, fixtureFetch);
+    if (pathname === '/api/activity')
+      return Response.json({ rows: mockActivity() });
     if (pathname === '/api/cohort') {
       const pool = new URL(request.url).searchParams.get('pool') ?? '';
       const replay = COHORTS[pool];

@@ -1,12 +1,14 @@
 import { useState } from 'preact/hooks';
 import devnet from '../../deployments/devnet.json';
 import {
+  getActivity,
   getCohort,
   getMirror,
   getWatch,
   type Cluster,
   type MemoSigner,
 } from './api';
+import { ActivityView } from './activity-view';
 import { CohortView, MirrorView } from './mirror-view';
 import { Async, useRemote } from './ui';
 import { UpdateView } from './update-view';
@@ -81,12 +83,12 @@ function Mirrored(props: {
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
         <>
-          <MirrorView mirror={data} />
           {cohortKey === null ? null : (
             <Async remote={cohort} what="peer comparison">
               {(c) => (c === null ? null : <CohortView cohort={c} />)}
             </Async>
           )}
+          <MirrorView mirror={data} />
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
@@ -112,11 +114,15 @@ export function App(props: AppProps) {
   const fetchFn = props.fetchFn ?? defaultFetch;
   const signer = props.signer ?? walletSigner(fetchFn);
   const where = props.location ?? window.location;
-  const [draft, setDraft] = useState('');
-  const [mint, setMint] = useState<string | null>(null);
+  const params = new URLSearchParams(where.search);
+  const linked = params.get('mint');
+  const [draft, setDraft] = useState(linked ?? '');
+  const [mint, setMint] = useState<string | null>(linked);
+  const [activity] = useRemote(mint === null ? 'home' : null, () =>
+    getActivity(fetchFn),
+  );
 
   const verifying = where.pathname === '/verify';
-  const params = new URLSearchParams(where.search);
   const sig = params.get('sig');
   const cluster = parseCluster(params.get('cluster'));
 
@@ -126,7 +132,9 @@ export function App(props: AppProps) {
         <h1>
           <a href="/">Launchmirror</a>
         </h1>
-        <p class="tagline">See your token the way traders do.</p>
+        <p class="tagline">
+          An agent that watches your token and shows it the way traders see it.
+        </p>
       </header>
       <main>
         {verifying ? (
@@ -145,6 +153,10 @@ export function App(props: AppProps) {
           </>
         ) : (
           <>
+            <p class="headline">
+              For token teams: rank against your launch peers, get alerts when
+              things move, post a signed update holders can check.
+            </p>
             <form
               class="finder"
               onSubmit={(e) => {
@@ -181,6 +193,9 @@ export function App(props: AppProps) {
                 </button>
               ))}
             </p>
+            {mint === null && activity.status === 'ok' && (
+              <ActivityView rows={activity.data.rows} />
+            )}
             {mint !== null && (
               <Mirrored mint={mint} fetchFn={fetchFn} signer={signer} />
             )}

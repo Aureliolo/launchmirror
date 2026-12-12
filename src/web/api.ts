@@ -1,4 +1,5 @@
 import type { Figure } from '../shared/evidence';
+import type { ActivityRow } from '../shared/activity';
 import type { Alert, Snapshot } from '../shared/watch-diff';
 
 export type Cluster = 'mainnet-beta' | 'devnet';
@@ -131,6 +132,9 @@ export async function getWatch(
     throw error;
   }
 }
+
+export const getActivity = (fetchFn: typeof fetch) =>
+  request<{ rows: readonly ActivityRow[] }>(fetchFn, '/api/activity');
 
 export const addWatch = (fetchFn: typeof fetch, mint: string) =>
   request<{ added: boolean }>(fetchFn, '/api/watch', {

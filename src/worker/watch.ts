@@ -1,5 +1,7 @@
 import type { Alert, Snapshot } from '../shared/watch-diff';
 import { diffSnapshots } from '../shared/watch-diff';
+import { activityRows, type ActivityRow } from '../shared/activity';
+import { recordActivity } from './activity';
 import { CoinGeckoError } from './coingecko';
 import type { Env } from './index';
 import { fetchSeed, fetchSnapshot, type SeededPoint } from './watch-snapshot';
@@ -90,6 +92,7 @@ export async function runAll(
   fetchFn: typeof fetch = fetch,
 ): Promise<{ ok: number; failed: string[] }> {
   const failed: string[] = [];
+  const activity: ActivityRow[] = [];
   let ok = 0;
   let used = 0;
   const counted = ((...args: Parameters<typeof fetch>) => {
@@ -107,12 +110,14 @@ export async function runAll(
     if (mint === undefined) break;
     if ((await env.WATCH.get(snapKey(mint, today()))) !== null) continue;
     try {
-      await snapshotMint(env, mint, counted);
+      const { alerts } = await snapshotMint(env, mint, counted);
+      activity.push(...activityRows(mint, new Date().toISOString(), alerts));
       ok += 1;
     } catch {
       failed.push(mint);
     }
   }
+  await recordActivity(env, activity);
   if (list.length > 0)
     await env.WATCH.put(
       CURSOR_KEY,

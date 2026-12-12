@@ -1,15 +1,9 @@
 import { useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
-import type { Alert, AlertKind } from '../shared/watch-diff';
+import { ALERT_TEXT } from '../shared/activity';
+import type { Alert } from '../shared/watch-diff';
 import { addWatch, runWatch, type WatchData } from './api';
 import { Async, FigureValue, message, type Remote } from './ui';
-
-const ALERT_TEXT: Readonly<Record<AlertKind, string>> = {
-  'wallet-share-up': 'A wallet now holds a larger share',
-  'liquidity-down': 'Liquidity fell',
-  'holders-down': 'Holders fell',
-  'top10-share-up': 'The top 10 wallets hold more',
-};
 
 interface HistoryPoint {
   readonly day: string;
