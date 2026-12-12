@@ -9,5 +9,6 @@
     "not_found_handling": "single-page-application",
   },
   "triggers": { "crons": ["0 * * * *"] },
+  "ai": { "binding": "AI" },
   "kv_namespaces": [{ "binding": "WATCH" }],
 }

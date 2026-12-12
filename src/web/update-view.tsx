@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { draftFromTemplate, render } from '../shared/draft';
 import { EvidenceLedger, type Figure } from '../shared/evidence';
 import type { Alert } from '../shared/watch-diff';
-import { rewriteDraft, type Provider, type RewriteResult } from './llm';
+import {
+  rewriteDraft,
+  rewriteOnSite,
+  type Provider,
+  type RewriteResult,
+} from './llm';
 import type { Cluster, CohortResult, Mirror, MemoSigner } from './api';
 import { message } from './ui';
 
@@ -44,14 +49,21 @@ export function UpdateView(props: {
   readonly mirror: Mirror;
   readonly cohort: CohortResult | null;
   readonly alerts: readonly Alert[];
+  /** True once the cohort and the watch have answered, so the draft will not grow under the rewrite. */
+  readonly settled: boolean;
   readonly fetchFn: typeof fetch;
   readonly signer: MemoSigner;
 }) {
-  const { mirror, cohort, alerts, fetchFn, signer } = props;
+  const { mirror, cohort, alerts, settled, fetchFn, signer } = props;
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (settled) setArmed(true);
+  }, [settled]);
   const [provider, setProvider] = useState<Provider>('anthropic');
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [rewrite, setRewrite] = useState<RewriteResult | null>(null);
+  const [showTemplate, setShowTemplate] = useState(false);
 
   const base = useMemo(() => {
     if (mirror.figures.length === 0) return null;
@@ -77,6 +89,24 @@ export function UpdateView(props: {
     return { draft, ledger, rendered: render(draft, ledger) };
   }, [mirror, cohort, alerts]);
 
+  const draftText = base?.draft.lines.join('\n');
+  useEffect(() => {
+    if (base === null || !armed) return;
+    let current = true;
+    setRewrite(null);
+    setShowTemplate(false);
+    setBusy(true);
+    void rewriteOnSite(base.draft, base.ledger, fetchFn).then((result) => {
+      if (!current) return;
+      setRewrite(result);
+      setBusy(false);
+    });
+    return () => {
+      current = false;
+    };
+    // Only a changed draft asks again, not a rebuilt but identical one.
+  }, [draftText, fetchFn, armed]);
+
   if (base === null)
     return (
       <section aria-labelledby="update-h">
@@ -88,16 +118,14 @@ export function UpdateView(props: {
       </section>
     );
 
-  const shown = rewrite?.rendered ?? base.rendered;
-  const reword = () => {
+  const shown =
+    rewrite?.source === 'llm' && !showTemplate
+      ? rewrite.rendered
+      : base.rendered;
+  const reword = (work: Promise<RewriteResult>) => {
     setBusy(true);
-    rewriteDraft({
-      provider,
-      apiKey,
-      draft: base.draft,
-      ledger: base.ledger,
-      fetchFn,
-    })
+    setShowTemplate(false);
+    work
       .then(setRewrite, (error: unknown) => {
         setRewrite({
           source: 'template',
@@ -125,10 +153,24 @@ export function UpdateView(props: {
           ))}
         </ol>
       </article>
+      {rewrite === null && busy && (
+        <p class="muted" role="status">
+          Rewriting with AI. This is the original draft for now.
+        </p>
+      )}
       {rewrite?.source === 'llm' && (
         <p class="muted">
-          Reworded by your AI. Every number was checked against CoinGecko's
-          figures.
+          {showTemplate
+            ? 'Showing the original draft. '
+            : `Reworded by ${rewrite.by}. Every number was checked against CoinGecko's figures. `}
+          <button
+            type="button"
+            onClick={() => {
+              setShowTemplate(!showTemplate);
+            }}
+          >
+            {showTemplate ? 'Show the AI version' : 'Show the original draft'}
+          </button>
         </p>
       )}
       {rewrite?.source === 'template' && (
@@ -147,6 +189,9 @@ export function UpdateView(props: {
           )}
         </div>
       )}
+      <p class="muted">
+        The AI version is free, needs no key and runs on Cloudflare Workers AI.
+      </p>
       <details>
         <summary>Reword with your own AI key</summary>
         <div class="row">
@@ -178,7 +223,17 @@ export function UpdateView(props: {
           <button
             type="button"
             disabled={busy || apiKey === ''}
-            onClick={reword}
+            onClick={() => {
+              reword(
+                rewriteDraft({
+                  provider,
+                  apiKey,
+                  draft: base.draft,
+                  ledger: base.ledger,
+                  fetchFn,
+                }),
+              );
+            }}
           >
             {busy ? 'Rewording...' : 'Reword'}
           </button>

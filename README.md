@@ -27,7 +27,7 @@ The drafted community update, with its numbered sources:
 
 ## How Coingecko API is used
 
-Everything about a token's market comes from the CoinGecko onchain API (Pro key, Analyst plan). The worker calls these endpoints and nothing else:
+Everything about a token's market comes from the CoinGecko onchain API (Pro key, Analyst plan). The worker calls these CoinGecko endpoints and nothing else (the AI rewrite is a separate Workers AI call):
 
 | Endpoint | What it feeds |
 | --- | --- |
@@ -105,4 +105,4 @@ npm run deploy
 
 The watch keeps its state in a Workers KV namespace bound as `WATCH`. Wrangler creates it on first deploy.
 
-The AI rewrite of the draft is optional and bring-your-own-key. You pick Anthropic or OpenAI and paste your key. The key stays in the browser and goes only to that provider. The rewrite is checked afterwards: it must keep the same numbers.
+The update is reworded by AI as soon as the draft appears, with a button to see the original draft. The default is keyless: the worker's `ai` binding runs Llama 3.3 70B on Cloudflare Workers AI, on the free plan, capped at 100 new rewrites a day and cached for a week. Or you pick Anthropic or OpenAI and paste your own key, which stays in the browser and goes only to that provider. Either way the browser checks the reply afterwards: it must keep every figure token, change no pinned line and write no number of its own.

@@ -3,6 +3,7 @@
 import { buildCohort } from '../src/worker/cohort';
 import { activityRows, type ActivityRow } from '../src/shared/activity';
 import { handleMirror } from '../src/worker/mirror';
+import { handleReword } from '../src/worker/reword';
 import { handleWatch } from '../src/worker/watch';
 import pumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
 import pumpInfo from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json';
@@ -93,6 +94,17 @@ export default {
     env: { CG_API_KEY: string; WATCH: KVNamespace },
   ) {
     const { pathname } = new URL(request.url);
+    if (pathname === '/api/reword')
+      return handleReword(request, {
+        ...env,
+        AI: {
+          run: (_model, input) =>
+            Promise.resolve({
+              response: (input as { messages: { content: string }[] })
+                .messages[1]?.content,
+            }),
+        },
+      });
     if (pathname === '/api/mirror')
       return handleMirror(request, env, fixtureFetch);
     if (pathname === '/api/activity')

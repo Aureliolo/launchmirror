@@ -1,15 +1,13 @@
-import {
-  render,
-  tokenIds,
-  type Draft,
-  type RenderedDraft,
-} from '../shared/draft';
+import type { Draft } from '../shared/draft';
 import type { EvidenceLedger } from '../shared/evidence';
 import {
-  rawNumbers,
-  verifyNumbers,
-  type UnmatchedNumber,
-} from '../shared/verify-numbers';
+  SYSTEM,
+  checkReply,
+  templateResult,
+  type RewriteResult,
+} from '../shared/reword';
+
+export type { RewriteResult };
 
 export type Provider = 'anthropic' | 'openai';
 
@@ -22,27 +20,10 @@ export interface RewriteRequest {
   readonly fetchFn?: typeof fetch;
 }
 
-export type RewriteResult =
-  | { readonly source: 'llm'; readonly rendered: RenderedDraft }
-  | {
-      readonly source: 'template';
-      readonly rendered: RenderedDraft;
-      readonly reason: string;
-      readonly blocked: readonly UnmatchedNumber[];
-    };
-
 export const MODELS: Record<Provider, string> = {
   anthropic: 'claude-haiku-5-5',
   openai: 'gpt-6.1-terra',
 };
-
-const PINNED = /^(Concentration|Our weakest rank):/;
-
-const SYSTEM =
-  'Reword the community update the user gives you so it reads warmly and naturally. ' +
-  'Keep every {fig:...} token exactly as written and keep each token name and label wording. ' +
-  'Copy any line starting "Concentration:" or "Our weakest rank:" unchanged. ' +
-  'Add no numbers of your own. Reply with the reworded lines only, one per line, 3 to 6 lines, no title.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -125,54 +106,50 @@ export async function rewriteDraft(
   request: RewriteRequest,
 ): Promise<RewriteResult> {
   const { draft, ledger } = request;
-  const template = render(draft, ledger);
-  const fallback = (
-    reason: string,
-    blocked: readonly UnmatchedNumber[] = [],
-  ): RewriteResult => ({
-    source: 'template',
-    rendered: template,
-    reason,
-    blocked,
-  });
   try {
     const reply = await ask(request, draft.lines.join('\n'));
-    const lines = reply
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l !== '');
-    if (lines.length < 3 || lines.length > 6) {
-      return fallback('The rewrite did not have 3 to 6 lines.');
-    }
-    const pinned = draft.lines.filter((l) => PINNED.test(l));
-    if (!pinned.every((l) => lines.includes(l))) {
-      return fallback(
-        'The rewrite changed the concentration or weakest rank line.',
-      );
-    }
-    const kept = new Set(tokenIds(lines.join('\n')));
-    if (!tokenIds(draft.lines.join('\n')).every((id) => kept.has(id))) {
-      return fallback('The rewrite dropped a figure token.');
-    }
-    const raw = rawNumbers(lines.join('\n'), draft.literals);
-    if (raw.length > 0) {
-      return fallback(
-        `Numbers written outside the evidence: ${raw.map((b) => b.text).join(', ')}.`,
-        raw,
-      );
-    }
-    const rendered = render({ ...draft, lines }, ledger);
-    const blocked = verifyNumbers(rendered.body, ledger, draft.literals);
-    if (blocked.length > 0) {
-      return fallback(
-        `Blocked numbers not in the evidence: ${blocked.map((b) => b.text).join(', ')}.`,
-        blocked,
-      );
-    }
-    return { source: 'llm', rendered };
+    return checkReply(draft, ledger, reply, 'your AI');
   } catch (error) {
-    return fallback(
+    return templateResult(
+      draft,
+      ledger,
       error instanceof Error ? error.message : 'The rewrite failed.',
     );
+  }
+}
+
+/** Rewrites the draft on the site's own Workers AI model, no key needed. The reply is checked here, never trusted. */
+export async function rewriteOnSite(
+  draft: Draft,
+  ledger: EvidenceLedger,
+  fetchFn: typeof fetch,
+): Promise<RewriteResult> {
+  try {
+    const response = await fetchFn('/api/reword', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ lines: draft.lines }),
+    });
+    const body = (await response.json().catch(() => null)) as {
+      reply?: unknown;
+      model?: unknown;
+      error?: unknown;
+    } | null;
+    if (
+      !response.ok ||
+      typeof body?.reply !== 'string' ||
+      typeof body.model !== 'string'
+    ) {
+      const why = typeof body?.error === 'string' ? body.error : 'unavailable';
+      return templateResult(draft, ledger, `The site's AI is ${why}.`);
+    }
+    return checkReply(
+      draft,
+      ledger,
+      body.reply,
+      `${body.model} on Cloudflare Workers AI`,
+    );
+  } catch {
+    return templateResult(draft, ledger, "The site's AI did not answer.");
   }
 }

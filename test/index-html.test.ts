@@ -10,3 +10,8 @@ it('tells a crawler what the page is, without running scripts', () => {
   expect(body).toContain('Launchmirror');
   expect(body).toContain('CoinGecko');
 });
+
+it('describes the watch as the daily snapshot it is', () => {
+  expect(html).not.toMatch(/hourly/i);
+  expect(html).toContain('daily snapshot');
+});

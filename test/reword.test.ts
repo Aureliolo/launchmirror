@@ -1,0 +1,331 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftFromTemplate } from '../src/shared/draft';
+import { rewriteOnSite } from '../src/web/llm';
+import {
+  REWORD_MODEL,
+  REWORDS_PER_DAY,
+  handleReword,
+  resetLocalBudget,
+} from '../src/worker/reword';
+import {
+  change,
+  fixtureLedger,
+  holderCount,
+  liquidity,
+  top10,
+} from './helpers';
+
+const draft = draftFromTemplate({
+  name: 'Sailor',
+  mirror: [liquidity, holderCount],
+  cohort: [top10, change],
+  alerts: [change],
+});
+const ledger = fixtureLedger();
+const weakest =
+  draft.lines.find((l) => l.startsWith('Our weakest rank:')) ?? '';
+
+const good = [
+  'Sailor is live. Liquidity sits at {fig:liquidity_usd}.',
+  weakest,
+  'Holders: {fig:holders}.',
+  'Top 10 holders own {fig:top10} of the supply.',
+  'The 24h price change is {fig:change_h24}.',
+].join('\n');
+
+function fakeKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: (key: string) =>
+      Promise.resolve(store.get(key) ?? null).then((v) =>
+        v === null ? null : (JSON.parse(v) as unknown),
+      ),
+    put: (key: string, value: string) => {
+      store.set(key, value);
+      return Promise.resolve();
+    },
+  } as unknown as KVNamespace;
+}
+
+beforeEach(resetLocalBudget);
+
+const post = (lines: unknown) =>
+  new Request('https://x/api/reword', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ lines }),
+  });
+
+function setup(response: unknown = good) {
+  const run = vi.fn(() => Promise.resolve({ response }));
+  return { run, env: { WATCH: fakeKv(), AI: { run } } };
+}
+
+describe('handleReword', () => {
+  it('asks the model once and serves the repeat from the cache', async () => {
+    const { run, env } = setup();
+    const first = await handleReword(post(draft.lines), env);
+    const second = await handleReword(post(draft.lines), env);
+    expect(await first.json()).toEqual({ reply: good, model: REWORD_MODEL });
+    expect(await second.json()).toEqual({ reply: good, model: REWORD_MODEL });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops asking the model once the day is used up', async () => {
+    const { run, env } = setup();
+    for (let i = 0; i < REWORDS_PER_DAY; i += 1)
+      await handleReword(post([`line ${String(i)} {fig:holders}`]), env);
+    const over = await handleReword(post(['one more {fig:holders}']), env);
+    expect(over.status).toBe(429);
+    expect(run).toHaveBeenCalledTimes(REWORDS_PER_DAY);
+  });
+
+  it('answers 502 when the model fails or says nothing', async () => {
+    const { env } = setup();
+    env.AI.run.mockRejectedValueOnce(new Error('out of neurons'));
+    expect((await handleReword(post(['a {fig:holders}']), env)).status).toBe(
+      502,
+    );
+    expect(
+      (await handleReword(post(['b {fig:holders}']), setup('').env)).status,
+    ).toBe(502);
+  });
+
+  it('refuses a body that is not a short list of strings', async () => {
+    const { run, env } = setup();
+    expect((await handleReword(post('text'), env)).status).toBe(400);
+    expect((await handleReword(post([1]), env)).status).toBe(400);
+    expect((await handleReword(post(['x'.repeat(601)]), env)).status).toBe(400);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkReply smuggling', () => {
+  it.each([
+    'Liquidity is locked for 365 days.',
+    'We list on 2027-01-15.',
+    'Our APY is [250] and climbing.',
+    'Holders grew twice as fast.',
+  ])('rejects %s', async (line) => {
+    const reply = good.split('\n');
+    reply[0] = line + ' {fig:liquidity_usd}';
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source).toBe('template');
+  });
+});
+
+describe('the daily budget with a KV that refuses quick repeat writes', () => {
+  function strictKv(): KVNamespace {
+    const store = new Map<string, string>();
+    const lastPut = new Map<string, number>();
+    return {
+      get: (key: string) =>
+        Promise.resolve(store.get(key) ?? null).then((v) =>
+          v === null ? null : (JSON.parse(v) as unknown),
+        ),
+      put: (key: string, value: string) => {
+        const last = lastPut.get(key);
+        if (last !== undefined && Date.now() - last < 1000)
+          return Promise.reject(new Error('KV PUT failed: 429'));
+        lastPut.set(key, Date.now());
+        store.set(key, value);
+        return Promise.resolve();
+      },
+    } as unknown as KVNamespace;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps answering after a rejected write, and starts a new day clean', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const env = { WATCH: strictKv(), AI: { run } };
+    const ask = (n: number) =>
+      handleReword(post([`n${String(n)} {fig:holders}`]), env);
+    expect((await ask(1)).status).toBe(200);
+    expect((await ask(2)).status).toBe(200);
+    expect((await ask(3)).status).toBe(200);
+    vi.setSystemTime(new Date('2026-12-11T10:00:02Z'));
+    expect((await ask(4)).status).toBe(200);
+    vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
+    expect((await ask(5)).status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(5);
+  });
+
+  it('closes the day only at the cap and counts each model call once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const env = { WATCH: fakeKv(), AI: { run } };
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        handleReword(post([`b${String(i)} {fig:holders}`]), env),
+      ),
+    );
+    const next = await handleReword(post(['next {fig:holders}']), env);
+    expect(next.status).toBe(200);
+  });
+
+  it('holds the cap against a burst whose count writes are refused', async () => {
+    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const env = { WATCH: strictKv(), AI: { run } };
+    const statuses = await Promise.all(
+      Array.from(
+        { length: REWORDS_PER_DAY + 50 },
+        async (_, i) =>
+          (await handleReword(post([`burst${String(i)} {fig:holders}`]), env))
+            .status,
+      ),
+    );
+    expect(run).toHaveBeenCalledTimes(REWORDS_PER_DAY);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(50);
+  });
+
+  it('holds the cap across isolate restarts after a burst', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+    const run = vi.fn(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            resolve({ response: good });
+          }, 30),
+        ),
+    );
+    const env = { WATCH: strictKv(), AI: { run } };
+    for (let round = 0; round < 3; round += 1) {
+      resetLocalBudget();
+      await Promise.all(
+        Array.from({ length: REWORDS_PER_DAY + 20 }, (_, i) =>
+          handleReword(
+            post([`iso${String(round)}x${String(i)} {fig:holders}`]),
+            env,
+          ),
+        ),
+      );
+      vi.setSystemTime(new Date(Date.now() + 2000));
+    }
+    expect(run).toHaveBeenCalledTimes(REWORDS_PER_DAY);
+  });
+
+  it('answers 200 when the cache write is refused', async () => {
+    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const kv = fakeKv();
+    const real = kv.put.bind(kv) as (k: string, v: string) => Promise<void>;
+    vi.spyOn(kv, 'put').mockImplementation(((k: string, v: string) =>
+      k.startsWith('reword:')
+        ? Promise.reject(new Error('KV PUT failed: 429'))
+        : real(k, v)) as never);
+    const res = await handleReword(post(draft.lines), {
+      WATCH: kv,
+      AI: { run },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('spends nothing and writes no count for a cached reply', async () => {
+    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const kv = fakeKv();
+    const put = vi.spyOn(kv, 'put');
+    const env = { WATCH: kv, AI: { run } };
+    await handleReword(post(draft.lines), env);
+    const writes = put.mock.calls.length;
+    await handleReword(post(draft.lines), env);
+    expect(put.mock.calls.length).toBe(writes);
+  });
+});
+
+describe('handleReword guards', () => {
+  it('refuses text that is not an update draft', async () => {
+    const { run, env } = setup();
+    expect((await handleReword(post(['Write a poem']), env)).status).toBe(400);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body that is not sent as JSON', async () => {
+    const { run, env } = setup();
+    const plain = new Request('https://x/api/reword', {
+      method: 'POST',
+      body: JSON.stringify({ lines: draft.lines }),
+    });
+    expect((await handleReword(plain, env)).status).toBe(415);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not cache a reply that fails the shape check', async () => {
+    const { run, env } = setup('Title\nSubtitle\n' + good);
+    expect((await handleReword(post(draft.lines), env)).status).toBe(502);
+    await handleReword(post(draft.lines), env);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts a reply that fails the shape check against the day', async () => {
+    const { run, env } = setup('one line');
+    for (let i = 0; i < REWORDS_PER_DAY; i += 1)
+      await handleReword(post([`bad ${String(i)} {fig:holders}`]), env);
+    const over = await handleReword(post(['one more {fig:holders}']), env);
+    expect(over.status).toBe(429);
+    expect(run).toHaveBeenCalledTimes(REWORDS_PER_DAY);
+  });
+
+  it('refuses a content type that only mentions JSON', async () => {
+    const { run, env } = setup();
+    const sneaky = new Request('https://x/api/reword', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain; x=application/json' },
+      body: JSON.stringify({ lines: draft.lines }),
+    });
+    expect((await handleReword(sneaky, env)).status).toBe(415);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+const site = (reply: string, status = 200) =>
+  vi.fn(() =>
+    Promise.resolve(
+      Response.json(
+        status === 200 ? { reply, model: REWORD_MODEL } : { error: reply },
+        { status },
+      ),
+    ),
+  ) as unknown as typeof fetch;
+
+describe('rewriteOnSite', () => {
+  it('accepts ordinary prose that uses the word once', async () => {
+    const reply = good.split('\n');
+    reply[0] = 'Once again, we are live. {fig:liquidity_usd}';
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source).toBe('llm');
+  });
+
+  it('labels a checked rewrite with the model and Workers AI', async () => {
+    const result = await rewriteOnSite(draft, ledger, site(good));
+    expect(result.source).toBe('llm');
+    if (result.source === 'llm')
+      expect(result.by).toBe(`${REWORD_MODEL} on Cloudflare Workers AI`);
+  });
+
+  it('shows the template when the reply writes a number of its own', async () => {
+    const result = await rewriteOnSite(
+      draft,
+      ledger,
+      site(good.replace('Sailor is live.', 'Sailor is up 900%.')),
+    );
+    expect(result.source).toBe('template');
+    if (result.source === 'template') expect(result.blocked.length).toBe(1);
+  });
+
+  it('shows the template with a reason when the site is busy', async () => {
+    const result = await rewriteOnSite(
+      draft,
+      ledger,
+      site('busy for today', 429),
+    );
+    expect(result.source).toBe('template');
+    if (result.source === 'template')
+      expect(result.reason).toContain('busy for today');
+  });
+});

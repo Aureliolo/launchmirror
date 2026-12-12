@@ -18,7 +18,7 @@ const EXEMPT =
 const FIG_TOKEN = /\{fig:[A-Za-z0-9_.-]+\}/g;
 const DIGITS = /[\p{Nd}\p{No}]+/gu;
 const NUMBER_WORDS =
-  /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|dozens?|double[ds]?|triple[ds]?|half|halved|\w+-?fold)\b/gi;
+  /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|dozens?|double[ds]?|triple[ds]?|half|halved|twice|thrice|quarters?|thirds?|fifths?|tenths?|\w+-?fold)\b/gi;
 
 const MULTIPLIER: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
 
@@ -68,17 +68,14 @@ function matches(
 /**
  * Numbers an LLM reply wrote itself. Every real figure arrives as a {fig:}
  * token, so any digit (any script), spelled number or "doubled" outside a
- * token, an exempt pattern or an allowed literal is unsourced.
+ * token, an exempt pattern or an allowed literal is unsourced. Dates, counts of days and [n] markers are not exempt here, since the template writes none.
  */
 export function rawNumbers(
   text: string,
   allowed: readonly string[] = [],
 ): UnmatchedNumber[] {
   const stripped = text.replace(FIG_TOKEN, (t) => ' '.repeat(t.length));
-  const skip = [
-    ...ranges(stripped, EXEMPT),
-    ...literalRanges(stripped, allowed),
-  ];
+  const skip = literalRanges(stripped, allowed);
   return [...stripped.matchAll(DIGITS), ...stripped.matchAll(NUMBER_WORDS)]
     .filter((m) => !skip.some(([from, to]) => m.index >= from && m.index < to))
     .map((m) => ({ text: m[0], index: m.index }))

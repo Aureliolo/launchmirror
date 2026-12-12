@@ -422,6 +422,85 @@ describe('the watch', () => {
       liquidity.source.endpoint,
     );
     expect(button('Check now')).toBeDefined();
+    expect(
+      document.querySelector('.history')?.parentElement?.textContent,
+    ).toContain('before the watch began and raise no alerts');
+  });
+
+  const watchedApp = async (data: WatchData, run: Handler) => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'GET /api/watch': () => Response.json(data),
+      'POST /api/watch/run': run,
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => button('Check now') !== undefined);
+  };
+  const first = seeded[0] as WatchData['seeded'][number];
+  const daysFrom = (skip: number[]) =>
+    Array.from({ length: 20 }, (_, i) => i)
+      .filter((i) => !skip.includes(i))
+      .map((i) => {
+        const day = new Date(Date.UTC(2026, 10, 20 + i))
+          .toISOString()
+          .slice(0, 10);
+        return { ...first, day };
+      });
+
+  it('shows the last 14 days and marks a missing day', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([10]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    const rows = [...document.querySelectorAll('.history li')];
+    expect(rows).toHaveLength(14);
+    expect(rows.filter((r) => r.classList.contains('missing'))).toHaveLength(1);
+    expect(rows[0]?.textContent).toContain('26 Nov 2026');
+    expect(rows.at(-1)?.textContent).toContain('9 Dec 2026');
+  });
+
+  it('hides the seeded note when no seeded bar is in the window', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: daysFrom([]).slice(0, 3),
+        snapshots: daysFrom([])
+          .slice(10)
+          .map(
+            (p) =>
+              ({
+                day: p.day,
+                holders: 5,
+                sources: { info: first.holders.source },
+              }) as unknown as WatchData['snapshots'][number],
+          ),
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.body.textContent).not.toContain('raise no alerts');
+  });
+
+  it('labels Check now while it runs, then says when it checked and what it found', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => pending as unknown as Response,
+    );
+    await click(button('Check now'));
+    expect(button('Checking...')).toBeDefined();
+    await act(() => {
+      finish(Response.json({ alerts: [alert] }));
+    });
+    await until(() => button('Check now') !== undefined);
+    expect(document.body.textContent).toMatch(
+      /Checked \d\d:\d\d UTC, 1 alert found/,
+    );
   });
 });
 
@@ -477,6 +556,98 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.querySelector('.update')?.textContent).toContain('[1]');
   });
 
+  it('rewrites on the site with no key and names the model', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: lines.slice(1).join('\n'),
+          model: '@cf/test/model',
+        });
+      },
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.update') !== null);
+    await until(() =>
+      document.body.textContent.includes(
+        'Reworded by @cf/test/model on Cloudflare Workers AI',
+      ),
+    );
+  });
+
+  it('shows the AI version by itself and lets the reader see the template', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: lines.slice(1).join('\n'),
+          model: '@cf/test/model',
+        });
+      },
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.body.textContent.includes('Reworded by'));
+    const reworded = document.querySelector('.update')?.textContent;
+    await click(button('Show the original draft'));
+    expect(document.querySelector('.update')?.textContent).not.toBe(reworded);
+    expect(button('Show the AI version')).toBeDefined();
+    await click(button('Show the AI version'));
+    expect(document.querySelector('.update')?.textContent).toBe(reworded);
+    expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
+      1,
+    );
+  });
+
+  it('asks for one rewrite when the cohort arrives after the first draft', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json(cohort),
+      'POST /api/reword': () =>
+        Response.json({ error: 'busy' }, { status: 429 }),
+    });
+    const slow = ((input: URL | string, init?: RequestInit) =>
+      String(input).includes('/api/cohort')
+        ? new Promise((r) => setTimeout(r, 60)).then(() => fetchFn(input, init))
+        : fetchFn(input, init)) as typeof fetch;
+    await mount({ fetchFn: slow });
+    await click(button('Sailor'));
+    await until(() => calls.some((c) => c.url.pathname === '/api/reword'));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
+      1,
+    );
+  });
+
+  it('keeps the draft and says why when the site AI is busy', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': () =>
+        Response.json({ error: 'busy for today' }, { status: 429 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.update') !== null);
+    await until(() => document.querySelector('.notice[role=status]') !== null);
+    expect(document.querySelector('.notice')?.textContent).toContain(
+      'busy for today',
+    );
+  });
+
   it('shows the blocked numbers when the rewrite is not used', async () => {
     await open(() =>
       reply(
@@ -489,7 +660,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
         ].join('\n'),
       ),
     );
-    await until(() => document.querySelector('.notice[role=status]') !== null);
+    await until(() => document.body.textContent.includes('Blocked numbers'));
     const notice = document.querySelector('.notice[role=status]');
     expect(notice?.textContent).toContain('not used');
     expect(notice?.textContent).toContain('Blocked numbers');

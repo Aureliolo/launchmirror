@@ -6,10 +6,11 @@ import { fixtureLedger } from './helpers';
 const ledger = fixtureLedger();
 
 describe('rawNumbers', () => {
-  it('ignores tokens, literals and exempt patterns', () => {
+  it('ignores tokens and literals but not dates, day counts or markers', () => {
+    expect(rawNumbers('{fig:holders} of Token2', ['Token2'])).toEqual([]);
     expect(
-      rawNumbers('{fig:holders} of Token2 over 7 days, [3]', ['Token2']),
-    ).toEqual([]);
+      rawNumbers('7 days, [3], 2027-01-15, twice').map((n) => n.text),
+    ).toEqual(['7', '3', '2027', '01', '15', 'twice']);
   });
 
   it('finds digits, other scripts, spelled numbers and scale words', () => {

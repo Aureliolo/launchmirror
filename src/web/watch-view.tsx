@@ -12,6 +12,8 @@ interface HistoryPoint {
   readonly holders: Figure;
 }
 
+const SHOWN_DAYS = 14;
+
 function history(data: WatchData): HistoryPoint[] {
   const byDay = new Map<string, HistoryPoint>();
   for (const point of data.seeded)
@@ -35,6 +37,26 @@ function history(data: WatchData): HistoryPoint[] {
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
+type Row = HistoryPoint | { readonly day: string; readonly missing: true };
+
+/** The last 14 days up to the newest point, with a row for each day that has no data. */
+function lastDays(points: readonly HistoryPoint[]): {
+  rows: Row[];
+  cut: boolean;
+} {
+  const last = points.at(-1);
+  if (last === undefined) return { rows: [], cut: false };
+  const end = Date.parse(last.day);
+  const rows: Row[] = [];
+  for (let back = SHOWN_DAYS - 1; back >= 0; back -= 1) {
+    const day = new Date(end - back * 86_400_000).toISOString().slice(0, 10);
+    const point = points.find((p) => p.day === day);
+    if (point) rows.push(point);
+    else if (rows.length > 0) rows.push({ day, missing: true });
+  }
+  return { rows, cut: points.some((p) => p.day < (rows[0]?.day ?? '')) };
+}
+
 function AlertItem({ alert }: { readonly alert: Alert }) {
   return (
     <li>
@@ -53,32 +75,46 @@ function HolderHistory({
   readonly points: readonly HistoryPoint[];
 }) {
   const max = Math.max(1, ...points.map((p) => p.holders.value));
+  const { rows, cut } = lastDays(points);
   return (
     <>
       <p class="muted">
-        Holders by day. Bars marked seeded come from CoinGecko's holders chart,
-        the others from this watch's own daily snapshots.
+        Holders by day{cut ? `, the last ${String(SHOWN_DAYS)} days` : ''}. Bars
+        marked seeded come from CoinGecko's holders chart, the others from this
+        watch's own daily snapshots.
       </p>
+      {rows.some((row) => 'seeded' in row && row.seeded) && (
+        <p class="muted">
+          Seeded days come from before the watch began and raise no alerts.
+        </p>
+      )}
       <ol class="history">
-        {points.map((point) => (
-          <li key={point.day} class={point.seeded ? 'seeded' : ''}>
-            <span class="day">{formatDate(point.day)}</span>
-            <span class="bar" aria-hidden="true">
-              <span
-                class="fill"
-                style={{
-                  width: `${String((point.holders.value / max) * 100)}%`,
-                }}
-              />
-            </span>
-            <FigureValue figure={point.holders} />
-            <span class="tag">
-              {point.seeded
-                ? 'seeded'
-                : `snapshot ${point.holders.source.fetchedAt.slice(11, 16)} UTC`}
-            </span>
-          </li>
-        ))}
+        {rows.map((row) =>
+          'missing' in row ? (
+            <li key={row.day} class="missing">
+              <span class="day">{formatDate(row.day)}</span>
+              <span class="muted">no data for this day</span>
+            </li>
+          ) : (
+            <li key={row.day} class={row.seeded ? 'seeded' : ''}>
+              <span class="day">{formatDate(row.day)}</span>
+              <span class="bar" aria-hidden="true">
+                <span
+                  class="fill"
+                  style={{
+                    width: `${String((row.holders.value / max) * 100)}%`,
+                  }}
+                />
+              </span>
+              <FigureValue figure={row.holders} />
+              <span class="tag">
+                {row.seeded
+                  ? 'seeded'
+                  : `snapshot ${row.holders.source.fetchedAt.slice(11, 16)} UTC`}
+              </span>
+            </li>
+          ),
+        )}
       </ol>
     </>
   );
@@ -93,10 +129,12 @@ export function WatchView(props: {
   const { mint, fetchFn, remote, reload } = props;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [checked, setChecked] = useState<string | null>(null);
 
   const act = (work: () => Promise<unknown>) => {
     setBusy(true);
     setFailure(null);
+    setChecked(null);
     work()
       .then(reload, (error: unknown) => {
         setFailure(message(error));
@@ -114,8 +152,9 @@ export function WatchView(props: {
           data === null ? (
             <>
               <p>
-                Get one snapshot a day and an alert when liquidity, holders or
-                the biggest wallets move sharply.
+                Get one snapshot a day. Each one is compared with the latest
+                stored snapshot, and an alert fires when liquidity, holders or
+                the biggest wallets move sharply between the two.
               </p>
               <button
                 type="button"
@@ -133,11 +172,27 @@ export function WatchView(props: {
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  act(() => runWatch(fetchFn, mint));
+                  act(() =>
+                    runWatch(fetchFn, mint).then(({ alerts }) => {
+                      const at = new Date().toISOString().slice(11, 16);
+                      setChecked(
+                        `Checked ${at} UTC, ${
+                          alerts.length === 0
+                            ? 'no alert'
+                            : `${String(alerts.length)} alert${alerts.length === 1 ? '' : 's'} found`
+                        }`,
+                      );
+                    }),
+                  );
                 }}
               >
-                Check now
+                {busy ? 'Checking...' : 'Check now'}
               </button>
+              {checked !== null && (
+                <p class="muted" role="status">
+                  {checked}
+                </p>
+              )}
               <HolderHistory points={history(data)} />
               <h3>Alerts</h3>
               {data.alerts.length === 0 ? (

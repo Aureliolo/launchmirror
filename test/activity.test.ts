@@ -44,7 +44,11 @@ function fakeKv(): KVNamespace {
   } as unknown as KVNamespace;
 }
 
-const makeEnv = () => ({ CG_API_KEY: 'k', WATCH: fakeKv() });
+const makeEnv = () => ({
+  CG_API_KEY: 'k',
+  WATCH: fakeKv(),
+  AI: { run: () => Promise.reject(new Error('not used')) },
+});
 
 async function rows(env: ReturnType<typeof makeEnv>): Promise<ActivityRow[]> {
   const response = await worker.fetch(
