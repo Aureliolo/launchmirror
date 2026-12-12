@@ -131,12 +131,45 @@ describe('handleReword', () => {
   });
 });
 
+describe('checkReply labels', () => {
+  it('accepts an opening that writes 24-hour for the draft 24h label', async () => {
+    const reply = good.split('\n');
+    reply[0] =
+      'Our 24-hour price change and top 10 holders are below. {fig:liquidity_usd}';
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source).toBe('llm');
+  });
+
+  it('still rejects a new figure beside a label', async () => {
+    const reply = good.split('\n');
+    reply[0] = '900 holders and up 24%. {fig:liquidity_usd}';
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source).toBe('template');
+  });
+
+  it('gives a rejected site reply no reason to show', async () => {
+    const reply = good.split('\n');
+    reply[0] = '900 holders. {fig:liquidity_usd}';
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source === 'template' && result.reason).toBe('');
+  });
+});
+
 describe('checkReply smuggling', () => {
   it.each([
     'Liquidity is locked for 365 days.',
     'We list on 2027-01-15.',
     'Our APY is [250] and climbing.',
     'Holders grew twice as fast.',
+    'Sailor sits in the top 10% of new launches.',
+    'Sailor ranks in the top 10 of its peers.',
+    'Liquidity is locked for 24 hours.',
+    'Sailor launched 24 hours ago.',
+    'Liquidity unlocks in 24h.',
+    'Sailor is a top-10 launch this week.',
+    'The TOP10 wallets sold.',
+    '24 hours ago 24% up.',
+    'The top 10 hold 24%.',
   ])('rejects %s', async (line) => {
     const reply = good.split('\n');
     reply[0] = line + ' {fig:liquidity_usd}';

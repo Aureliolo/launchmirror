@@ -200,7 +200,7 @@ export function UpdateView(props: {
           </p>
         </>
       )}
-      {rewrite?.source === 'template' && (
+      {rewrite?.source === 'template' && rewrite.reason !== '' && (
         <div class="notice" role="status">
           <p>
             The AI rewrite was not used, so this is the original draft.{' '}

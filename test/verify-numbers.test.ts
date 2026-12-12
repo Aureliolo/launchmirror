@@ -13,6 +13,24 @@ describe('rawNumbers', () => {
     ).toEqual(['7', '3', '2027', '01', '15', 'twice']);
   });
 
+  it('allows the fixed metric labels but not a figure beside them', () => {
+    const found = (t: string) => rawNumbers(t).map((n) => n.text);
+    const labels = ['24h price change', 'Top 10 holders'];
+    const known = (t: string) => rawNumbers(t, labels).map((n) => n.text);
+    expect(
+      known('24-hour price change, 24 hour price change, top 10 holders'),
+    ).toEqual([]);
+    expect(known('24 hours ago 24% up')).toEqual(['24', '24']);
+    expect(known('top 10 hold 24%')).toEqual(['10', '24']);
+    expect(known('top 10% and top 10,000 holders and 24 hours')).toEqual([
+      '10',
+      '10',
+      '000',
+      '24',
+    ]);
+    expect(found('24-hour price change, top 10')).toEqual(['24', '10']);
+  });
+
   it('finds digits, other scripts, spelled numbers and scale words', () => {
     const found = (t: string) => rawNumbers(t).map((n) => n.text);
     expect(found('41 000 000')).toEqual(['41', '000', '000']);

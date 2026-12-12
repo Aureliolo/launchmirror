@@ -148,12 +148,14 @@ export async function rewriteOnSite(
       const why = typeof body?.error === 'string' ? body.error : 'unavailable';
       return templateResult(draft, ledger, `The site's AI is ${why}.`);
     }
-    return checkReply(
+    const checked = checkReply(
       draft,
       ledger,
       body.reply,
       `${body.model} on Cloudflare Workers AI`,
     );
+    // A rejected reply of the site's own model is not the visitor's concern, so it carries no reason to show.
+    return checked.source === 'llm' ? checked : { ...checked, reason: '' };
   } catch {
     return templateResult(draft, ledger, "The site's AI did not answer.");
   }

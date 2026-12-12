@@ -913,6 +913,30 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.querySelector('.update')?.textContent).not.toContain('777');
   });
 
+  it('shows the plain draft with no error line when the site AI reply is rejected', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: ['Sailor grew 777% this week.', ...lines.slice(1)].join('\n'),
+          model: 'Test model',
+        });
+      },
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => calls.some((c) => c.url.pathname === '/api/reword'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.querySelector('.update')).not.toBeNull();
+    expect(document.querySelector('.notice[role=status]')).toBeNull();
+    expect(document.body.textContent).not.toContain('outside the evidence');
+  });
+
   it('keeps the key out of storage and away from our own API', async () => {
     const calls = await open(() => reply('nope'));
     await until(() => calls.some((c) => c.url.pathname === '/v1/messages'));

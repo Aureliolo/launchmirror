@@ -15,6 +15,33 @@ const NUMBER =
 const EXEMPT =
   /\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|\[\d+\]|\b\d+[ -]?(?:days?|hours?|weeks?|d|h)\b/gi;
 
+const LABEL_PARTS: readonly [RegExp, string][] = [
+  [/24h/gi, '24[ -]?(?:hours?|h)'],
+  [/top 10/gi, 'top[ -]?10'],
+];
+
+/**
+ * Whole label phrases from the draft's own literals, in the spellings the
+ * model may use ("24-hour price change" for "24h price change"). A bare
+ * "24 hours" or "top 10" is never exempt, and neither is a phrase followed by
+ * a figure.
+ */
+function labelRanges(
+  text: string,
+  literals: readonly string[],
+): [number, number][] {
+  const found: [number, number][] = [];
+  for (const literal of literals) {
+    if (!LABEL_PARTS.some(([from]) => new RegExp(from).test(literal))) continue;
+    let source = literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const [from, to] of LABEL_PARTS) source = source.replace(from, to);
+    found.push(
+      ...ranges(text, new RegExp(`\\b${source}(?![%\\w]|[.,]\\d)`, 'gi')),
+    );
+  }
+  return found;
+}
+
 const FIG_TOKEN = /\{fig:[A-Za-z0-9_.-]+\}/g;
 const DIGITS = /[\p{Nd}\p{No}]+/gu;
 const NUMBER_WORDS =
@@ -75,7 +102,10 @@ export function rawNumbers(
   allowed: readonly string[] = [],
 ): UnmatchedNumber[] {
   const stripped = text.replace(FIG_TOKEN, (t) => ' '.repeat(t.length));
-  const skip = literalRanges(stripped, allowed);
+  const skip = [
+    ...literalRanges(stripped, allowed),
+    ...labelRanges(stripped, allowed),
+  ];
   return [...stripped.matchAll(DIGITS), ...stripped.matchAll(NUMBER_WORDS)]
     .filter((m) => !skip.some(([from, to]) => m.index >= from && m.index < to))
     .map((m) => ({ text: m[0], index: m.index }))
@@ -95,7 +125,11 @@ export function verifyNumbers(
   ledger: EvidenceLedger,
   allowed: readonly string[] = [],
 ): UnmatchedNumber[] {
-  const skip = [...ranges(text, EXEMPT), ...literalRanges(text, allowed)];
+  const skip = [
+    ...ranges(text, EXEMPT),
+    ...labelRanges(text, allowed),
+    ...literalRanges(text, allowed),
+  ];
   const figures = ledger.all();
   const unmatched: UnmatchedNumber[] = [];
   for (const m of text.matchAll(NUMBER)) {
