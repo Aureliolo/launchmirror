@@ -107,7 +107,7 @@ describe('the mirror', () => {
     await until(() => document.querySelector('.grid') !== null);
     const asked = calls.find((c) => c.url.pathname === '/api/mirror');
     expect(asked?.url.searchParams.get('mint')).toBe(PUMP);
-    expect(button('KOSMO')).toBeDefined();
+    expect(button('mihao')).toBeDefined();
     expect(EXAMPLES[1].mint).toBe(DBC);
   });
 
@@ -146,7 +146,7 @@ describe('the mirror', () => {
       'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
     });
     await mount({ fetchFn });
-    await click(button('KOSMO'));
+    await click(button('mihao'));
     await until(() => document.querySelector('.skipped') !== null);
     expect(document.querySelector('.skipped')?.textContent).toContain(
       'GT Score',
@@ -242,6 +242,26 @@ describe('the cohort', () => {
     const asked = calls.find((c) => c.url.pathname === '/api/cohort');
     expect(asked?.url.searchParams.get('pool')).toBe(sailor.mainPool?.address);
     expect(asked?.url.searchParams.get('dex')).toBe('pump-fun');
+  });
+
+  it('names the cohort dex, not the launchpad, in the drafted update', async () => {
+    await open({
+      ...cohort,
+      dex: 'pumpswap',
+      peers: { ...cohort.peers, label: '42 pumpswap pools launched nearby' },
+    });
+    await until(() => document.querySelector('.update') !== null);
+    const text = document.querySelector('.update')?.textContent ?? '';
+    expect(text).toContain('pumpswap pools launched');
+    expect(text).not.toContain('pump-fun pools launched');
+  });
+
+  it('puts the concentration and weakest rank lines in the drafted update', async () => {
+    await open(cohort);
+    await until(() => document.querySelector('.update') !== null);
+    const text = document.querySelector('.update')?.textContent ?? '';
+    expect(text).toContain('Concentration: Top 10 holder share');
+    expect(text).toContain('Our weakest rank');
   });
 
   it('says when the cohort is too small', async () => {
@@ -363,6 +383,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
         [
           'Sailor update: how traders see us on CoinGecko.',
           'Right now: Liquidity {fig:liquidity_usd}, Holders {fig:holders_count}, Fully diluted value {fig:fdv_usd}.',
+          'Concentration: Top 10 holder share {fig:top10_holder_share_pct}.',
           'We grew 777% this week.',
           'Every number links to its CoinGecko source below.',
         ].join('\n'),
@@ -700,6 +721,17 @@ describe('the verify view', () => {
     expect(url.pathname).toBe('/verify');
     expect(url.searchParams.get('sig')).toBe(devnet.update.signature);
     expect(url.searchParams.get('cluster')).toBe('devnet');
+  });
+
+  it('fills in the signed text on the example so one click shows a match', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    expect(document.querySelector('textarea')?.value).toBe(devnet.update.text);
+    await click(button('Check text'));
+    await until(() => document.body.textContent.includes('this text matches'));
   });
 
   it('rejects a link without a signature', async () => {

@@ -269,6 +269,7 @@ export async function buildUpdateText(
     mirror: [supply],
     cohort: [],
     alerts: [],
+    provider: 'Solana devnet RPC',
   });
   const rendered = render(draft, ledger);
   const blocked = verifyNumbers(rendered.body, ledger, draft.literals);

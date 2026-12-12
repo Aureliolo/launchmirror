@@ -7,13 +7,24 @@ import type { Cluster, CohortResult, Mirror, MemoSigner } from './api';
 import { message } from './ui';
 
 const PREFERRED = ['liquidity_usd', 'holders_count', 'fdv_usd'];
+const CONCENTRATION = 'top10_holder_share_pct';
 
 function pickMirror(figures: readonly Figure[]): Figure[] {
-  const first = PREFERRED.flatMap(
-    (id) => figures.find((f) => f.id === id) ?? [],
-  );
-  return [...first, ...figures.filter((f) => !first.includes(f))].slice(0, 3);
+  const rest = figures.filter((f) => f.id !== CONCENTRATION);
+  const first = PREFERRED.flatMap((id) => rest.find((f) => f.id === id) ?? []);
+  return [...first, ...rest.filter((f) => !first.includes(f))].slice(0, 3);
 }
+
+function concentrationOf(figures: readonly Figure[]): {
+  concentration?: Figure;
+} {
+  const concentration = figures.find((f) => f.id === CONCENTRATION);
+  return concentration ? { concentration } : {};
+}
+
+/** The peer group is the dex the cohort was built on, which can differ from the launchpad. */
+const peerDex = (dex: string | null) =>
+  dex === null ? {} : { launchpad: dex };
 
 export function UpdateView(props: {
   readonly mirror: Mirror;
@@ -42,10 +53,9 @@ export function UpdateView(props: {
       ledger.add(f);
     const draft = draftFromTemplate({
       name: mirror.name ?? mirror.symbol ?? 'Our token',
-      ...(mirror.launchpad.dexId === null
-        ? {}
-        : { launchpad: mirror.launchpad.dexId }),
+      ...peerDex(cohort?.dex ?? mirror.launchpad.dexId),
       mirror: pickMirror(mirror.figures),
+      ...concentrationOf(mirror.figures),
       cohort: ranks,
       ...(cohort ? { peers: cohort.peers, window: cohort.window } : {}),
       alerts: alertFigures,

@@ -21,8 +21,10 @@ export function VerifyView(props: {
   readonly sig: string;
   readonly cluster: Cluster;
   readonly fetchFn: typeof fetch;
+  /** Text to start the match box with, such as the example's signed text. */
+  readonly initialText?: string;
 }) {
-  const { sig, cluster, fetchFn } = props;
+  const { sig, cluster, fetchFn, initialText = '' } = props;
   const [historyLimit, setHistoryLimit] = useState(false);
   const [remote] = useRemote(`${sig}@${cluster}`, () => {
     setHistoryLimit(false);
@@ -33,7 +35,7 @@ export function VerifyView(props: {
       throw error;
     });
   });
-  const [pasted, setPasted] = useState('');
+  const [pasted, setPasted] = useState(initialText);
   const [matches, setMatches] = useState<boolean | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 

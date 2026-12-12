@@ -8,10 +8,10 @@
   "createSignature": "4RRoqSKa74fcAcMyGMkEQecktdyKHhJSE5JN4PXDpgNrLWgVT2iuo11oYU7BrBAf2QBtANAGcZPejEATKJa1Sp8N",
   "createExplorer": "https://explorer.solana.com/tx/4RRoqSKa74fcAcMyGMkEQecktdyKHhJSE5JN4PXDpgNrLWgVT2iuo11oYU7BrBAf2QBtANAGcZPejEATKJa1Sp8N?cluster=devnet",
   "update": {
-    "signature": "mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL",
-    "memo": "launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:ebff73066b69fa829454f6da86380ceb3bade514418dd234947cc6ddb8e54a85",
-    "text": "LMDEMO (devnet test token) community update\nLMDEMO (devnet test token) update: here is how traders see us on CoinGecko.\nRight now: Total supply 1,000,000 [1].\nEvery number links to its CoinGecko source below.\n[1] Total supply: /devnet/getTokenSupply, fetched 2026-12-11T21:10:44.477Z",
-    "explorer": "https://explorer.solana.com/tx/mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL?cluster=devnet",
-    "verify": "/verify?sig=mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL&cluster=devnet"
+    "signature": "21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm",
+    "memo": "launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:34af4599a6b1b0bafa1e3321285e93b1fb6dd691f42d11ec214543bfc58e410b",
+    "text": "LMDEMO (devnet test token) community update\nLMDEMO (devnet test token) update: here is how traders see us right now.\nRight now: Total supply 1,000,000 [1].\nEvery number links to its Solana devnet RPC source below.\n[1] Total supply, Solana devnet RPC /devnet/getTokenSupply, fetched 11 Dec 2026 23:59 UTC",
+    "explorer": "https://explorer.solana.com/tx/21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm?cluster=devnet",
+    "verify": "/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet"
   }
 }

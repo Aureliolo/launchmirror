@@ -36,14 +36,28 @@ const request = (fetchFn: ReturnType<typeof vi.fn>) => ({
   fetchFn: fetchFn as unknown as typeof fetch,
 });
 
+const weakestLine = draft.lines.find((l) => l.startsWith('Our weakest rank:'));
+if (weakestLine === undefined) throw new Error('draft has no weakest line');
+
 const good = [
   'Sailor is live. Liquidity sits at {fig:liquidity_usd}.',
+  weakestLine,
   'Holders: {fig:holders}.',
   'Top 10 holders own {fig:top10} of the supply.',
   'The 24h price change is {fig:change_h24}.',
 ].join('\n');
 
 describe('rewriteDraft', () => {
+  it('falls back when the weakest rank line is dropped', async () => {
+    const result = await rewriteDraft(
+      request(anthropicReply(good.replace(`${weakestLine}\n`, ''))),
+    );
+    expect(result.source).toBe('template');
+    if (result.source === 'template') {
+      expect(result.reason).toContain('weakest rank');
+    }
+  });
+
   it('reads the text block after a thinking block', async () => {
     const fetchFn = vi.fn(() =>
       Promise.resolve(

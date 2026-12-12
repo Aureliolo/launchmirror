@@ -127,6 +127,69 @@ describe('draftFromTemplate and render', () => {
     expect(text).toContain('launched around the same time as ours');
   });
 
+  it('opens without naming CoinGecko and keeps the attribution in the footer', () => {
+    const rendered = render(draftFromTemplate(input), fixtureLedger());
+    expect(rendered.lines[0]).toBe(
+      'Sailor update: here is how traders see us right now.',
+    );
+    expect(rendered.lines[0]).not.toContain('CoinGecko');
+    expect(rendered.lines.at(-1)).toBe(
+      'Every number links to its CoinGecko source below.',
+    );
+  });
+
+  it('always states the top 10 holder share with a footnote', () => {
+    const draft = draftFromTemplate({
+      ...input,
+      mirror: [liquidity],
+      cohort: [],
+      alerts: [],
+      concentration: top10,
+    });
+    const rendered = render(draft, fixtureLedger());
+    expect(rendered.body).toContain('Concentration: Top 10 holders 91.6% [2].');
+    expect(rendered.footnotes[1]).toContain('Top 10 holders, CoinGecko');
+    expect(
+      verifyNumbers(rendered.body, fixtureLedger(), draft.literals),
+    ).toEqual([]);
+  });
+
+  it('names the weakest peer rank with "only" when it beats under half', () => {
+    const weak = rank('change24h', '24h price change', 40);
+    const cohort = [...ranks, weak];
+    const draft = draftFromTemplate({ ...input, cohort, peers, window });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...cohort]) ledger.add(f);
+    const rendered = render(draft, ledger);
+    expect(rendered.body).toContain(
+      'Our weakest rank: our 24h price change beats only 40% of peers [',
+    );
+    expect(rendered.footnotes.join('\n')).toContain('24h price change');
+    expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
+  });
+
+  it('names the weakest rank without "only" when it beats most peers', () => {
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    const rendered = render(
+      draftFromTemplate({ ...input, cohort: ranks, peers, window }),
+      ledger,
+    );
+    expect(rendered.body).toContain(
+      'Our weakest rank: our liquidity beats 95% of peers [',
+    );
+  });
+
+  it('names another source in the footer and footnotes', () => {
+    const rendered = render(
+      draftFromTemplate({ ...input, provider: 'Solana devnet RPC' }),
+      fixtureLedger(),
+    );
+    expect(rendered.text).not.toContain('CoinGecko');
+    expect(rendered.lines.at(-1)).toContain('its Solana devnet RPC source');
+    expect(rendered.footnotes[0]).toContain('Solana devnet RPC');
+  });
+
   it('refuses an unknown token, an empty mirror and an unsafe id', () => {
     const draft = { ...draftFromTemplate(input), lines: ['{fig:nope}'] };
     expect(() => render(draft, fixtureLedger())).toThrow(/nope/);

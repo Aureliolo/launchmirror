@@ -22,8 +22,8 @@ export const EXAMPLES = [
     mint: 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
   },
   {
-    name: 'KOSMO (meteora-dbc)',
-    mint: '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY',
+    name: 'mihao (pumpswap)',
+    mint: '4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump',
   },
 ] as const;
 
@@ -145,7 +145,14 @@ export function App(props: AppProps) {
                 devnet.
               </p>
             ) : (
-              <VerifyView sig={sig} cluster={cluster} fetchFn={fetchFn} />
+              <VerifyView
+                sig={sig}
+                cluster={cluster}
+                fetchFn={fetchFn}
+                {...(sig === devnet.update.signature
+                  ? { initialText: devnet.update.text }
+                  : {})}
+              />
             )}
             <p class="muted">
               <a href={EXAMPLE_VERIFY}>See a real example</a>

@@ -36,9 +36,12 @@ export const MODELS: Record<Provider, string> = {
   openai: 'gpt-6.1-terra',
 };
 
+const PINNED = /^(Concentration|Our weakest rank):/;
+
 const SYSTEM =
   'Reword the community update the user gives you so it reads warmly and naturally. ' +
   'Keep every {fig:...} token exactly as written and keep each token name and label wording. ' +
+  'Copy any line starting "Concentration:" or "Our weakest rank:" unchanged. ' +
   'Add no numbers of your own. Reply with the reworded lines only, one per line, 3 to 6 lines, no title.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -140,6 +143,12 @@ export async function rewriteDraft(
       .filter((l) => l !== '');
     if (lines.length < 3 || lines.length > 6) {
       return fallback('The rewrite did not have 3 to 6 lines.');
+    }
+    const pinned = draft.lines.filter((l) => PINNED.test(l));
+    if (!pinned.every((l) => lines.includes(l))) {
+      return fallback(
+        'The rewrite changed the concentration or weakest rank line.',
+      );
     }
     const kept = new Set(tokenIds(lines.join('\n')));
     if (!tokenIds(draft.lines.join('\n')).every((id) => kept.has(id))) {

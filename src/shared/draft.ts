@@ -13,10 +13,15 @@ export interface DraftInput {
   readonly peers?: Figure;
   readonly window?: { readonly from: string; readonly to: string };
   readonly alerts: readonly Figure[];
+  /** Top 10 holder share, always stated when known. */
+  readonly concentration?: Figure;
+  /** Who the figures come from, named in the closing line and footnotes. Defaults to CoinGecko. */
+  readonly provider?: string;
 }
 
 export interface Draft {
   readonly title: string;
+  readonly provider: string;
   /** Lines holding {fig:id} tokens, never raw numbers. */
   readonly lines: readonly string[];
   /** Strings whose digits are not claims, such as the token name and labels. */
@@ -70,21 +75,43 @@ function cohortLine(input: DraftInput, peerName: string): string[] {
   return [`${lead} ${items.join(', ')}.`];
 }
 
+function weakestLine(figures: readonly Figure[]): string[] {
+  const weakest = figures.reduce<Figure | undefined>(
+    (low, f) => (low === undefined || f.value < low.value ? f : low),
+    undefined,
+  );
+  if (weakest === undefined) return [];
+  const only = weakest.value < 50 ? 'only ' : '';
+  return [
+    `Our weakest rank: our ${lowerFirst(weakest.label)} beats ${only}{fig:${weakest.id}}.`,
+  ];
+}
+
 export function draftFromTemplate(input: DraftInput): Draft {
   if (input.mirror.length === 0) {
     throw new Error('A draft needs at least one mirror figure');
   }
   const peers = input.launchpad ?? 'same-launchpad';
+  const provider = input.provider ?? 'CoinGecko';
+  const concentration = input.concentration ? [input.concentration] : [];
   const lines = [
-    `${input.name} update: here is how traders see us on CoinGecko.`,
+    `${input.name} update: here is how traders see us right now.`,
     ...group('Right now:', input.mirror),
+    ...group('Concentration:', concentration),
     ...cohortLine(input, peers),
+    ...weakestLine(input.cohort),
     ...group('Watch:', input.alerts),
-    'Every number links to its CoinGecko source below.',
+    `Every number links to its ${provider} source below.`,
   ];
-  const all = [...input.mirror, ...input.cohort, ...input.alerts];
+  const all = [
+    ...input.mirror,
+    ...concentration,
+    ...input.cohort,
+    ...input.alerts,
+  ];
   return {
     title: `${input.name} community update`,
+    provider,
     lines,
     literals: [
       input.name,
@@ -113,7 +140,7 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const lines = draft.lines.map(replace);
   const footnotes = order.map(
     (f, i) =>
-      `[${String(i + 1)}] ${f.label}, CoinGecko ${f.source.endpoint}, fetched ${formatUtc(f.source.fetchedAt)}`,
+      `[${String(i + 1)}] ${f.label}, ${draft.provider} ${f.source.endpoint}, fetched ${formatUtc(f.source.fetchedAt)}`,
   );
   const body = [title, ...lines].join('\n');
   return {
