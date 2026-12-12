@@ -1,101 +1,80 @@
 # Launchmirror
 
-A founder of a Solana launchpad token pastes the mint and sees the token the way traders do, ranked against fair peers on the same dex as its main pool and watched on a schedule. A community update is drafted with every number sourced, and the founder signs it on Solana so holders can check it came from the team.
+For Solana token teams who today post DexScreener screenshots and numbers that holders cannot check. Launchmirror shows your token the way traders see it, with a source on every number. It ranks the token against pools launched beside it and watches it once a day. It drafts a community update, and your team signs it on Solana so holders can verify it.
 
 Live demo: https://launchmirror.auroso.workers.dev
 
-Two public example tokens are one click away on the page. They are not ours.
+Try it with a public token that is not ours: mihao, `4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump`.
 
-- Sailor, on pump-fun: `D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump`
-- KOSMO, on meteora-dbc: `2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY`
+![Token page with its figures](docs/screenshots/token-page.png)
 
-Every number on the page is a figure with a source. A figure without one is never shown.
+## What it does
 
-## Screenshots
+- **Mirror.** Price, fully diluted value, liquidity, 24h volume, buys, sells, traders, holders, top 10 share and GT Score. Each figure has a CG badge that opens its source. A figure without a source is never shown.
+- **Peers.** Percentile ranks and peer medians against pools on the same dex created around your pool.
+- **Watch.** One snapshot a day per token. The hourly cron works through the list. Check now runs at most once an hour per token. Alerts appear on the page and in the agent activity list. Nothing is sent anywhere else.
+- **Update.** A draft where every number is footnoted with its source.
+- **Sign and verify.** The team signs the update in a wallet. Anyone can check it on the verify page.
 
-The mirror, with the source of one figure open:
-
-![The mirror with a source tooltip](docs/screenshots/mirror-source.png)
-
-The rank against same-launchpad peers:
-
-![Peer rank](docs/screenshots/peer-rank.png)
-
-The drafted community update, with its numbered sources:
-
-![Drafted community update](docs/screenshots/drafted-update.png)
+![Peer ranks and the daily watch](docs/screenshots/peers-watch.png)
 
 ## How Coingecko API is used
 
-Everything about a token's market comes from the CoinGecko onchain API (Pro key, Analyst plan). The worker calls these CoinGecko endpoints and nothing else (the AI rewrite is a separate Workers AI call):
+All market data comes from the CoinGecko onchain API (Pro key, Analyst plan). These are the endpoints the worker calls:
 
 | Endpoint | What it feeds |
 | --- | --- |
-| `/onchain/networks/solana/tokens/{mint}/info` | Name, image, holder count, GT Score, launchpad details |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Price, fully diluted value, liquidity, 24h volume, price change, buys, sells and unique traders of the main pool |
+| `/onchain/networks/solana/tokens/{mint}/info` | Name, image, holders, GT Score, launchpad details |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Price, fully diluted value, liquidity, 24h volume, price change, buys, sells and traders of the main pool |
 | `/onchain/networks/solana/tokens/{mint}/top_holders` | Top 10 holder share |
-| `/onchain/networks/solana/tokens/{mint}/holders_chart` | Holder history, read once when a token is added to the watch list |
-| `/onchain/networks/solana/pools/{pool}` | The token's main pool (the deepest by liquidity): its dex and creation time |
-| `/onchain/pools/megafilter` | The peer set: pools on the same dex created around the token's pool |
+| `/onchain/networks/solana/tokens/{mint}/holders_chart` | Holder history, read once when a token joins the watch list |
+| `/onchain/networks/solana/pools/{pool}` | The main pool's dex and creation time |
+| `/onchain/pools/megafilter` | The peer set: pools on the same dex created around the token's pool, with at least 1,000 USD liquidity |
 
-Every figure carries the endpoint it came from and the time it was fetched. On the page, the CG badge next to a number opens that source. In the drafted update, each number has a numbered footnote with the same two facts. A figure that cannot name its source is refused before it reaches the user.
+The page shows each figure's endpoint and fetch time. The update numbers each figure and ends with its fetch time and the GeckoTerminal source page. The peer window starts at 12 hours either side of the token's pool and narrows, down to one minute, until the pools in it fit what the page cap reads in full, so a busy launch hour is not ranked against a different market.
 
-Peers are fair by construction. The megafilter window is sized to launch density: it starts at 12 hours either side of the token's pool and narrows, down to one minute, until the pools in it fit what the page cap can read in full. A busy launch hour gives a narrow window and a quiet one gives a wide window, so a token is ranked against what launched beside it and not against a different market. Peers need at least 1,000 USD of liquidity. The rank is a percentile for liquidity, fully diluted value, 24h volume, 24h transactions, unique traders and price change.
+The watch raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points.
 
-An hourly cron works through the watch list so each watched token gets one snapshot a day from `pools`, `info` and `top_holders`. Adding a token seeds 30 days of holder history from `holders_chart`. It raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points.
-
-Data provided by [CoinGecko](https://www.coingecko.com/).
+Data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 
-A community update is only worth something if holders can tell the team wrote it. Launchmirror anchors each update to the token on Solana.
+The signed transaction carries one Memo instruction, `launchmirror:v1:<mint>:<sha256>`. The hash covers the exact update text, so one changed character breaks the match. The founder's own wallet signs through Wallet Standard (Phantom, Solflare and others). The app never holds a key.
 
-**Memo.** The signed transaction carries one Memo program instruction:
+![The drafted update with the sign panel](docs/screenshots/drafted-update.png)
 
-```
-launchmirror:v1:<mint>:<sha256>
-```
+The verify page runs in the visitor's browser against Solana RPC. It reads the memo, hashes the pasted text and compares. It then checks that the signer is one of:
 
-`<mint>` is the token and `<sha256>` is the hash of the exact update text. Change one character of the text and the hash no longer matches.
-
-**Signing.** The update is signed by the founder's own wallet through Wallet Standard (Phantom, Solflare and any other compliant wallet). The app never holds a key. Nothing is signed until the founder presses the button in the wallet.
-
-**Verify.** Anyone can paste a transaction signature and the update text on the verify page, or open a share link of the form `/verify?sig=<signature>&cluster=<cluster>`. The check runs in the visitor's browser, straight against Solana RPC: mainnet calls go to `solana-rpc.publicnode.com`, because the official mainnet host refuses browser origins, and devnet calls go to `api.devnet.solana.com`. Publicnode keeps only recent mainnet history, so an older mainnet signature is checked on Solana Explorer. The page reads the memo, hashes the pasted text and compares the hash. It then matches the transaction's signer to the token, by any of:
-
-- the update authority (Token-2022 metadata or Metaplex), except the shared pump.fun key that proves nothing about one creator
+- the update authority (Token-2022 metadata or Metaplex), except the shared pump.fun key
 - the mint authority
-- the creator: the creator stored in the pump.fun bonding curve, or else the fee payer of the transaction that created the mint
+- the creator: the one stored in the pump.fun bonding curve, or else the wallet that paid for the transaction that created the mint
 
-The result says which one matched, or says plainly that none did and why.
+The result says which one matched, or that none did.
 
-**Devnet example.** A real signed update on devnet, for a test token we created:
+Devnet example, for a test token we created: [verify it](https://launchmirror.auroso.workers.dev/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet) and press "Paste the example text", or open it on [Solana Explorer](https://explorer.solana.com/tx/21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm?cluster=devnet). Details are in `deployments/devnet.json`.
 
-- Token `477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV`: [explorer](https://explorer.solana.com/address/477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV?cluster=devnet)
-- Token creation: [explorer](https://explorer.solana.com/tx/4RRoqSKa74fcAcMyGMkEQecktdyKHhJSE5JN4PXDpgNrLWgVT2iuo11oYU7BrBAf2QBtANAGcZPejEATKJa1Sp8N?cluster=devnet)
-- Signed update: [explorer](https://explorer.solana.com/tx/mNgJ1XH7bGUivpLs2x7Qu2arbM6jcU2PtMF9JwfFMGhC5vQbKkT7KhpWxPTboSuoBeTfdy4M1qoaJsdnoHCSdsL?cluster=devnet)
+![The devnet example verified](docs/screenshots/verify-devnet.png)
 
-Its memo is `launchmirror:v1:477aQphnoBE2v9jPRbgUZa3LPa24RRKds1vHX6LKGDXV:ebff73066b69fa829454f6da86380ceb3bade514418dd234947cc6ddb8e54a85`. The details are in `deployments/devnet.json`.
+## AI rewrite
+
+The draft is reworded by Llama 3.3 70B on Cloudflare Workers AI. It needs no key, is capped at 100 new rewrites a day and is cached for a week. A visitor can use their own Anthropic or OpenAI key instead. It stays in the browser and goes only to that provider. Either way the browser checks the reply: every figure token kept, no pinned line changed, no new number.
 
 ## Setup
 
-You need Node 22.19 or newer (developed on Node 26) and a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com` and sends the key as `x-cg-pro-api-key`. It does not support the Demo base URL, so a Demo key will not work.
+You need Node 22.19 or newer and a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com`, so a Demo key will not work.
 
 ```sh
 npm ci
-cp .dev.vars.example .dev.vars   # then put your key in CG_API_KEY
+cp .dev.vars.example .dev.vars   # put your key in CG_API_KEY
 npm run build
 npx wrangler dev
 ```
 
-`.env.example` lists the one variable, `CG_API_KEY`. Locally Wrangler reads it from `.dev.vars`.
+`.env.example` lists the one variable, `CG_API_KEY`. Wrangler reads it locally from `.dev.vars`.
 
-Run every check (types, lint, format, tests, build):
+Run every check (types, lint, format, tests, build) with `npm run gate`.
 
-```sh
-npm run gate
-```
-
-Deploy to Cloudflare Workers:
+To deploy to Cloudflare Workers:
 
 ```sh
 npx wrangler login
@@ -103,6 +82,4 @@ npx wrangler secret put CG_API_KEY
 npm run deploy
 ```
 
-The watch keeps its state in a Workers KV namespace bound as `WATCH`. Wrangler creates it on first deploy.
-
-The update is reworded by AI as soon as the draft appears, with a button to see the original draft. The default is keyless: the worker's `ai` binding runs Llama 3.3 70B on Cloudflare Workers AI, on the free plan, capped at 100 new rewrites a day and cached for a week. Or you pick Anthropic or OpenAI and paste your own key, which stays in the browser and goes only to that provider. Either way the browser checks the reply afterwards: it must keep every figure token, change no pinned line and write no number of its own.
+The watch keeps its state in a Workers KV namespace bound as `WATCH`.
