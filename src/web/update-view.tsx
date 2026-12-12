@@ -9,7 +9,13 @@ import {
   type RewriteResult,
 } from './llm';
 import type { Cluster, CohortResult, Mirror, MemoSigner } from './api';
-import { message } from './ui';
+import {
+  acceptedSigners,
+  inspectMint,
+  SIGNER_ROLE,
+  type MintInspection,
+} from '../shared/verify';
+import { Async, message, useRemote } from './ui';
 
 const PREFERRED = ['liquidity_usd', 'holders_count', 'fdv_usd'];
 const CONCENTRATION = 'top10_holder_share_pct';
@@ -258,19 +264,71 @@ export function UpdateView(props: {
         mint={mirror.mint}
         text={shown.text}
         signer={signer}
+        fetchFn={fetchFn}
       />
     </section>
   );
 }
 
 const EXPLORER = 'https://explorer.solana.com/tx/';
+const COPIED_MS = 2000;
+
+const short = (address: string) =>
+  `${address.slice(0, 4)}...${address.slice(-4)}`;
+
+function Accepts(props: {
+  readonly mint: string;
+  readonly cluster: Cluster;
+  readonly fetchFn: typeof fetch;
+}) {
+  const { mint, cluster, fetchFn } = props;
+  const [remote] = useRemote(`${mint}@${cluster}`, () =>
+    inspectMint(mint, cluster, fetchFn),
+  );
+  return (
+    <Async remote={remote} what="the wallet the verify page accepts">
+      {(inspection: MintInspection) => {
+        const accepted = acceptedSigners(inspection);
+        return accepted.length === 0 ? (
+          <p class="notice" role="status">
+            No wallet can match this token. Its update authority and mint
+            authority are revoked or held by a program, and no creator was
+            found, so the verify page will say No to any signature.
+          </p>
+        ) : (
+          <p role="status">
+            The verify page will accept a signature from:{' '}
+            {accepted.map((who, i) => (
+              <span key={who.role}>
+                {i > 0 && ' or '}
+                {SIGNER_ROLE[who.role]}{' '}
+                <code title={who.address}>{short(who.address)}</code>
+              </span>
+            ))}
+          </p>
+        );
+      }}
+    </Async>
+  );
+}
 
 function SignView(props: {
   readonly mint: string;
   readonly text: string;
   readonly signer: MemoSigner;
+  readonly fetchFn: typeof fetch;
 }) {
-  const { mint, text, signer } = props;
+  const { mint, text, signer, fetchFn } = props;
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => {
+      setCopied(false);
+    }, COPIED_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [copied]);
   const [, setWalletsSeen] = useState(0);
   useEffect(
     () =>
@@ -324,10 +382,15 @@ function SignView(props: {
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard.writeText(text).catch(() => undefined);
+            navigator.clipboard.writeText(text).then(
+              () => {
+                setCopied(true);
+              },
+              () => undefined,
+            );
           }}
         >
-          Copy text
+          {copied ? 'Copied' : 'Copy text'}
         </button>
       </p>
       {wallet === undefined ? (
@@ -380,6 +443,7 @@ function SignView(props: {
           </button>
         </div>
       )}
+      <Accepts mint={mint} cluster={cluster} fetchFn={fetchFn} />
       {failure !== null && (
         <p class="error" role="alert">
           {failure}

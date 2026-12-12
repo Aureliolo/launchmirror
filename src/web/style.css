@@ -121,6 +121,14 @@ button:disabled {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+a.button {
+  display: inline-block;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  text-decoration: none;
+}
 button.example {
   background: var(--card);
   color: var(--accent);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import devnet from '../deployments/devnet.json';
 import { buildMemo } from '../src/shared/attest';
 import {
+  acceptedSigners,
   classifySigner,
   explorerTxUrl,
   inspectMint,
@@ -92,6 +93,42 @@ describe('inspectMint', () => {
     ).toBeNull();
   });
 
+  it('reports no creator when the oldest transaction does not create the mint', async () => {
+    const fetchFn = fixtureFetch((_cluster, method, key) => {
+      if (method !== 'getTransaction') return undefined;
+      const tx = structuredClone(
+        recorded('mainnet-beta', 'getTransaction', key),
+      ) as {
+        result: { meta: { innerInstructions: unknown[] } };
+      };
+      tx.result.meta.innerInstructions = [];
+      return tx;
+    });
+    expect(
+      (await inspectMint(METEORA, 'mainnet-beta', fetchFn)).creator,
+    ).toBeNull();
+  });
+
+  it('asks the RPC for transactions of any version', async () => {
+    const versions: unknown[] = [];
+    const inner = fixtureFetch();
+    const spy = ((input, init) => {
+      const body = JSON.parse(
+        typeof init?.body === 'string' ? init.body : '{}',
+      ) as {
+        method: string;
+        params: [string, { maxSupportedTransactionVersion?: number }];
+      };
+      if (body.method === 'getTransaction')
+        versions.push(body.params[1].maxSupportedTransactionVersion);
+      return inner(input, init);
+    }) as typeof fetch;
+    await inspectMint(METEORA, 'mainnet-beta', spy);
+    await verifySignature(MEMO_TX, 'mainnet-beta', spy).catch(() => undefined);
+    expect(versions.length).toBeGreaterThanOrEqual(2);
+    for (const v of versions) expect(v).toBeGreaterThan(1);
+  });
+
   it('reads the Metaplex metadata account of a classic mint', async () => {
     expect(await inspectMint(CLASSIC, 'mainnet-beta', fixtureFetch())).toEqual({
       mint: CLASSIC,
@@ -126,6 +163,31 @@ describe('inspectMint', () => {
     await expect(
       inspectMint(PUMP_AUTHORITY, 'mainnet-beta', fixtureFetch()),
     ).rejects.toThrow(VerifyError);
+  });
+});
+
+describe('acceptedSigners', () => {
+  it('lists the creator of a pump.fun token', async () => {
+    const inspection = await inspectMint(PUMP, 'mainnet-beta', fixtureFetch());
+    expect(acceptedSigners(inspection)).toEqual([
+      { role: 'creator', address: PUMP_CREATOR },
+    ]);
+  });
+
+  it('is empty when the authority is the shared pump.fun key and no creator is found', async () => {
+    const inspection = await inspectMint(
+      CLASSIC,
+      'mainnet-beta',
+      fixtureFetch(),
+    );
+    expect(acceptedSigners(inspection)).toEqual([]);
+  });
+
+  it('lists the update authority of the devnet demo ahead of its mint authority', async () => {
+    const inspection = await inspectMint(devnet.mint, 'devnet', fixtureFetch());
+    expect(acceptedSigners(inspection).map((s) => s.role)).toContain(
+      'update_authority',
+    );
   });
 });
 

@@ -18,6 +18,8 @@ const PUMP_CURVE_LENGTH = PUMP_CREATOR_OFFSET + 32;
 const PUMP_SHARED_AUTHORITY = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM';
 const SIGNATURE_PAGE = 1000;
 const SIGNATURE_PAGES = 3;
+// The RPC refuses a transaction newer than this, and it only takes one number (u8).
+const MAX_TX_VERSION = 255;
 
 export type SignerMatch =
   'update_authority' | 'mint_authority' | 'creator' | 'none';
@@ -114,6 +116,37 @@ export function classifySigner(
   return 'none';
 }
 
+/** Plain-words role names, shared by the sign panel and the verify result. */
+export const SIGNER_ROLE: Readonly<
+  Record<Exclude<SignerMatch, 'none'>, string>
+> = {
+  update_authority: 'update authority',
+  mint_authority: 'mint authority',
+  creator: 'creator',
+};
+
+export interface AcceptedSigner {
+  readonly role: Exclude<SignerMatch, 'none'>;
+  readonly address: string;
+}
+
+/** The wallets classifySigner would accept, leaving out keys no wallet can sign with. */
+export function acceptedSigners(inspection: MintInspection): AcceptedSigner[] {
+  const { updateAuthority, mintAuthority, creator } = inspection;
+  const found: AcceptedSigner[] = [];
+  if (
+    updateAuthority.address !== null &&
+    updateAuthority.address !== PUMP_SHARED_AUTHORITY &&
+    updateAuthority.programOwner === null
+  )
+    found.push({ role: 'update_authority', address: updateAuthority.address });
+  if (mintAuthority !== null)
+    found.push({ role: 'mint_authority', address: mintAuthority });
+  if (creator !== null)
+    found.push({ role: 'creator', address: creator.address });
+  return found;
+}
+
 async function accountInfo(
   cluster: Cluster,
   address: string,
@@ -200,13 +233,30 @@ async function pumpCreator(
   return creator === SYSTEM_PROGRAM ? null : creator;
 }
 
+function createsMint(tx: unknown, mint: string): boolean {
+  const inner = list(dig(tx, 'meta', 'innerInstructions')).flatMap((group) =>
+    list(dig(group, 'instructions')),
+  );
+  return [
+    ...list(dig(tx, 'transaction', 'message', 'instructions')),
+    ...inner,
+  ].some(
+    (ix) =>
+      dig(ix, 'program') === 'spl-token' &&
+      ['initializeMint', 'initializeMint2'].includes(
+        text(dig(ix, 'parsed', 'type')) ?? '',
+      ) &&
+      dig(ix, 'parsed', 'info', 'mint') === mint,
+  );
+}
+
 function feePayer(tx: unknown): string | null {
   for (const key of list(dig(tx, 'transaction', 'message', 'accountKeys')))
     if (dig(key, 'signer') === true) return text(dig(key, 'pubkey'));
   return null;
 }
 
-/** The fee payer of the oldest transaction touching the mint, when its history fits in a few pages. */
+/** The fee payer of the oldest transaction touching the mint, only when that transaction creates the mint. */
 async function creationPayer(
   cluster: Cluster,
   mint: string,
@@ -238,12 +288,14 @@ async function creationPayer(
           {
             encoding: 'jsonParsed',
             commitment: 'confirmed',
-            maxSupportedTransactionVersion: 0,
+            maxSupportedTransactionVersion: MAX_TX_VERSION,
           },
         ],
         fetchFn,
       );
-      return dig(tx, 'meta', 'err') === null ? feePayer(tx) : null;
+      return dig(tx, 'meta', 'err') === null && createsMint(tx, mint)
+        ? feePayer(tx)
+        : null;
     }
     before = text(dig(batch.at(-1), 'signature')) ?? undefined;
     if (before === undefined) return null;
@@ -337,7 +389,7 @@ export async function verifySignature(
       {
         encoding: 'jsonParsed',
         commitment: 'confirmed',
-        maxSupportedTransactionVersion: 0,
+        maxSupportedTransactionVersion: MAX_TX_VERSION,
       },
     ],
     fetchFn,

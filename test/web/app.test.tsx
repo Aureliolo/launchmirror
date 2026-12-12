@@ -14,6 +14,7 @@ import {
 import { buildMemo } from '../../src/shared/attest';
 import { formatUtc } from '../../src/shared/cohort-wording';
 import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
+import { tampered } from '../../src/web/verify-view';
 import { fakeWallet } from '../fake-wallet';
 import { fixtureFetch, recorded } from '../rpc-fixtures';
 import dbcMirror from './fixtures/mirror-meteora-dbc.json';
@@ -23,6 +24,9 @@ import seeded from './fixtures/seeded-pump-fun.json';
 const sailor = pumpMirror as Mirror;
 const kosmo = dbcMirror as Mirror;
 const [PUMP, DBC] = [EXAMPLES[0].mint, EXAMPLES[1].mint];
+const CLASSIC_MINT = '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump';
+const MEMO_SIG =
+  '2zYez94ehw5YsTvi47rRkXJSUgHn2wZuwT2rUVbg8Pp9NrstnuoRQaqTqDQpYcrNVCML2UCjiiHQasdZ7zuSeRjK';
 const PAGE = 'https://www.geckoterminal.com/solana/pools/POOLADDRESS';
 const paged: Mirror = {
   ...sailor,
@@ -946,6 +950,76 @@ describe('signing', () => {
     expect(links).toContain(`/verify?sig=${signature}&cluster=devnet`);
   });
 
+  const rpc = fixtureFetch();
+  const withRpc = (mirror: Mirror) => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(mirror),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    const both: typeof fetch = (input, init) =>
+      /publicnode|solana\.com/.test(
+        input instanceof Request ? input.url : String(input),
+      )
+        ? rpc(input, init)
+        : fetchFn(input, init);
+    return both;
+  };
+
+  it('says which wallet the verify page will accept before signing', async () => {
+    await mount({ fetchFn: withRpc(sailor), signer });
+    await click(button('Sailor'));
+    await until(() =>
+      (document.querySelector('.sign')?.textContent ?? '').includes(
+        'will accept a signature from',
+      ),
+    );
+    expect(document.querySelector('.sign')?.textContent).toContain(
+      'will accept a signature from: creator BVFd...TwFg',
+    );
+  });
+
+  it('says plainly when no wallet can match the token', async () => {
+    await mount({
+      fetchFn: withRpc({ ...sailor, mint: CLASSIC_MINT }),
+      signer,
+    });
+    await click(button('Sailor'));
+    await until(() =>
+      (document.querySelector('.sign')?.textContent ?? '').includes(
+        'No wallet can match',
+      ),
+    );
+    expect(document.querySelector('.sign')?.textContent).not.toContain(
+      'will accept',
+    );
+  });
+
+  it('shows Copied for two seconds after copying the text', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    await mount({ fetchFn: withRpc(sailor), signer });
+    await click(button('Sailor'));
+    await until(() => button('Copy text') !== undefined);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => {
+        button('Copy text')?.click();
+        await Promise.resolve();
+      });
+      expect(button('Copied')).toBeDefined();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(button('Copy text')).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('defaults to the cluster the mirrored mint lives on', async () => {
     const sign = vi.fn(() => Promise.resolve(signature));
     const { fetchFn } = router({
@@ -1239,8 +1313,10 @@ describe('the verify view', () => {
     expect(
       document.querySelector('.facts')?.nextElementSibling?.className,
     ).not.toBe('muted');
-    expect(document.body.textContent).not.toContain('Signed by the token');
-    await click(button('Check text'));
+    expect(
+      document.querySelector('.facts')?.previousElementSibling?.textContent,
+    ).toBe("Signed by the token's update authority. Text not checked yet.");
+    await click(button('Paste the example text'));
     await until(() => document.querySelector('.ok') !== null);
     expect(document.querySelector('.ok')?.textContent).toContain('matches');
   });
@@ -1276,15 +1352,113 @@ describe('the verify view', () => {
     expect(document.body.textContent).not.toContain('WrongSize');
   });
 
-  it('fills in the signed text on the example so one click shows a match', async () => {
+  it('leaves the example box empty and offers the text and a tampered copy', async () => {
     await mount({
       fetchFn: fixtureFetch(),
       location: new URL(EXAMPLE_VERIFY, 'http://x'),
     });
     await until(() => document.querySelector('.facts') !== null);
-    expect(document.querySelector('textarea')?.value).toBe(devnet.update.text);
-    await click(button('Check text'));
+    const box = document.querySelector('textarea');
+    expect(box?.value).toBe('');
+    expect(box?.getAttribute('placeholder')).toBe('Paste the posted text');
+    await click(button('Paste the example text'));
     await until(() => document.body.textContent.includes('this text matches'));
+    expect(box?.value).toBe(devnet.update.text);
+    expect(document.body.textContent).toContain(
+      "Signed by the token's update authority. The text matches.",
+    );
+    await click(button('Try a tampered copy'));
+    await until(() => document.body.textContent.includes('does not match'));
+    expect(box?.value).toContain('1,000,001');
+    expect(box?.value).not.toBe(devnet.update.text);
+  });
+
+  it('offers no example buttons on another signature', async () => {
+    const memoTx = structuredClone(
+      recorded('mainnet-beta', 'getTransaction', MEMO_SIG),
+    ) as {
+      result: {
+        transaction: {
+          message: { instructions: { programId: string; parsed: string }[] };
+        };
+      };
+    };
+    const memo = memoTx.result.transaction.message.instructions.find(
+      (ix) => ix.programId === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
+    );
+    if (memo === undefined) throw new Error('fixture has no memo');
+    memo.parsed = await buildMemo(PUMP, 'another text');
+    await mount({
+      fetchFn: fixtureFetch((_cluster, method, key) =>
+        method === 'getTransaction' && key === MEMO_SIG ? memoTx : undefined,
+      ),
+      location: {
+        pathname: '/verify',
+        search: `?sig=${MEMO_SIG}&cluster=mainnet-beta`,
+      },
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    expect(button('Paste the example text')).toBeUndefined();
+    expect(button('Try a tampered copy')).toBeUndefined();
+  });
+
+  it.each([
+    'Price $0.00000783 [1], Volume $783.31 [2], 24 traders.',
+    'Supply 1,000,000 [1]',
+    'no digits here',
+  ])('changes a text whatever its figures look like: %s', (text) => {
+    expect(tampered(text)).not.toBe(text);
+  });
+  it('shows a message for an empty verify submit and none for a filled one', async () => {
+    await mount({
+      fetchFn: router({}).fetchFn,
+      location: { pathname: '/verify', search: '' },
+    });
+    const form = document.querySelector<HTMLFormElement>('form.verify-form');
+    if (form === null) throw new Error('missing form');
+    const submit = (): boolean => {
+      const event = new Event('submit', { bubbles: true, cancelable: true });
+      form.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await act(() => {
+      expect(submit()).toBe(true);
+    });
+    expect(document.querySelector('[role=alert]')?.textContent).toBe(
+      'Paste a transaction signature first.',
+    );
+    await type(form.querySelector('input'), 'abc');
+    expect(document.querySelector('[role=alert]')).toBeNull();
+    await act(() => {
+      expect(submit()).toBe(false);
+    });
+  });
+
+  it('puts the example above the form, names the networks and says who posts the signature', async () => {
+    await mount({
+      fetchFn: router({}).fetchFn,
+      location: { pathname: '/verify', search: '' },
+    });
+    expect(document.body.textContent).toContain('the team posts');
+    const form = document.querySelector('form.verify-form');
+    const link = document.querySelector('a.button');
+    expect(link?.getAttribute('href')).toBe(EXAMPLE_VERIFY);
+    expect(link?.compareDocumentPosition(form as Node) ?? 0).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      [...(form?.querySelectorAll('option') ?? [])].map((o) => o.textContent),
+    ).toEqual(['Mainnet', 'Devnet']);
+  });
+
+  it('links back to the token finder from the verify header', async () => {
+    await mount({
+      fetchFn: router({}).fetchFn,
+      location: { pathname: '/verify', search: '' },
+    });
+    const link = document.querySelector('header p a[href="/"]');
+    expect(link?.textContent).toBe('Check a token');
+    expect(document.querySelector('header a[href="/verify"]')).toBeNull();
   });
 
   it('rejects a link with an unknown network', async () => {

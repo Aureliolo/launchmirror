@@ -13,7 +13,7 @@ import { ActivityView } from './activity-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
 import { Async, useRemote } from './ui';
 import { UpdateView } from './update-view';
-import { VerifyView } from './verify-view';
+import { VerifyStart, VerifyView } from './verify-view';
 import { walletSigner } from './wallet-signer';
 import { WatchView } from './watch-view';
 
@@ -192,7 +192,11 @@ export function App(props: AppProps) {
           An agent that watches your token and shows it the way traders see it.
         </p>
         <p>
-          <a href="/verify">Verify an update</a>
+          {verifying ? (
+            <a href="/">Check a token</a>
+          ) : (
+            <a href="/verify">Verify an update</a>
+          )}
         </p>
       </header>
       <main>
@@ -206,28 +210,7 @@ export function App(props: AppProps) {
                     devnet.
                   </p>
                 )}
-                <section aria-labelledby="verify-h">
-                  <h2 id="verify-h">Check a signed update</h2>
-                  <p>
-                    Paste the signature of a Launchmirror update to see who
-                    signed it and whether the posted text is the text they
-                    signed.
-                  </p>
-                  <form class="verify-form" method="get" action="/verify">
-                    <label>
-                      Transaction signature
-                      <input name="sig" spellcheck={false} required />
-                    </label>
-                    <label>
-                      Network
-                      <select name="cluster">
-                        <option value="mainnet-beta">mainnet-beta</option>
-                        <option value="devnet">devnet</option>
-                      </select>
-                    </label>
-                    <button type="submit">Verify</button>
-                  </form>
-                </section>
+                <VerifyStart example={EXAMPLE_VERIFY} />
               </>
             ) : (
               <VerifyView
@@ -235,11 +218,11 @@ export function App(props: AppProps) {
                 cluster={cluster}
                 fetchFn={fetchFn}
                 {...(sig === devnet.update.signature
-                  ? { initialText: devnet.update.text }
+                  ? { exampleText: devnet.update.text }
                   : {})}
               />
             )}
-            {sig !== devnet.update.signature && (
+            {sig !== null && sig !== devnet.update.signature && (
               <p class="muted">
                 <a href={EXAMPLE_VERIFY}>See a devnet example</a>. It is a
                 devnet test token signed by its own update authority.
