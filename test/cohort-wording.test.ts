@@ -3,6 +3,7 @@ import {
   formatDate,
   formatUtc,
   formatWindow,
+  formatFetched,
   windowPhrase,
 } from '../src/shared/cohort-wording';
 import { formatFigure } from '../src/shared/format';
@@ -42,8 +43,8 @@ describe('windowPhrase', () => {
           Date.parse('2026-12-07T10:00:00.000Z') + minutes * 120_000,
         ).toISOString(),
       );
-    expect(phrase(1)).toBe('within a minute of');
-    expect(phrase(60)).toBe('within an hour of');
+    expect(phrase(1)).toBe('within a minute either side of');
+    expect(phrase(60)).toBe('within an hour either side of');
     expect(phrase(47)).toBe('around the same time as');
   });
 });
@@ -65,5 +66,17 @@ describe('rank display', () => {
       source: { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' },
     };
     expect(formatFigure(figure)).toBe('#3 of 39');
+  });
+});
+
+describe('formatFetched', () => {
+  const now = new Date('2026-12-12T09:00:00.000Z');
+  it('gives the time alone for a fetch from the same UTC day', () => {
+    expect(formatFetched('2026-12-12T02:03:40.000Z', now)).toBe('02:03 UTC');
+  });
+  it('adds the date for an earlier day', () => {
+    expect(formatFetched('2026-12-11T23:59:00.000Z', now)).toBe(
+      '11 Dec 2026 23:59 UTC',
+    );
   });
 });

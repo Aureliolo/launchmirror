@@ -1,3 +1,12 @@
+/** Middle value, or the mean of the two middle ones. Returns null for no values. */
+export function medianOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const hi = sorted[mid] ?? 0;
+  return sorted.length % 2 === 1 ? hi : ((sorted[mid - 1] ?? 0) + hi) / 2;
+}
+
 /**
  * Position of value among peers, 1 being the highest, and the field size
  * counting the value itself. A tie counts against the value, so a rank is

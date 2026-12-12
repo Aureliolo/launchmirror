@@ -19,16 +19,18 @@ import { WatchView } from './watch-view';
 
 export const EXAMPLES = [
   {
-    name: 'Sailor (pump-fun, not graduated)',
+    name: 'Sailor, a new pump-fun token',
     mint: 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
   },
   {
-    name: 'mihao (pump-fun, graduated)',
+    name: 'mihao, a pump-fun token now on PumpSwap',
     mint: '4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump',
   },
 ] as const;
 
 export const EXAMPLE_VERIFY = devnet.update.verify;
+
+const NOT_A_MINT = 'That is not a Solana mint address.';
 
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
@@ -139,12 +141,22 @@ export function App(props: AppProps) {
   const [mint, setMint] = useState<string | null>(
     linked !== null && isAddress(linked) ? linked : null,
   );
-  const [invalid, setInvalid] = useState(linked !== null && !isAddress(linked));
+  const [problem, setProblem] = useState<string | null>(
+    linked !== null && !isAddress(linked) ? NOT_A_MINT : null,
+  );
 
   const show = (value: string, push: boolean) => {
     const next = value.trim();
     setDraft(next);
-    setInvalid(next !== '' && !isAddress(next));
+    setProblem(
+      next === ''
+        ? push
+          ? 'Paste a mint address first, or try a live example.'
+          : null
+        : isAddress(next)
+          ? null
+          : NOT_A_MINT,
+    );
     setMint(next !== '' && isAddress(next) ? next : null);
     if (push && next !== '' && isAddress(next))
       window.history.pushState(null, '', `/?mint=${next}`);
@@ -260,12 +272,12 @@ export function App(props: AppProps) {
               </label>
               <button type="submit">Show me</button>
             </form>
-            <p class="muted">
-              No token handy? These are examples of public tokens, not ours:
+            <p class="muted">Try a live example (public tokens, not ours)</p>
+            <div class="examples">
               {EXAMPLES.map((example) => (
                 <button
                   type="button"
-                  class="link"
+                  class="example"
                   key={example.mint}
                   onClick={() => {
                     show(example.mint, true);
@@ -274,10 +286,10 @@ export function App(props: AppProps) {
                   {example.name}
                 </button>
               ))}
-            </p>
-            {invalid && (
+            </div>
+            {problem !== null && (
               <p class="error" role="alert">
-                That is not a Solana mint address.
+                {problem}
               </p>
             )}
             {mint === null && activity.status === 'ok' && (

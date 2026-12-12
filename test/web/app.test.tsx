@@ -109,7 +109,7 @@ describe('the mirror', () => {
       'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
     });
     await mount({ fetchFn });
-    expect(document.body.textContent).toContain('examples of public tokens');
+    expect(document.body.textContent).toContain('Try a live example');
     expect(document.body.textContent).toContain(
       'An agent that watches your token',
     );
@@ -160,6 +160,110 @@ describe('the mirror', () => {
         '/onchain/',
       );
     }
+  });
+
+  it('words the source as a page and a time, with the API path as detail', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(paged),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    const tip = document.querySelector('.grid .tip');
+    expect(tip?.textContent).toContain('GeckoTerminal pool page, fetched');
+    expect(tip?.textContent).toContain(' UTC');
+    expect(tip?.querySelector('.api')?.textContent).toContain('/onchain/');
+  });
+
+  it('shows the price change with its sign and colour', async () => {
+    const withChange = (value: number): Mirror => ({
+      ...sailor,
+      figures: sailor.figures.map((f) =>
+        f.id === 'price_change_24h_pct' ? { ...f, value } : f,
+      ),
+    });
+    for (const [value, text, cls] of [
+      [8.9, '+8.9%', 'up'],
+      [-3.2, '-3.2%', 'down'],
+    ] as const) {
+      const { fetchFn } = router({
+        'GET /api/mirror': mirrorRoute(withChange(value)),
+        'GET /api/watch': notWatched,
+        'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      });
+      await mount({ fetchFn });
+      await click(button('Sailor'));
+      await until(() => document.querySelector('.grid') !== null);
+      const cell = [...document.querySelectorAll('.grid .cell')].find((c) =>
+        c.textContent.includes('Price change 24h'),
+      );
+      expect(cell?.querySelector('.num')?.textContent).toContain(text);
+      expect(cell?.querySelector('.num')?.classList.contains(cls)).toBe(true);
+      host?.remove();
+    }
+  });
+
+  it('flags a high top 10 share with its rule and explains the GT Score', async () => {
+    const withShare = (value: number): Mirror => ({
+      ...sailor,
+      figures: sailor.figures.map((f) =>
+        f.id === 'top10_holder_share_pct' ? { ...f, value } : f,
+      ),
+    });
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(withShare(89.2)),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.querySelector('.flag')?.getAttribute('title')).toContain(
+      'more than 50%',
+    );
+    expect(
+      [...document.querySelectorAll('.grid dt')]
+        .find((d) => d.textContent === 'GT Score')
+        ?.getAttribute('title'),
+    ).toContain('out of 100');
+    host?.remove();
+    const low = router({
+      'GET /api/mirror': mirrorRoute(withShare(30)),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn: low.fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.querySelector('.flag')).toBeNull();
+  });
+
+  it('says what graduated means and where a graduated pump-fun token trades', async () => {
+    const graduated: Mirror = {
+      ...sailor,
+      launchpad: { dexId: 'pump-fun', graduated: true },
+    };
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(graduated),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.querySelector('.token')?.textContent).toContain(
+      'graduated (left the launch curve and now trades on PumpSwap)',
+    );
+  });
+
+  it('says so when Show me is pressed with nothing in the box', async () => {
+    await mount({ fetchFn: router({}).fetchFn });
+    await click(button('Show me'));
+    expect(document.querySelector('[role=alert]')?.textContent).toContain(
+      'Paste a mint address first',
+    );
   });
 
   it('shows no peer rank and says why when no launchpad is detected', async () => {
@@ -256,6 +360,18 @@ const cohort: CohortResult = {
       },
     },
   ],
+  medians: {
+    'cohort.liquidity.rank': {
+      id: 'cohort.liquidity.median',
+      value: 4200,
+      label: 'Peer median Liquidity',
+      unit: 'USD',
+      source: {
+        endpoint: '/onchain/pools/megafilter',
+        fetchedAt: '2026-12-11T10:00:00.000Z',
+      },
+    },
+  },
   status: 'ranked',
 };
 
@@ -281,7 +397,8 @@ describe('the cohort', () => {
       'Ranked against 42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
     );
     expect(text).toContain('Pools created 7 Dec 2026, 21:26 to 21:28 UTC.');
-    expect(text).toContain('Liquidity: #16 of 43');
+    expect(text).toContain('Liquidity: #16 of 43 including ours');
+    expect(text).toContain('peer median $4.2k');
     expect(text).not.toContain('better than');
     expect(document.querySelectorAll('.bars li')).toHaveLength(1);
     expect(
@@ -646,7 +763,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await until(() => document.querySelector('.update') !== null);
     const notes = [...document.querySelectorAll('.footnotes li')];
     expect(notes.length).toBeGreaterThan(0);
-    expect(notes[0]?.textContent).toContain('[1]');
+    expect(notes[0]?.textContent).toMatch(/^Source: CoinGecko, /);
     expect(notes[0]?.textContent).not.toContain('/onchain/');
     expect(document.querySelector('.footnotes a')?.getAttribute('href')).toBe(
       PAGE,
@@ -665,7 +782,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
         };
         return Response.json({
           reply: lines.slice(1).join('\n'),
-          model: '@cf/test/model',
+          model: 'Test model',
         });
       },
     });
@@ -674,12 +791,12 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await until(() => document.querySelector('.update') !== null);
     await until(() =>
       document.body.textContent.includes(
-        'Reworded by @cf/test/model on Cloudflare Workers AI',
+        'Reworded by Test model on Cloudflare Workers AI',
       ),
     );
   });
 
-  it('shows the AI version by itself and lets the reader see the template', async () => {
+  it('signs the original draft until the reader picks the AI version', async () => {
     const { fetchFn, calls } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -690,19 +807,25 @@ describe('the update and the bring-your-own-key rewrite', () => {
         };
         return Response.json({
           reply: lines.slice(1).join('\n'),
-          model: '@cf/test/model',
+          model: 'Test model',
         });
       },
     });
     await mount({ fetchFn });
     await click(button('Sailor'));
-    await until(() => document.body.textContent.includes('Reworded by'));
-    const reworded = document.querySelector('.update')?.textContent;
-    await click(button('Show the original draft'));
-    expect(document.querySelector('.update')?.textContent).not.toBe(reworded);
-    expect(button('Show the AI version')).toBeDefined();
-    await click(button('Show the AI version'));
-    expect(document.querySelector('.update')?.textContent).toBe(reworded);
+    await until(() => button('Use the AI version') !== undefined);
+    const signed = () =>
+      document.querySelector<HTMLTextAreaElement>('.sign textarea')?.value;
+    const original = signed();
+    expect(original).toContain('Sailor update: here is how traders see us');
+    expect(document.body.textContent).toContain(
+      'Reworded by Test model on Cloudflare Workers AI. Every number checked against CoinGecko.',
+    );
+    await click(button('Use the AI version'));
+    expect(signed()).not.toBe(original);
+    expect(signed()).not.toContain('here is how traders see us');
+    await click(button('Use the original draft'));
+    expect(signed()).toBe(original);
     expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
       1,
     );
@@ -752,7 +875,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
         [
           'Sailor update: how traders see us on CoinGecko.',
           'Right now: Liquidity {fig:liquidity_usd}, Holders {fig:holders_count}, Fully diluted value {fig:fdv_usd}.',
-          'Concentration: Top 10 holder share {fig:top10_holder_share_pct}.',
+          'Concentration: Top 10 holder share {fig:top10_holder_share_pct}, not counting pool wallets.',
           'We grew 777% this week.',
           'Every number links to its CoinGecko source below.',
         ].join('\n'),

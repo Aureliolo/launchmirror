@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { draftFromTemplate, render } from '../shared/draft';
+import { draftFromTemplate, render, type RenderedDraft } from '../shared/draft';
 import { EvidenceLedger, type Figure } from '../shared/evidence';
 import type { Alert } from '../shared/watch-diff';
 import {
@@ -41,6 +41,22 @@ const linked = (note: string) =>
     ),
   );
 
+function UpdateText({ rendered }: { readonly rendered: RenderedDraft }) {
+  return (
+    <article class="update">
+      <h3>{rendered.title}</h3>
+      {rendered.lines.map((line, index) => (
+        <p key={`${String(index)}${line}`}>{line}</p>
+      ))}
+      <ol class="footnotes">
+        {rendered.footnotes.map((note) => (
+          <li key={note}>{linked(note)}</li>
+        ))}
+      </ol>
+    </article>
+  );
+}
+
 /** The peer group is the dex the cohort was built on, which can differ from the launchpad. */
 const peerDex = (dex: string | null) =>
   dex === null ? {} : { launchpad: dex };
@@ -63,7 +79,7 @@ export function UpdateView(props: {
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [rewrite, setRewrite] = useState<RewriteResult | null>(null);
-  const [showTemplate, setShowTemplate] = useState(false);
+  const [useAi, setUseAi] = useState(false);
 
   const base = useMemo(() => {
     if (mirror.figures.length === 0) return null;
@@ -74,6 +90,8 @@ export function UpdateView(props: {
       ...mirror.figures,
       ...(cohort ? [cohort.peers] : []),
       ...ranks,
+      ...Object.values(cohort?.medians ?? {}),
+      ...Object.values(cohort?.owns ?? {}),
       ...alerts.flatMap((a) => [a.before, a.after]),
     ])
       ledger.add(f);
@@ -83,6 +101,7 @@ export function UpdateView(props: {
       mirror: pickMirror(mirror.figures),
       ...concentrationOf(mirror.figures),
       cohort: ranks,
+      ...(cohort ? { medians: cohort.medians, owns: cohort.owns ?? {} } : {}),
       ...(cohort ? { peers: cohort.peers, window: cohort.window } : {}),
       alerts: alertFigures,
     });
@@ -94,7 +113,7 @@ export function UpdateView(props: {
     if (base === null || !armed) return;
     let current = true;
     setRewrite(null);
-    setShowTemplate(false);
+    setUseAi(false);
     setBusy(true);
     void rewriteOnSite(base.draft, base.ledger, fetchFn).then((result) => {
       if (!current) return;
@@ -119,12 +138,10 @@ export function UpdateView(props: {
     );
 
   const shown =
-    rewrite?.source === 'llm' && !showTemplate
-      ? rewrite.rendered
-      : base.rendered;
+    rewrite?.source === 'llm' && useAi ? rewrite.rendered : base.rendered;
   const reword = (work: Promise<RewriteResult>) => {
     setBusy(true);
-    setShowTemplate(false);
+    setUseAi(false);
     work
       .then(setRewrite, (error: unknown) => {
         setRewrite({
@@ -142,36 +159,33 @@ export function UpdateView(props: {
   return (
     <section aria-labelledby="update-h">
       <h2 id="update-h">Community update</h2>
-      <article class="update">
-        <h3>{shown.title}</h3>
-        {shown.lines.map((line, index) => (
-          <p key={`${String(index)}${line}`}>{line}</p>
-        ))}
-        <ol class="footnotes">
-          {shown.footnotes.map((note) => (
-            <li key={note}>{linked(note)}</li>
-          ))}
-        </ol>
-      </article>
+      <UpdateText rendered={base.rendered} />
+      <p class="muted">
+        {useAi
+          ? 'The AI version is the signed text.'
+          : 'This is the text you sign.'}
+      </p>
       {rewrite === null && busy && (
         <p class="muted" role="status">
-          Rewriting with AI. This is the original draft for now.
+          Writing an AI version beside it...
         </p>
       )}
       {rewrite?.source === 'llm' && (
-        <p class="muted">
-          {showTemplate
-            ? 'Showing the original draft. '
-            : `Reworded by ${rewrite.by}. Every number was checked against CoinGecko's figures. `}
-          <button
-            type="button"
-            onClick={() => {
-              setShowTemplate(!showTemplate);
-            }}
-          >
-            {showTemplate ? 'Show the AI version' : 'Show the original draft'}
-          </button>
-        </p>
+        <>
+          <h3>AI version</h3>
+          <UpdateText rendered={rewrite.rendered} />
+          <p class="muted">
+            Reworded by {rewrite.by}. Every number checked against CoinGecko.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setUseAi(!useAi);
+              }}
+            >
+              {useAi ? 'Use the original draft' : 'Use the AI version'}
+            </button>
+          </p>
+        </>
       )}
       {rewrite?.source === 'template' && (
         <div class="notice" role="status">
@@ -189,9 +203,6 @@ export function UpdateView(props: {
           )}
         </div>
       )}
-      <p class="muted">
-        The AI version is free, needs no key and runs on Cloudflare Workers AI.
-      </p>
       <details>
         <summary>Reword with your own AI key</summary>
         <div class="row">

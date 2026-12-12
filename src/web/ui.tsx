@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
-import { formatUtc } from '../shared/cohort-wording';
+import { formatFetched } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 
 export type Remote<T> =
@@ -72,6 +72,8 @@ export function Async<T>(props: {
 
 export function SourceMark({ figure }: { readonly figure: Figure }) {
   const [open, setOpen] = useState(false);
+  const { page, endpoint, fetchedAt } = figure.source;
+  const fetched = `fetched ${formatFetched(fetchedAt)}`;
   return (
     <sup class={open ? 'src open' : 'src'}>
       <button
@@ -85,25 +87,36 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
         CG
       </button>
       <span class="tip" role="tooltip">
-        {figure.source.page !== undefined && (
+        {page === undefined ? (
+          `CoinGecko data, ${fetched}`
+        ) : (
           <>
-            <a href={figure.source.page} target="_blank" rel="noreferrer">
-              Open on GeckoTerminal
+            <a href={page} target="_blank" rel="noreferrer">
+              {page.includes('/pools/')
+                ? 'GeckoTerminal pool page'
+                : 'GeckoTerminal token page'}
             </a>
-            <br />
+            , {fetched}
           </>
         )}
-        CoinGecko <code>{figure.source.endpoint}</code>, fetched{' '}
-        {formatUtc(figure.source.fetchedAt)}
+        <code class="api">{endpoint}</code>
       </span>
     </sup>
   );
 }
 
-export function FigureValue({ figure }: { readonly figure: Figure }) {
+/** change shows a sign and green or red, for a move that can go either way. */
+export function FigureValue(props: {
+  readonly figure: Figure;
+  readonly change?: boolean;
+}) {
+  const { figure, change = false } = props;
+  const text = formatFigure(figure);
+  const direction =
+    figure.value > 0 ? 'up' : figure.value < 0 ? 'down' : 'flat';
   return (
-    <span class="num">
-      {formatFigure(figure)}
+    <span class={change ? `num ${direction}` : 'num'}>
+      {change && figure.value > 0 ? `+${text}` : text}
       <SourceMark figure={figure} />
     </span>
   );

@@ -33,6 +33,14 @@ export function formatUtc(iso: string): string {
   return `${date} ${time} UTC`;
 }
 
+/** The time of day in UTC, with the date added when it is not today. */
+export function formatFetched(iso: string, now: Date = new Date()): string {
+  const { date, time } = parts(iso);
+  return date === parts(now.toISOString()).date
+    ? `${time} UTC`
+    : `${date} ${time} UTC`;
+}
+
 /** The window as UTC times. A cohort window never exceeds a day. */
 export function formatWindow(from: string, to: string): string {
   const start = parts(from);
@@ -48,7 +56,7 @@ export function formatWindow(from: string, to: string): string {
  */
 export function windowPhrase(from: string, to: string): string {
   const half = (Date.parse(to) - Date.parse(from)) / 2 / MINUTE_MS;
-  if (Math.round(half) === 1) return 'within a minute of';
-  if (Math.round(half) === 60) return 'within an hour of';
+  if (Math.round(half) === 1) return 'within a minute either side of';
+  if (Math.round(half) === 60) return 'within an hour either side of';
   return 'around the same time as';
 }

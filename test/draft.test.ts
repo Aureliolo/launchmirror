@@ -81,8 +81,7 @@ describe('draftFromTemplate and render', () => {
     const rendered = render(draftFromTemplate(input), fixtureLedger());
     expect(rendered.body).toContain('Liquidity $5.26k [1]');
     expect(rendered.footnotes).toEqual([
-      `[1] [4] CoinGecko pools, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
-      `[2] [3] CoinGecko info, fetched ${formatUtc(holderCount.source.fetchedAt)}`,
+      `Source: CoinGecko, ${formatUtc(liquidity.source.fetchedAt)}`,
     ]);
     expect(rendered.text).not.toContain('/onchain/');
   });
@@ -111,13 +110,96 @@ describe('draftFromTemplate and render', () => {
   it('names the cohort once with positions and sources every number', () => {
     const { draft, ledger, rendered } = withRanks();
     expect(rendered.body).toContain(
-      'Against 38 [3] pump-fun pools launched within a minute of ours: our 24h volume ranks #1 of 39 [',
+      'Against 38 [3] pump-fun pools launched within a minute either side of ours: our 24h volume ranks #1 of 39 [',
     );
     expect(rendered.body).toContain('our liquidity ranks #3 of 39 [');
     expect(rendered.body).not.toContain('beats');
     expect(rendered.body).not.toContain('yours');
     expect(rendered.body.match(/pump-fun/g)).toHaveLength(1);
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
+  });
+
+  it('states the peer median beside each rank and only as its own figure', () => {
+    const medians = Object.fromEntries(
+      ranks.map((r) => [
+        r.id,
+        {
+          id: r.id.replace('.rank', '.median'),
+          value: 120.4,
+          label: `Peer median ${r.label}`,
+          unit: 'USD',
+          source,
+        } satisfies Figure,
+      ]),
+    );
+    const draft = draftFromTemplate({
+      ...input,
+      cohort: ranks,
+      peers,
+      window,
+      medians,
+    });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    expect(() => render(draft, ledger)).toThrow(/cohort.volume24h.median/);
+    for (const f of Object.values(medians)) ledger.add(f);
+    const { body } = render(draft, ledger);
+    expect(body).toMatch(
+      /our 24h volume ranks #1 of 39 \[\d+\] \(peer median \$120.40 \[\d+\]\)/,
+    );
+    expect(body).toMatch(/Our weakest rank: .*\(peer median \$120.40/);
+    const owns = Object.fromEntries(
+      ranks.map((r) => [
+        r.id,
+        {
+          id: r.id.replace('.rank', '.own'),
+          value: 783,
+          label: `Our ${r.label}`,
+          unit: 'USD',
+          source,
+        } satisfies Figure,
+      ]),
+    );
+    const withOwn = draftFromTemplate({
+      ...input,
+      cohort: ranks,
+      peers,
+      window,
+      medians,
+      owns,
+    });
+    expect(() => render(withOwn, ledger)).toThrow(/cohort.volume24h.own/);
+    for (const f of Object.values(owns)) ledger.add(f);
+    expect(render(withOwn, ledger).body).toMatch(
+      /our 24h volume ranks #1 of 39 \[\d+\] \(\$783.00 \[\d+\] vs peer median \$120.40 \[\d+\]\)/,
+    );
+    expect(verifyNumbers(body, ledger, draft.literals)).toEqual([]);
+    const forged = body.replace('$120.40', '$999.00');
+    expect(
+      verifyNumbers(forged, ledger, draft.literals).map((n) => n.text),
+    ).toEqual(['$999.00']);
+  });
+
+  it('keeps a fetch time per source when the sources were read at different times', () => {
+    const later = {
+      ...holderCount,
+      source: { ...holderCount.source, fetchedAt: '2026-12-11T18:45:00.000Z' },
+    };
+    const ledger = new EvidenceLedger();
+    for (const f of [liquidity, later]) ledger.add(f);
+    const { footnotes } = render(
+      draftFromTemplate({
+        ...input,
+        mirror: [liquidity, later],
+        cohort: [],
+        alerts: [],
+      }),
+      ledger,
+    );
+    expect(footnotes).toEqual([
+      `[1] CoinGecko, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
+      '[2] CoinGecko, fetched 11 Dec 2026 18:45 UTC',
+    ]);
   });
 
   it('blocks an unsourced position in the cohort line', () => {
@@ -164,7 +246,9 @@ describe('draftFromTemplate and render', () => {
       concentration: top10,
     });
     const rendered = render(draft, fixtureLedger());
-    expect(rendered.body).toContain('Concentration: Top 10 holders 91.6% [2].');
+    expect(rendered.body).toContain(
+      'Concentration: Top 10 holders 91.6% [2], not counting pool wallets.',
+    );
     expect(
       verifyNumbers(rendered.body, fixtureLedger(), draft.literals),
     ).toEqual([]);

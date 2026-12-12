@@ -105,7 +105,8 @@ function top10Share(holders: unknown): number | undefined {
   for (const holder of list.slice(0, 10)) {
     const share = num(dig(holder, 'percentage'));
     if (share === undefined) return undefined;
-    sum += share;
+    // A labelled holder is a pool or vault, not a wallet someone can sell from.
+    if (dig(holder, 'label') == null) sum += share;
   }
   return sum;
 }

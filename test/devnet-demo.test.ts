@@ -286,9 +286,7 @@ describe('update text and signing', () => {
   it('drafts from the supply with a sourced footnote', async () => {
     const text = await buildUpdateText(WSOL, devnet(true), NOW);
     expect(text).toContain('Total supply 1,000,000 [1]');
-    expect(text).toContain(
-      '[1] Solana devnet RPC getTokenSupply, fetched 11 Dec 2026 12:00 UTC',
-    );
+    expect(text).toContain('Source: Solana devnet RPC, 11 Dec 2026 12:00 UTC');
     expect(text).toContain(
       'Every number is footnoted with its Solana devnet RPC source',
     );

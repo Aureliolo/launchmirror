@@ -1,5 +1,5 @@
 import { poolPage, type Figure, type Source } from '../shared/evidence';
-import { rankAmong } from '../shared/rank';
+import { medianOf, rankAmong } from '../shared/rank';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
 import {
@@ -34,6 +34,10 @@ export interface CohortResult {
   readonly ownSource: Source;
   /** Empty when the cohort is too small to rank. */
   readonly ranks: readonly Figure[];
+  /** The peers' median for each rank, keyed by the rank figure id. */
+  readonly medians: Readonly<Record<string, Figure>>;
+  /** The token's own value for each rank, keyed by the rank figure id. */
+  readonly owns: Readonly<Record<string, Figure>>;
   readonly status: 'ranked' | 'too_small';
 }
 
@@ -45,12 +49,12 @@ interface PoolMetrics {
 }
 
 const METRICS = [
-  ['liquidity', 'Liquidity'],
-  ['volume24h', '24h volume'],
-  ['fdv', 'Fully diluted value'],
-  ['transactions24h', '24h transaction count'],
-  ['uniqueTraders24h', '24h trader count'],
-  ['priceChange24h', '24h price change'],
+  ['liquidity', 'Liquidity', 'USD'],
+  ['volume24h', '24h volume', 'USD'],
+  ['fdv', 'Fully diluted value', 'USD'],
+  ['transactions24h', '24h transaction count', 'trades'],
+  ['uniqueTraders24h', '24h trader count', 'wallets'],
+  ['priceChange24h', '24h price change', '%'],
 ] as const;
 type MetricId = (typeof METRICS)[number][0];
 
@@ -97,7 +101,7 @@ function describe(
   halfMinutes: number,
   truncated: boolean,
 ): string {
-  const what = `${dex} pools launched within ${windowName(halfMinutes)} of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  const what = `${dex} pools launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
   return truncated
     ? `the newest ${String(count)} of the ${what}`
     : `${String(count)} ${what}`;
@@ -192,21 +196,44 @@ export async function buildCohort(
   const missesToken = truncated && oldestReadMs > ownPool.createdAtMs;
   const peerList = [...peers.values()];
   const ranks: Figure[] = [];
-  for (const [id, label] of METRICS) {
+  const medians: Record<string, Figure> = {};
+  const owns: Record<string, Figure> = {};
+  const ownFigureSource = {
+    endpoint: own.endpoint,
+    fetchedAt: own.fetchedAt,
+    page: source.page,
+  };
+  for (const [id, label, unit] of METRICS) {
     const value = ownPool.values[id];
     if (value === undefined) continue;
     const others = peerList.flatMap((p) => p.values[id] ?? []);
     if (missesToken || others.length < MIN_PEERS) continue;
     const rank = rankAmong(value, others);
-    if (rank === null) continue;
+    const median = medianOf(others);
+    if (rank === null || median === null) continue;
+    const rankId = `cohort.${id}.rank`;
     ranks.push({
-      id: `cohort.${id}.rank`,
+      id: rankId,
       value: rank.position,
       outOf: rank.outOf,
       label,
       unit: 'rank',
       source,
     });
+    owns[rankId] = {
+      id: `cohort.${id}.own`,
+      value,
+      label: `Our ${label}`,
+      unit,
+      source: ownFigureSource,
+    };
+    medians[rankId] = {
+      id: `cohort.${id}.median`,
+      value: median,
+      label: `Peer median ${label}`,
+      unit,
+      source,
+    };
   }
   return {
     pool: poolAddress,
@@ -229,6 +256,8 @@ export async function buildCohort(
       page: source.page,
     },
     ranks,
+    medians,
+    owns,
     status: ranks.length > 0 ? 'ranked' : 'too_small',
   };
 }

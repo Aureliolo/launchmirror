@@ -89,6 +89,7 @@ describe('buildMirror', () => {
     expect(byId['unique_traders_24h']?.value).toBe(41);
     expect(byId['holders_count']?.value).toBe(41);
     expect(byId['gt_score']?.value).toBeCloseTo(27.27, 2);
+    expect(byId['top10_holder_share_pct']?.value).toBeCloseTo(33.17, 1);
     expect(byId['top10_holder_share_pct']?.source.endpoint).toMatch(
       /top_holders$/,
     );

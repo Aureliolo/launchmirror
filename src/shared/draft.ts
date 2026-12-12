@@ -9,6 +9,10 @@ export interface DraftInput {
   /** The mirror figures, at least one. Only the first three are used per group. */
   readonly mirror: readonly Figure[];
   readonly cohort: readonly Figure[];
+  /** Peer median per rank, keyed by the rank figure id. */
+  readonly medians?: Readonly<Record<string, Figure>>;
+  /** Our own value per rank, keyed by the rank figure id, stated beside the peer median. */
+  readonly owns?: Readonly<Record<string, Figure>>;
   /** The peer count and launch window, named once in the cohort line. */
   readonly peers?: Figure;
   readonly window?: { readonly from: string; readonly to: string };
@@ -45,14 +49,18 @@ export function tokenIds(text: string): string[] {
   return [...text.matchAll(TOKEN)].flatMap((m) => (m[1] ? [m[1]] : []));
 }
 
+function token(f: Figure): string {
+  if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
+    throw new Error(`Figure id ${f.id} cannot be used in a token`);
+  }
+  return `{fig:${f.id}}`;
+}
+
 function group(prefix: string, figures: readonly Figure[]): string[] {
   if (figures.length === 0) return [];
-  const items = figures.slice(0, MAX_PER_GROUP).map((f) => {
-    if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
-      throw new Error(`Figure id ${f.id} cannot be used in a token`);
-    }
-    return `${f.label} {fig:${f.id}}`;
-  });
+  const items = figures
+    .slice(0, MAX_PER_GROUP)
+    .map((f) => `${f.label} ${token(f)}`);
   return [`${prefix} ${items.join(', ')}.`];
 }
 
@@ -67,11 +75,14 @@ function byStanding(figures: readonly Figure[]): Figure[] {
   return [...figures].sort((a, b) => standing(a) - standing(b));
 }
 
-function rankItem(f: Figure): string {
-  if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
-    throw new Error(`Figure id ${f.id} cannot be used in a token`);
-  }
-  return `our ${lowerFirst(f.label)} ranks {fig:${f.id}}`;
+function rankItem(
+  f: Figure,
+  median: Figure | undefined,
+  own: Figure | undefined,
+): string {
+  const ours = own ? `${token(own)} vs ` : '';
+  const against = median ? ` (${ours}peer median ${token(median)})` : '';
+  return `our ${lowerFirst(f.label)} ranks ${token(f)}${against}`;
 }
 
 function cohortLine(
@@ -80,7 +91,9 @@ function cohortLine(
   ranked: readonly Figure[],
 ): string[] {
   if (ranked.length === 0) return [];
-  const items = ranked.slice(0, MAX_PER_GROUP).map(rankItem);
+  const items = ranked
+    .slice(0, MAX_PER_GROUP)
+    .map((f) => rankItem(f, input.medians?.[f.id], input.owns?.[f.id]));
   const { peers, window } = input;
   const lead =
     peers && window
@@ -89,9 +102,11 @@ function cohortLine(
   return [`${lead} ${items.join(', ')}.`];
 }
 
-function weakestLine(weakest: Figure | undefined): string[] {
+function weakestLine(input: DraftInput, weakest: Figure | undefined): string[] {
   if (weakest === undefined) return [];
-  return [`Our weakest rank: ${rankItem(weakest)}.`];
+  return [
+    `Our weakest rank: ${rankItem(weakest, input.medians?.[weakest.id], input.owns?.[weakest.id])}.`,
+  ];
 }
 
 export function draftFromTemplate(input: DraftInput): Draft {
@@ -101,14 +116,17 @@ export function draftFromTemplate(input: DraftInput): Draft {
   const peers = input.launchpad ?? 'same-launchpad';
   const provider = input.provider ?? 'CoinGecko';
   const concentration = input.concentration ? [input.concentration] : [];
+  const concentrationLine = concentration.map(
+    (f) => `Concentration: ${f.label} ${token(f)}, not counting pool wallets.`,
+  );
   const sorted = byStanding(input.cohort);
   const weakest = sorted.length > 1 ? sorted.pop() : undefined;
   const lines = [
     `${input.name} update: here is how traders see us right now.`,
     ...group('Right now:', input.mirror),
-    ...group('Concentration:', concentration),
+    ...concentrationLine,
     ...cohortLine(input, peers, sorted),
-    ...weakestLine(weakest),
+    ...weakestLine(input, weakest),
     ...group('Watch:', input.alerts),
     `Every number is footnoted with its ${provider} source.`,
   ];
@@ -131,10 +149,6 @@ export function draftFromTemplate(input: DraftInput): Draft {
   };
 }
 
-/** The last path segment names the dataset, so no full API path or mint is repeated. */
-const dataset = (endpoint: string): string =>
-  endpoint.split('/').at(-1) ?? endpoint;
-
 export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const order: Figure[] = [];
   const replace = (text: string): string =>
@@ -149,14 +163,18 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const lines = draft.lines.map(replace);
   const groups = new Map<string, string[]>();
   order.forEach((f, i) => {
-    const key = `${dataset(f.source.endpoint)}, fetched ${formatUtc(f.source.fetchedAt)}`;
+    const key = formatUtc(f.source.fetchedAt);
     groups.set(key, [...(groups.get(key) ?? []), `[${String(i + 1)}]`]);
   });
+  const [onlyTime] = groups.keys();
   const pages = [...new Set(order.flatMap((f) => f.source.page ?? []))];
   const footnotes = [
-    ...[...groups].map(
-      ([key, marks]) => `${marks.join(' ')} ${draft.provider} ${key}`,
-    ),
+    ...(groups.size === 1 && onlyTime !== undefined
+      ? [`Source: ${draft.provider}, ${onlyTime}`]
+      : [...groups].map(
+          ([time, marks]) =>
+            `${marks.join(' ')} ${draft.provider}, fetched ${time}`,
+        )),
     ...(pages.length > 0 ? [`Sources: ${pages.join(' ')}`] : []),
   ];
   const body = [title, ...lines].join('\n');

@@ -22,8 +22,10 @@ export type RewriteResult =
 const PINNED = /^(Concentration|Our weakest rank):/;
 
 export const SYSTEM =
-  'Reword the community update the user gives you so it reads warmly and naturally. ' +
+  'Reword the community update the user gives you in a plain, factual tone. ' +
+  'Use no hype words such as excited, thrilled or journey. ' +
   'Keep every {fig:...} token exactly as written and keep each token name and label wording. ' +
+  'Keep the peer definition word for word: the start of the line beginning "Against", up to its colon. ' +
   'Copy any line starting "Concentration:" or "Our weakest rank:" unchanged. ' +
   'Add no numbers of your own. Reply with the reworded lines only, one per line, 3 to 6 lines, no title.';
 

@@ -19,6 +19,14 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   gt_score: 'GT Score',
 };
 
+/** Top 10 holders above this share of supply get a plain warning. */
+const HIGH_TOP10_PCT = 50;
+const HIGH_RULE = `High means the top 10 wallets hold more than ${String(HIGH_TOP10_PCT)}% of supply. Pool wallets are left out.`;
+
+const HINTS: Readonly<Record<string, string>> = {
+  gt_score: "GeckoTerminal's trust score for the token, out of 100.",
+};
+
 /** peers sits between the token heading and the figures, so a late peer card never pushes the heading. */
 export function MirrorView(props: {
   readonly mirror: Mirror;
@@ -49,17 +57,31 @@ export function MirrorView(props: {
             {graduated === null
               ? ''
               : graduated
-                ? ', graduated'
-                : ', not graduated'}
+                ? `, graduated (left the launch curve${dexId === 'pump-fun' ? ' and now trades on PumpSwap' : ''})`
+                : ', not graduated (still on the launch curve)'}
           </p>
         </div>
       </div>
       <dl class="grid">
         {mirror.figures.map((figure) => (
           <div class="cell" key={figure.id}>
-            <dt>{figure.label}</dt>
+            <dt
+              class={HINTS[figure.id] ? 'hint' : undefined}
+              title={HINTS[figure.id]}
+            >
+              {figure.label}
+            </dt>
             <dd>
-              <FigureValue figure={figure} />
+              <FigureValue
+                figure={figure}
+                change={figure.id === 'price_change_24h_pct'}
+              />
+              {figure.id === 'top10_holder_share_pct' &&
+                figure.value > HIGH_TOP10_PCT && (
+                  <span class="flag" title={HIGH_RULE}>
+                    High
+                  </span>
+                )}
             </dd>
           </div>
         ))}
@@ -104,30 +126,43 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
       </p>
       {cohort.status === 'too_small' ? (
         <p class="notice">
-          Too few peers to rank this token fairly, so no rank is shown.
+          Too few peers to rank this token fairly or give a peer median, so
+          neither is shown.
         </p>
       ) : (
         <ul class="bars">
-          {cohort.ranks.map((rank) => (
-            <li key={rank.id}>
-              <span class="bar-label">
-                {rank.label}: {formatFigure(rank)}
-              </span>
-              <span
-                class="bar"
-                role="img"
-                aria-label={`${rank.label}: ${formatFigure(rank)}`}
-              >
+          {cohort.ranks.map((rank) => {
+            const median = cohort.medians[rank.id];
+            return (
+              <li key={rank.id}>
+                <span class="bar-label">
+                  {rank.label}: {formatFigure(rank)} including ours
+                  <SourceMark figure={rank} />
+                  {median !== undefined && (
+                    <>
+                      , peer median{' '}
+                      <FigureValue
+                        figure={median}
+                        change={median.unit === '%'}
+                      />
+                    </>
+                  )}
+                </span>
                 <span
-                  class="fill"
-                  style={{
-                    width: `${String(standing(rank))}%`,
-                  }}
-                />
-              </span>
-              <SourceMark figure={rank} />
-            </li>
-          ))}
+                  class="bar"
+                  role="img"
+                  aria-label={`${rank.label}: ${formatFigure(rank)}`}
+                >
+                  <span
+                    class="fill"
+                    style={{
+                      width: `${String(standing(rank))}%`,
+                    }}
+                  />
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

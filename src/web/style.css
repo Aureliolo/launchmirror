@@ -116,11 +116,15 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-button.link {
-  background: none;
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+button.example {
+  background: var(--card);
   color: var(--accent);
-  text-decoration: underline;
-  padding: 0 0.4rem;
+  border: 1px solid var(--accent);
 }
 .finder {
   display: grid;
@@ -177,7 +181,8 @@ button.link {
   white-space: nowrap;
 }
 .src {
-  font-size: 0.65rem;
+  position: relative;
+  font-size: 0.75rem;
   margin-left: 0.15rem;
 }
 .src button {
@@ -189,6 +194,11 @@ button.link {
 }
 .tip {
   display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  width: min(16rem, 80vw);
   margin-top: 0.3rem;
   white-space: normal;
   background: var(--text);
@@ -202,7 +212,11 @@ button.link {
   color: inherit;
   text-decoration: underline;
 }
-.tip code {
+.tip .api {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  opacity: 0.8;
   overflow-wrap: anywhere;
 }
 .src.open .tip {
@@ -244,7 +258,7 @@ button.link {
   background: var(--muted);
 }
 .tag {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .alerts li {
@@ -321,4 +335,24 @@ footer {
 
 .activity {
   padding-left: 1.2rem;
+}
+
+.up {
+  color: var(--good);
+}
+.down {
+  color: var(--err);
+}
+.hint {
+  text-decoration: underline dotted;
+  cursor: help;
+}
+.flag {
+  margin-left: 0.4rem;
+  padding: 0 0.4rem;
+  border-radius: 0.3rem;
+  background: var(--warn-bg);
+  color: var(--err);
+  font-size: 0.75rem;
+  cursor: help;
 }

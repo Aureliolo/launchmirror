@@ -122,12 +122,12 @@ const run = (token: Token, pages?: unknown[][]) =>
     pages ? () => nowOf(token) : clockOf(token),
   );
 
-/** Position and field size worked out from the raw rows, independent of the module. Ties count against the token. */
-function expectedRank(
+/** The peers' values worked out from the raw rows, independent of the module. */
+function peerValues(
   token: Token,
   window: { from: string; to: string },
   pick: (a: Attributes) => number,
-): { position: number; outOf: number } {
+): number[] {
   const own = ownAttributes(token);
   const from = Date.parse(window.from);
   const to = Date.parse(window.to);
@@ -144,7 +144,17 @@ function expectedRank(
         Date.parse(a.pool_created_at) <= to,
     )
     .map(pick);
-  const mine = pick(own);
+  return peers;
+}
+
+/** Ties count against the token. */
+function expectedRank(
+  token: Token,
+  window: { from: string; to: string },
+  pick: (a: Attributes) => number,
+): { position: number; outOf: number } {
+  const peers = peerValues(token, window, pick);
+  const mine = pick(ownAttributes(token));
   return {
     position: 1 + peers.filter((p) => p >= mine).length,
     outOf: peers.length + 1,
@@ -222,7 +232,7 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(inWindow.some((a) => Date.parse(a.pool_created_at) > own)).toBe(
       true,
     );
-    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${windowName(minutes)} of yours, each with at least $1,000 liquidity`;
+    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
     expect(result.peers.value).toBe(inWindow.length);
     expect(result.peers.label).toBe(cohort);
@@ -262,6 +272,34 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     const values = result.ranks.map((r) => r.value);
     expect(values.some((v) => v > 1)).toBe(true);
     expect(new Set(values).size).toBeGreaterThan(1);
+  });
+
+  it('gives each rank a sourced peer median of the same peers', async () => {
+    const result = await run(token);
+    expect(Object.keys(result.medians).sort()).toEqual(
+      result.ranks.map((r) => r.id).sort(),
+    );
+    for (const [id, pick] of Object.entries(METRIC_SOURCES)) {
+      const rank = result.ranks.find((r) => r.id === `cohort.${id}.rank`);
+      const median = rank ? result.medians[rank.id] : undefined;
+      const sorted = peerValues(token, result.window, pick).sort(
+        (a, b) => a - b,
+      );
+      const mid = Math.floor(sorted.length / 2);
+      const expected =
+        sorted.length % 2 === 1
+          ? sorted[mid]
+          : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+      expect(median?.id).toBe(`cohort.${id}.median`);
+      expect(median?.value).toBeCloseTo(expected ?? NaN, 6);
+      expect(median?.source).toEqual(rank?.source);
+    }
+    for (const rank of result.ranks) {
+      expect(result.owns[rank.id]?.id).toBe(rank.id.replace('.rank', '.own'));
+    }
+    expect(result.owns['cohort.volume24h.rank']?.unit).toBe('USD');
+    expect(result.medians['cohort.volume24h.rank']?.unit).toBe('USD');
+    expect(result.medians['cohort.priceChange24h.rank']?.unit).toBe('%');
   });
 
   it('drops the own pool, repeats and pools outside the window or under 1000 USD', async () => {

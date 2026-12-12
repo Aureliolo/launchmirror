@@ -3,6 +3,8 @@ import { SYSTEM } from '../shared/reword';
 import type { Env } from './index';
 
 export const REWORD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+/** What the page shows as the author of a rewrite. */
+export const REWORD_MODEL_NAME = 'Llama 3.3 70B';
 // About 70 neurons a rewrite, so 100 a day stays well inside the 10,000 neuron free allocation.
 export const REWORDS_PER_DAY = 100;
 const KEEP_SECONDS = 7 * 24 * 3600;
@@ -64,7 +66,8 @@ export async function handleReword(
   if (wanted.length === 0) return error('not an update draft', 400);
   const cacheKey = `reword:${await sha256(text)}`;
   const hit = await env.WATCH.get<string>(cacheKey, 'json');
-  if (hit !== null) return Response.json({ reply: hit, model: REWORD_MODEL });
+  if (hit !== null)
+    return Response.json({ reply: hit, model: REWORD_MODEL_NAME });
   const budgetKey = `reword-budget:${new Date().toISOString().slice(0, 10)}`;
   const stored = (await env.WATCH.get<number>(budgetKey, 'json')) ?? 0;
   // Counted in memory too, since KV refuses all but one write of a burst and a refused write never raises the stored count.
@@ -107,5 +110,5 @@ export async function handleReword(
   await env.WATCH.put(cacheKey, JSON.stringify(reply), {
     expirationTtl: KEEP_SECONDS,
   }).catch(() => undefined);
-  return Response.json({ reply, model: REWORD_MODEL });
+  return Response.json({ reply, model: REWORD_MODEL_NAME });
 }

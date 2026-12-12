@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { draftFromTemplate } from '../src/shared/draft';
+import { SYSTEM } from '../src/shared/reword';
 import { rewriteOnSite } from '../src/web/llm';
 import {
-  REWORD_MODEL,
+  REWORD_MODEL_NAME,
   REWORDS_PER_DAY,
   handleReword,
   resetLocalBudget,
@@ -66,8 +67,14 @@ describe('handleReword', () => {
     const { run, env } = setup();
     const first = await handleReword(post(draft.lines), env);
     const second = await handleReword(post(draft.lines), env);
-    expect(await first.json()).toEqual({ reply: good, model: REWORD_MODEL });
-    expect(await second.json()).toEqual({ reply: good, model: REWORD_MODEL });
+    expect(await first.json()).toEqual({
+      reply: good,
+      model: REWORD_MODEL_NAME,
+    });
+    expect(await second.json()).toEqual({
+      reply: good,
+      model: REWORD_MODEL_NAME,
+    });
     expect(run).toHaveBeenCalledTimes(1);
   });
 
@@ -287,7 +294,7 @@ const site = (reply: string, status = 200) =>
   vi.fn(() =>
     Promise.resolve(
       Response.json(
-        status === 200 ? { reply, model: REWORD_MODEL } : { error: reply },
+        status === 200 ? { reply, model: REWORD_MODEL_NAME } : { error: reply },
         { status },
       ),
     ),
@@ -305,7 +312,7 @@ describe('rewriteOnSite', () => {
     const result = await rewriteOnSite(draft, ledger, site(good));
     expect(result.source).toBe('llm');
     if (result.source === 'llm')
-      expect(result.by).toBe(`${REWORD_MODEL} on Cloudflare Workers AI`);
+      expect(result.by).toBe(`${REWORD_MODEL_NAME} on Cloudflare Workers AI`);
   });
 
   it('shows the template when the reply writes a number of its own', async () => {
@@ -327,5 +334,15 @@ describe('rewriteOnSite', () => {
     expect(result.source).toBe('template');
     if (result.source === 'template')
       expect(result.reason).toContain('busy for today');
+  });
+});
+
+describe('the rewrite prompt', () => {
+  it('asks for a plain tone and keeps the peer definition and pinned lines', () => {
+    expect(SYSTEM).toContain('plain, factual tone');
+    for (const hype of ['excited', 'thrilled', 'journey'])
+      expect(SYSTEM).toContain(hype);
+    expect(SYSTEM).toContain('Keep the peer definition word for word');
+    expect(SYSTEM).toContain('"Concentration:" or "Our weakest rank:"');
   });
 });

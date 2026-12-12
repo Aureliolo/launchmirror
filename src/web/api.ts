@@ -28,6 +28,8 @@ export interface CohortResult {
   readonly peers: Figure;
   readonly capped: boolean;
   readonly ranks: readonly Figure[];
+  readonly medians: Readonly<Record<string, Figure>>;
+  readonly owns?: Readonly<Record<string, Figure>>;
   readonly status: 'ranked' | 'too_small';
 }
 
