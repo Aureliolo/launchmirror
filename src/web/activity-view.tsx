@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { shortMint, SNAPSHOT_TEXT, type ActivityRow } from '../shared/activity';
 import { formatUtc } from '../shared/cohort-wording';
+import { initial } from './launches-view';
 
 const isAlert = (row: ActivityRow): boolean => row.text !== SNAPSHOT_TEXT;
 
@@ -56,11 +57,16 @@ export function ActivityView({
                   <span class="muted when">{formatUtc(row.at)}</span>
                   <a class="token" href={`/?mint=${row.mint}`}>
                     {row.image === undefined ? (
-                      <span class="logo" aria-hidden="true" />
+                      <span class="logo" aria-hidden="true">
+                        {row.name === undefined ? '' : initial(row.name)}
+                      </span>
                     ) : (
                       <img src={row.image} alt="" width="28" height="28" />
                     )}
                     <span class="token-name">{label}</span>
+                    {row.symbol !== undefined && (
+                      <span class="muted">{row.symbol}</span>
+                    )}
                     {row.name !== undefined && (
                       <code class="muted">{shortMint(row.mint)}</code>
                     )}

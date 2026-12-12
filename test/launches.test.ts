@@ -36,6 +36,19 @@ describe('launches', () => {
     expect(times).toEqual([...times].sort().reverse());
   });
 
+  it('drops a launch whose name or ticker is offensive and still lists ten', () => {
+    const bad = ['f', 'u', 'c', 'k'].join('');
+    const body = structuredClone(recorded.data);
+    const id = body.data[0]?.relationships.base_token.data.id;
+    const token = body.included.find((item) => item.id === id);
+    if (!token) throw new Error('fixture has no token');
+    token.attributes.name = `${bad} it`;
+    const clean = toLaunches(recorded.data);
+    const launches = toLaunches(body);
+    expect(launches.map((l) => l.mint)).not.toContain(clean[0]?.mint);
+    expect(launches).toHaveLength(10);
+  });
+
   it('drops pools of other venues', () => {
     const body = structuredClone(recorded.data);
     const first = body.data[0];

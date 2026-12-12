@@ -780,7 +780,7 @@ describe('the cohort', () => {
     });
     const notice = document.querySelector('.peer-notice');
     expect(notice?.textContent).toContain(
-      'None of the 38 pools launched beside it traded in the last day.',
+      'None of the 38 pools launched beside it traded $1,000 or more in the last day.',
     );
     expect(notice?.textContent).not.toContain('Only 0');
     expect(document.querySelector('#compare-h')).toBeNull();
@@ -2979,6 +2979,29 @@ describe('the home page', () => {
     expect(bare?.querySelector('img')).toBeNull();
   });
 
+  it('shows the ticker beside the name, and an initial where the token has no logo', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () =>
+        Response.json({
+          rows: [
+            {
+              at: '2026-12-12T00:36:00.000Z',
+              mint: PUMP,
+              text: 'Snapshot taken',
+              name: 'Sailor',
+              symbol: 'SAIL',
+            },
+          ],
+        }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('.activity li') !== null);
+    const link = document.querySelector('.activity .token');
+    expect(link?.textContent).toContain('Sailor');
+    expect(link?.textContent).toContain('SAIL');
+    expect(link?.querySelector('.logo')?.textContent).toBe('S');
+  });
+
   it('filters the activity list to alerts', async () => {
     const at = '2026-12-12T00:36:00.000Z';
     const { fetchFn } = router({
@@ -3210,6 +3233,17 @@ describe('searching by name or ticker', () => {
       ),
     ).toBe(true);
     expect(document.querySelector('.search-results')).toBeNull();
+  });
+
+  it('asks for two characters before searching, without calling the worker', async () => {
+    const { fetchFn, calls } = searchRoutes([hit]);
+    await mount({ fetchFn });
+    await type(document.querySelector('.finder input'), 'a');
+    await submit();
+    expect(document.body.textContent).toContain(
+      'A name or ticker needs at least 2 characters.',
+    );
+    expect(searches(calls)).toHaveLength(0);
   });
 
   it('answers a repeated search from its own cache', async () => {

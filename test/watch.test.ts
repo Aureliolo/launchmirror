@@ -158,7 +158,12 @@ describe('POST /api/watch', () => {
       fetchFn,
     );
     expect(await again?.json()).toMatchObject({ added: false });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    expect(await env.WATCH.get(`meta:${PUMP}`, 'json')).toMatchObject({
+      name: 'Sailor',
+      symbol: 'Sailor',
+      image: expect.stringMatching(/^https:/) as string,
+    });
 
     const read = await handleWatch(
       new Request(`https://x/api/watch?mint=${PUMP}`),

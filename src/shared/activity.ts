@@ -16,8 +16,9 @@ export interface ActivityRow {
   readonly at: string;
   readonly mint: string;
   readonly text: string;
-  /** The token's name and logo, absent on rows logged before they were stored. */
+  /** The token's name, ticker and logo, filled in by the worker when it serves the log. */
   readonly name?: string;
+  readonly symbol?: string;
   readonly image?: string;
 }
 
@@ -63,13 +64,22 @@ export function mergeActivity(
 export function withStored(
   logged: readonly ActivityRow[],
   stored: readonly ActivityRow[],
+  pinned: readonly string[] = [],
 ): ActivityRow[] {
   const key = (row: ActivityRow): string =>
     `${row.mint}|${row.at.slice(0, 10)}|${row.text}`;
   const known = new Set(logged.map(key));
-  return [...logged, ...stored.filter((row) => !known.has(key(row)))]
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, ACTIVITY_LIMIT);
+  const merged = [
+    ...logged,
+    ...stored.filter((row) => !known.has(key(row))),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  // The newest row of each pinned token stays, however busy the other tokens are.
+  const kept = pinned.flatMap(
+    (mint) => merged.find((r) => r.mint === mint) ?? [],
+  );
+  return [...kept, ...merged.filter((row) => !kept.includes(row))]
+    .slice(0, ACTIVITY_LIMIT)
+    .sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export const shortMint = (mint: string): string =>

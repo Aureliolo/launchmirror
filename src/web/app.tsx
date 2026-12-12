@@ -13,9 +13,10 @@ import {
   type MemoSigner,
 } from './api';
 import { shortMint } from '../shared/activity';
+import { EXAMPLE_MINTS } from '../shared/examples';
 import { HERO_LINE, TAGLINE } from '../shared/claim';
 import { formatFigure } from '../shared/format';
-import { looksLikeAddress } from '../shared/search';
+import { SEARCH_MIN, looksLikeAddress } from '../shared/search';
 import { ActivityView } from './activity-view';
 import type { CompareResult } from '../shared/compare';
 import { CompareView } from './compare-view';
@@ -31,15 +32,17 @@ import { WatchView } from './watch-view';
 export const EXAMPLES = [
   {
     name: 'Heartbeat, a pump.fun token ranked against live peers',
-    mint: '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump',
+    mint: EXAMPLE_MINTS[0],
   },
   {
     name: 'TwoStrangers, a pump.fun token now on PumpSwap',
-    mint: '7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump',
+    mint: EXAMPLE_MINTS[1],
   },
 ] as const;
 
 export const EXAMPLE_VERIFY = devnet.update.verify;
+
+const TOO_SHORT = `A name or ticker needs at least ${String(SEARCH_MIN)} characters. Type more, or paste the token's mint address.`;
 
 const NOT_A_MINT =
   'That is not a valid Solana mint address. A mint is 32 to 44 letters and digits, without 0, O, I or l.';
@@ -275,7 +278,8 @@ export function App(props: AppProps) {
     latest.current = '';
     setLookup({ status: 'idle' });
     if (push && next !== '' && !isAddress(next) && !looksLikeAddress(next)) {
-      search(next);
+      if (next.length < SEARCH_MIN) setProblem(TOO_SHORT);
+      else search(next);
       return;
     }
     setProblem(

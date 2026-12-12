@@ -53,7 +53,6 @@ export function buildUpdate(
     ...(cohort
       ? {
           peers: cohort.peers,
-          launched: cohort.launched,
           window: cohort.window,
         }
       : {}),

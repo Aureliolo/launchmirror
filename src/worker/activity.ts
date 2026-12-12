@@ -3,7 +3,9 @@ import {
   withStored,
   type ActivityRow,
 } from '../shared/activity';
+import { EXAMPLE_MINTS } from '../shared/examples';
 import type { Env } from './index';
+import { labelRows } from './labels';
 
 // One small key holds the rolling log, since KV list calls have a tiny free quota.
 const ACTIVITY_KEY = 'activity';
@@ -25,8 +27,9 @@ export async function recordActivity(
 }
 
 export async function handleActivity(
-  env: ActivityEnv,
+  env: Pick<Env, 'CG_API_KEY' | 'WATCH'>,
   stored: readonly ActivityRow[] = [],
 ): Promise<Response> {
-  return Response.json({ rows: withStored(await read(env), stored) });
+  const rows = withStored(await read(env), stored, EXAMPLE_MINTS);
+  return Response.json({ rows: await labelRows(env, rows) });
 }

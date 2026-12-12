@@ -37,6 +37,19 @@ describe('search', () => {
     });
   });
 
+  it('drops a hit whose name or ticker is offensive', () => {
+    const bad = ['f', 'u', 'c', 'k'].join('');
+    const body = structuredClone(recorded.data);
+    const clean = toHits(recorded.data);
+    const token = body.included.find(
+      (item) => item.attributes.address === clean[0]?.mint,
+    );
+    if (!token) throw new Error('fixture has no token');
+    token.attributes.symbol = bad;
+    expect(toHits(body).map((h) => h.mint)).not.toContain(clean[0]?.mint);
+    expect(toHits(body).length).toBe(clean.length - 1);
+  });
+
   it('calls CoinGecko once for the same query in any case, with the Solana network', async () => {
     const fetchFn = vi.fn<typeof fetch>(() =>
       Promise.resolve(Response.json(recorded.data)),

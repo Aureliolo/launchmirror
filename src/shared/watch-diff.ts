@@ -18,6 +18,7 @@ export interface Snapshot {
   readonly top: readonly HolderShare[];
   /** Absent on snapshots stored before the name and logo were kept. */
   readonly name?: string;
+  readonly symbol?: string;
   readonly image?: string;
   readonly sources: {
     readonly pools: Source;

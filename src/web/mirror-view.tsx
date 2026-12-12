@@ -476,7 +476,7 @@ function PeerNotice(props: {
     : launched.value === 0
       ? 'No other pools were launched beside it.'
       : peers.value === 0
-        ? `None of the ${String(launched.value)} ${launched.value === 1 ? 'pool' : 'pools'} launched beside it traded in the last day.`
+        ? `None of the ${String(launched.value)} ${launched.value === 1 ? 'pool' : 'pools'} launched beside it traded ${usd1k()} or more in the last day.`
         : `Only ${String(peers.value)} of the ${String(launched.value)} pools launched beside it traded ${usd1k()} or more in the last day.`;
   return (
     <section class="card peer-notice" aria-labelledby="cohort-h">

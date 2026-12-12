@@ -16,14 +16,22 @@ import {
   type PoolMetrics,
 } from './cohort';
 import { DAY_CANDLES, DAY_SECONDS, dig, toChart } from './mirror';
+import { isOffensive } from './offensive';
+import { shortMint } from '../shared/activity';
 
 /** Candidates read for a chart while filling the default picks, so a run of peers without candles stays bounded. */
 const MAX_CHART_READS = 6;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+/** A peer whose name is offensive is shown by its short mint. Ours is the token the visitor asked for, so it keeps its name. */
+const hiddenPeer = (pool: PoolMetrics, ours: boolean): boolean =>
+  !ours && isOffensive(pool.name);
+
 const toRow = (pool: PoolMetrics, ours: boolean): ComparePool => ({
   address: pool.address,
-  name: pool.name,
+  name: hiddenPeer(pool, ours)
+    ? shortMint(pool.baseToken ?? pool.address)
+    : pool.name,
   mint: pool.baseToken ?? null,
   createdAt: new Date(pool.createdAtMs).toISOString(),
   ours,
@@ -140,7 +148,12 @@ export async function buildCompare(
   const own = await ownChart;
   const images = await readImages(
     env,
-    selected.flatMap((address) => byAddress.get(address)?.baseToken ?? []),
+    selected.flatMap((address) => {
+      const pool = byAddress.get(address);
+      return pool && !hiddenPeer(pool, pool === set.own)
+        ? (pool.baseToken ?? [])
+        : [];
+    }),
     fetchFn,
   );
   return {

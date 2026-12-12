@@ -121,6 +121,66 @@ describe('buildCompare', () => {
     expect(charts.length).toBe(4);
   });
 
+  it('labels a peer with an offensive name by its short mint, with no name or image, and keeps ours', async () => {
+    const bad = ['f', 'u', 'c', 'k'].join('');
+    const named = (peer: string): typeof fetch => {
+      const inner = server().fetchFn;
+      return (async (url: URL) => {
+        if (url.pathname.includes('/tokens/multi/')) {
+          const rows = (url.pathname.split('/').at(-1) ?? '')
+            .split(',')
+            .map((address) => ({
+              attributes: {
+                address,
+                image_url: `https://img.test/${address}.png`,
+              },
+            }));
+          return Response.json({ data: rows });
+        }
+        const res = await inner(url);
+        if (!url.pathname.includes('/megafilter')) return res;
+        const body = await res.json<{
+          data: {
+            attributes: { address: string; name: string };
+            relationships?: object;
+          }[];
+        }>();
+        for (const row of body.data) {
+          row.relationships = {
+            ...row.relationships,
+            base_token: {
+              data: { id: `solana_Mint${row.attributes.address}` },
+            },
+          };
+          if (row.attributes.address === peer)
+            row.attributes.name = `${bad} / SOL`;
+        }
+        return Response.json(body);
+      }) as unknown as typeof fetch;
+    };
+    const peer = (
+      await buildCompare(env(), OWN, null, server().fetchFn, clockOf())
+    ).pools[1]?.address;
+    if (!peer) throw new Error('recording has no peer');
+    const result = await buildCompare(
+      env(),
+      OWN,
+      [peer],
+      named(peer),
+      clockOf(),
+    );
+    const shown = result.pools.find((p) => p.address === peer);
+    expect(shown?.name).toBe(`Mint...${peer.slice(-4)}`);
+    expect(shown).not.toHaveProperty('image');
+    expect(result.selected).toEqual([peer]);
+    expect(result.pools.some((p) => p.name.includes(bad))).toBe(false);
+    expect(result.pools[0]?.name).toBe('Sailor / ZEC');
+    const clean = await buildCompare(env(), OWN, [peer], named(''), clockOf());
+    expect(clean.pools.find((p) => p.address === peer)).toMatchObject({
+      image: `https://img.test/Mint${peer}.png`,
+    });
+  });
+
   it('reads an empty request as no compared peers', async () => {
     const { fetchFn, charts } = server();
     const result = await buildCompare(env(), OWN, [], fetchFn, clockOf());

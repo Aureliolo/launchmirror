@@ -7,6 +7,7 @@ import {
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
 import { array, dig, num, str } from './mirror';
+import { isOffensive } from './offensive';
 
 const PATH = '/onchain/search/pools';
 export const SEARCH_LIMIT = 8;
@@ -26,14 +27,15 @@ export function toHits(body: unknown): SearchHit[] {
     );
     const mint = str(dig(token, 'address'));
     const name = str(dig(token, 'name'));
-    if (mint === null || name === null) continue;
+    const symbol = str(dig(token, 'symbol'));
+    if (mint === null || name === null || isOffensive(name, symbol)) continue;
     const liquidityUsd = num(dig(pool, 'attributes', 'reserve_in_usd')) ?? null;
     const seen = found.get(mint);
     if (seen === undefined || (seen.liquidityUsd ?? 0) < (liquidityUsd ?? 0))
       found.set(mint, {
         mint,
         name,
-        symbol: str(dig(token, 'symbol')),
+        symbol,
         image: str(dig(token, 'image_url')),
         liquidityUsd,
       });

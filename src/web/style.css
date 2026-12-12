@@ -2966,3 +2966,11 @@ a.plain:focus-visible {
 .finder.compact input {
   text-overflow: ellipsis;
 }
+
+/* f41 home: log logos with an initial and the ticker beside the name */
+.activity .token .logo {
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--muted);
+}

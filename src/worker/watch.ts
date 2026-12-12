@@ -1,9 +1,11 @@
 import type { Alert, Snapshot } from '../shared/watch-diff';
 import { diffSnapshots } from '../shared/watch-diff';
 import { activityRows, type ActivityRow } from '../shared/activity';
+import { EXAMPLE_MINTS } from '../shared/examples';
 import { recordActivity } from './activity';
 import { CoinGeckoError } from './coingecko';
 import type { Env } from './index';
+import { storeMeta, storeSnapshotMeta } from './labels';
 import { fetchSeed, fetchSnapshot, type SeededPoint } from './watch-snapshot';
 
 export const MAX_WATCHED = 300;
@@ -76,6 +78,7 @@ export async function snapshotMint(
   await env.WATCH.put(snapKey(mint, snapshot.day), JSON.stringify(snapshot), {
     expirationTtl: KEEP_SECONDS,
   });
+  await storeSnapshotMeta(env, mint, snapshot);
   if (stored)
     await env.WATCH.put(alertsKey(mint, snapshot.day), JSON.stringify(stored), {
       expirationTtl: KEEP_SECONDS,
@@ -129,12 +132,18 @@ export async function runAll(
   return { ok, failed };
 }
 
-const HOME_MINTS = 5;
+const HOME_MINTS = 3;
 const HOME_DAYS = 3;
 
-/** The latest runs and alerts of the newest watched tokens, read from the keys the token watch panel reads. */
+/** The latest runs and alerts of the two examples and the newest other watched tokens, read from the keys the token watch panel reads. */
 export async function storedActivity(env: WatchEnv): Promise<ActivityRow[]> {
-  const mints = (await readList(env)).slice(-HOME_MINTS);
+  const list = await readList(env);
+  const mints = [
+    ...EXAMPLE_MINTS.filter((mint) => list.includes(mint)),
+    ...list
+      .filter((mint) => !EXAMPLE_MINTS.some((m) => m === mint))
+      .slice(-HOME_MINTS),
+  ];
   const days = recentDays().slice(-HOME_DAYS);
   const runs = await Promise.all(
     mints.flatMap((mint) =>
@@ -182,6 +191,7 @@ async function addMint(
   }
   await env.WATCH.put(seedKey(mint), JSON.stringify(seed));
   await env.WATCH.put(sinceKey(mint), JSON.stringify(new Date().toISOString()));
+  await storeMeta(env, mint, fetchFn);
   await env.WATCH.put(LIST_KEY, JSON.stringify([...list, mint]));
   return Response.json(
     { mint, added: true, seeded: seed.length },

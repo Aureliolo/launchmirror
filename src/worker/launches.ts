@@ -2,6 +2,7 @@ import type { Launch, LaunchList } from '../shared/launches';
 import { cachedGet } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
 import { array, dig, num, str } from './mirror';
+import { isOffensive } from './offensive';
 
 const PATH = '/onchain/networks/solana/new_pools';
 const DEXES: ReadonlySet<string> = new Set(['pump-fun', 'pumpswap']);
@@ -22,13 +23,15 @@ export function toLaunches(body: unknown): Launch[] {
       const token = tokens.get(id);
       const mint = str(dig(token, 'address'));
       const name = str(dig(token, 'name'));
+      const symbol = str(dig(token, 'symbol'));
       if (dex === null || !DEXES.has(dex) || mint === null || name === null)
         return [];
+      if (isOffensive(name, symbol)) return [];
       return [
         {
           mint,
           name,
-          symbol: str(dig(token, 'symbol')),
+          symbol,
           image: str(dig(token, 'image_url')),
           dex,
           createdAt: str(dig(pool, 'attributes', 'pool_created_at')),

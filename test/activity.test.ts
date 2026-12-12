@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACTIVITY_LIMIT,
   mergeActivity,
@@ -10,6 +10,8 @@ import { fetchSnapshot } from '../src/worker/watch-snapshot';
 import { handleActivity } from '../src/worker/activity';
 import worker from '../src/worker/index';
 import { runAll } from '../src/worker/watch';
+import { EXAMPLE_MINTS } from '../src/shared/examples';
+import { withStored } from '../src/shared/activity';
 
 const PUMP = 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump';
 const DBC = '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY';
@@ -58,7 +60,16 @@ async function rows(env: ReturnType<typeof makeEnv>): Promise<ActivityRow[]> {
   return (await response.json<{ rows: ActivityRow[] }>()).rows;
 }
 
+const BAD = ['f', 'u', 'c', 'k'].join('');
+
 describe('the activity log', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fixtureFetch());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('is empty before any run', async () => {
     expect(await rows(makeEnv())).toEqual([]);
   });
@@ -166,6 +177,96 @@ describe('the activity log', () => {
     expect(await rows(env)).toHaveLength(1);
   });
 
+  it('labels a token from its snapshot, with no CoinGecko call on a home load', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    await runAll(env, fixtureFetch());
+    const calls = vi.fn(() => Promise.reject(new Error('rate limited')));
+    vi.stubGlobal('fetch', calls);
+    const [first] = await rows(env);
+    expect(first).toMatchObject({ name: 'Sailor', symbol: 'Sailor' });
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it('answers at once, with no call, for a token that has no kept label while CoinGecko fails', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    await runAll(env, fixtureFetch());
+    await env.WATCH.put(`meta:${PUMP}`, 'null');
+    const calls = vi.fn(() =>
+      Promise.resolve(new Response('', { status: 429 })),
+    );
+    vi.stubGlobal('fetch', calls);
+    const [row] = await rows(env);
+    expect(row).toMatchObject({ mint: PUMP, name: 'Sailor' });
+    await rows(env);
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it('labels a row from its snapshot name when the label is offensive', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    await runAll(env, fixtureFetch());
+    await env.WATCH.put(
+      `meta:${PUMP}`,
+      JSON.stringify({ name: 'ok', symbol: BAD }),
+    );
+    const [row] = await rows(env);
+    expect(row).toEqual({ at: row?.at, mint: PUMP, text: 'Snapshot taken' });
+  });
+
+  it('shows a token whose name is offensive by its short mint only', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    await runAll(env, fixtureFetch());
+    await env.WATCH.put(
+      `meta:${PUMP}`,
+      JSON.stringify({
+        name: `${BAD} it`,
+        symbol: 'X',
+        image: 'https://i.test/a.png',
+      }),
+    );
+    const [row] = await rows(env);
+    expect(row).toEqual({ at: row?.at, mint: PUMP, text: 'Snapshot taken' });
+  });
+
+  it('keeps the two example tokens in the log however many others are watched', async () => {
+    const env = makeEnv();
+    const others = Array.from(
+      { length: 6 },
+      (_, i) => `${String(i)}${'K'.repeat(40)}`,
+    );
+    await env.WATCH.put('list', JSON.stringify([...EXAMPLE_MINTS, ...others]));
+    const real = await fetchSnapshot(env, PUMP, fixtureFetch());
+    const day = new Date().toISOString().slice(0, 10);
+    const put = (mint: string, minute: number) =>
+      env.WATCH.put(
+        `snap:${mint}:${day}`,
+        JSON.stringify({
+          ...real,
+          day,
+          sources: {
+            ...real.sources,
+            info: {
+              ...real.sources.info,
+              fetchedAt: `${day}T00:${String(minute).padStart(2, '0')}:00.000Z`,
+            },
+          },
+        }),
+      );
+    await Promise.all([
+      ...EXAMPLE_MINTS.map((mint, i) => put(mint, i)),
+      ...others.map((mint, i) => put(mint, 10 + i)),
+    ]);
+    const log = await rows(env);
+    const mints = log.map((row) => row.mint);
+    expect(mints).toEqual(expect.arrayContaining([...EXAMPLE_MINTS]));
+    expect(mints.filter((m) => !EXAMPLE_MINTS.some((e) => e === m))).toEqual(
+      others.slice(-3).toReversed(),
+    );
+  });
+
   it('serves the log through the activity handler', async () => {
     const env = makeEnv();
     expect(await (await handleActivity(env)).json()).toEqual({ rows: [] });
@@ -183,5 +284,25 @@ describe('mergeActivity', () => {
     const merged = mergeActivity(old, [row(11), row(12)]);
     expect(merged).toHaveLength(ACTIVITY_LIMIT);
     expect(merged.slice(0, 3).map((r) => r.text)).toEqual(['12', '11', '10']);
+  });
+});
+
+describe('withStored', () => {
+  it('keeps the newest row of each pinned token when busier tokens fill the log', () => {
+    const row = (mint: string, n: number): ActivityRow => ({
+      at: new Date(n * 1000).toISOString(),
+      mint,
+      text: 'Snapshot taken',
+    });
+    const busy = Array.from({ length: ACTIVITY_LIMIT }, (_, i) =>
+      row(DBC, 100 + i),
+    );
+    const log = withStored(busy, [row(PUMP, 1)], [PUMP]);
+    expect(log).toHaveLength(ACTIVITY_LIMIT);
+    expect(log.map((r) => r.mint)).toContain(PUMP);
+    expect(log[0]?.mint).toBe(DBC);
+    expect(withStored(busy, [row(PUMP, 1)]).map((r) => r.mint)).not.toContain(
+      PUMP,
+    );
   });
 });
