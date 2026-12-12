@@ -61,7 +61,18 @@ The draft is reworded by Llama 3.3 70B on Cloudflare Workers AI. It needs no key
 
 ## Setup
 
-You need Node 22.19 or newer and a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com`, so a Demo key will not work.
+You need Node 22.19 or newer.
+
+**Try it without a key.** This serves recorded data for two tokens, so no CoinGecko key and no Cloudflare login are needed:
+
+```sh
+npm ci
+npm run dev:mock
+```
+
+Open http://localhost:8787 and use the mints `D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump` (pump.fun) or `2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY` (Meteora DBC). The AI rewrite is stubbed there and returns the draft unchanged.
+
+**Run it on live data.** This needs a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com`, so a Demo key will not work.
 
 ```sh
 npm ci
@@ -69,6 +80,8 @@ cp .dev.vars.example .dev.vars   # put your key in CG_API_KEY
 npm run build
 npx wrangler dev
 ```
+
+Open http://localhost:8787. Without a key the page says that `CG_API_KEY` is not set. The AI binding always runs on Cloudflare, even locally, so `npx wrangler dev` will not start until you run `npx wrangler login`. It then uses the account's Workers AI allowance. To run without a Cloudflare login, use `npx wrangler dev --local`. The AI rewrite is not available there, so the page shows the original draft.
 
 `.env.example` lists the one variable, `CG_API_KEY`. Wrangler reads it locally from `.dev.vars`.
 

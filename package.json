@@ -10,6 +10,7 @@
     "build": "vite build",
     "gate": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build",
     "dev": "wrangler dev",
+    "dev:mock": "vite build && wrangler dev -c dev/wrangler.mock.jsonc",
     "deploy": "npm run build && wrangler deploy",
     "record-fixtures": "tsx scripts/record-fixtures.ts"
   },

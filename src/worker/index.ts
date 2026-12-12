@@ -2,6 +2,7 @@ import { handleActivity } from './activity';
 import { handleWatch, runAll } from './watch';
 import { handleMirror } from './mirror';
 import { handleCohort } from './cohort';
+import { MISSING_KEY_MESSAGE } from './missing-key';
 import { handleReword, type TextModel } from './reword';
 
 export interface Env {
@@ -10,9 +11,16 @@ export interface Env {
   readonly AI: TextModel;
 }
 
+const NEEDS_KEY = ['/api/mirror', '/api/cohort', '/api/watch'];
+
+const hasKey = (env: { CG_API_KEY?: string }) =>
+  (env.CG_API_KEY ?? '').trim() !== '';
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if (NEEDS_KEY.some((p) => pathname.startsWith(p)) && !hasKey(env))
+      return Response.json({ error: MISSING_KEY_MESSAGE }, { status: 500 });
     if (request.method === 'GET' && pathname === '/api/health')
       return Response.json({ ok: true });
     if (request.method === 'GET' && pathname === '/api/activity')

@@ -15,6 +15,23 @@ test('README describes the watch as one daily snapshot with the real thresholds'
   expect(readme).toContain('10% or more');
 });
 
+test('README starts with the no-key mock run and says where to open it', () => {
+  const scripts = JSON.parse(readFileSync('package.json', 'utf8')) as {
+    scripts: Record<string, string>;
+  };
+  expect(scripts.scripts['dev:mock']).toContain('dev/wrangler.mock.jsonc');
+  expect(readme.indexOf('npm run dev:mock')).toBeLessThan(
+    readme.indexOf('cp .dev.vars.example'),
+  );
+  expect(readme).toContain('http://localhost:8787');
+});
+
+test('README says wrangler dev needs a login and names the --local run', () => {
+  expect(readme).toContain('will not start until you run `npx wrangler login`');
+  expect(readme).toContain('npx wrangler dev --local');
+  expect(readme).not.toContain('the rewrite fails and the page shows');
+});
+
 test('README carries what the contest requires', () => {
   expect(readme).toContain('## How Coingecko API is used');
   expect(readme).toContain('## How Solana is used');

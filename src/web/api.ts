@@ -99,14 +99,19 @@ async function request<T>(
       error?: unknown;
       lastCheckedAt?: unknown;
     } | null;
-    const detail = typeof body?.error === 'string' ? ` (${body.error})` : '';
+    const detail = typeof body?.error === 'string' ? body.error : '';
+    // A 500 with a message is a setup fault the server names itself, such as a missing key.
+    const message =
+      response.status === 500 && detail
+        ? detail
+        : plain(response.status) + (detail ? ` (${detail})` : '');
     throw new ApiError(
       response.status,
-      plain(response.status) + detail,
+      message,
       typeof body?.lastCheckedAt === 'string' ? body.lastCheckedAt : undefined,
     );
   }
-  return (await response.json()) as T;
+  return await response.json();
 }
 
 const q = (params: Record<string, string>): string =>
