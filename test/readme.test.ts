@@ -59,6 +59,14 @@ test('README names the verified devnet signature and no local path', () => {
   expect(readme).not.toMatch(/[A-Z]:[\\/]/);
 });
 
+test('README states the peer rank and AI rewrite scope as the app does', () => {
+  expect(readme).not.toContain('Percentile ranks');
+  expect(readme).toContain('rank among pools on the same dex');
+  expect(readme).toContain('rewrite the opening line');
+  expect(readme).not.toContain('figure token');
+  expect(readme).not.toContain('pinned line');
+});
+
 test('README does not claim peers come from the launchpad', () => {
   expect(readme).not.toContain('same launchpad');
   expect(readme).not.toContain('its launchpad dex');
