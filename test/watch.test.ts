@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Alert, Snapshot } from '../src/shared/watch-diff';
 import { diffSnapshots } from '../src/shared/watch-diff';
+import { handleActivity } from '../src/worker/activity';
 import { handleWatch, MAX_WATCHED, runAll } from '../src/worker/watch';
 import { fetchSeed, fetchSnapshot } from '../src/worker/watch-snapshot';
 
@@ -249,6 +250,10 @@ describe('daily run and live run', () => {
     expect(snapshot.liquidityUsd).toBe(20);
     expect(alerts.map((a) => a.kind)).toEqual(['liquidity-down']);
     expect(alerts[0]?.after.source.endpoint).toContain('/pools');
+    const activity = (await jsonOf(await handleActivity(env))) as {
+      rows: { mint: string }[];
+    };
+    expect(activity.rows.some((row) => row.mint === PUMP)).toBe(true);
 
     const again = await handleWatch(
       post(`/api/watch/run?mint=${PUMP}`),
@@ -256,6 +261,12 @@ describe('daily run and live run', () => {
       drained.fetchFn,
     );
     expect(again?.status).toBe(429);
+    const limited = (await jsonOf(again)) as {
+      error: string;
+      lastCheckedAt: string;
+    };
+    expect(limited.error).toBe('Check now runs at most once an hour per token');
+    expect(Date.now() - Date.parse(limited.lastCheckedAt)).toBeLessThan(60_000);
 
     const read = await handleWatch(
       new Request(`https://x/api/watch?mint=${PUMP}`),

@@ -1,9 +1,9 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { ALERT_TEXT } from '../shared/activity';
 import { formatDate } from '../shared/cohort-wording';
-import type { Alert } from '../shared/watch-diff';
-import { addWatch, runWatch, type WatchData } from './api';
+import { replayHolders, type Alert } from '../shared/watch-diff';
+import { addWatch, ApiError, runWatch, type WatchData } from './api';
 import { Async, FigureValue, message, type Remote } from './ui';
 
 interface HistoryPoint {
@@ -13,6 +13,10 @@ interface HistoryPoint {
 }
 
 const SHOWN_DAYS = 14;
+const COOLDOWN_MS = 3_600_000;
+
+const utcTime = (ms: number): string =>
+  new Date(ms).toISOString().slice(11, 16);
 
 function history(data: WatchData): HistoryPoint[] {
   const byDay = new Map<string, HistoryPoint>();
@@ -69,6 +73,36 @@ function AlertItem({ alert }: { readonly alert: Alert }) {
   );
 }
 
+function Replay({ points }: { readonly points: WatchData['seeded'] }) {
+  const replayed = replayHolders(points);
+  return (
+    <>
+      <h3>What the watch would have flagged</h3>
+      <p class="muted">
+        Replayed from CoinGecko's holder history with the same rules as live
+        alerts. These are not live alerts.
+      </p>
+      {replayed.length === 0 ? (
+        <p class="muted">No day in this history would have raised an alert.</p>
+      ) : (
+        <ul class="alerts">
+          {replayed.map(({ from, to, alert }) => (
+            <li key={`${to}${alert.kind}`}>
+              <span class="muted">
+                {formatDate(from)} to {formatDate(to)}:{' '}
+              </span>
+              <strong>{ALERT_TEXT[alert.kind]}</strong>
+              <br />
+              {alert.before.label}: before <FigureValue figure={alert.before} />
+              , after <FigureValue figure={alert.after} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function HolderHistory({
   points,
 }: {
@@ -81,7 +115,7 @@ function HolderHistory({
       <p class="muted">
         Holders by day{cut ? `, the last ${String(SHOWN_DAYS)} days` : ''}. Bars
         marked seeded come from CoinGecko's holders chart, the others from this
-        watch's own daily snapshots.
+        watch's own snapshots, one a day.
       </p>
       {rows.some((row) => 'seeded' in row && row.seeded) && (
         <p class="muted">
@@ -110,7 +144,7 @@ function HolderHistory({
               <span class="tag">
                 {row.seeded
                   ? 'seeded'
-                  : `snapshot ${row.holders.source.fetchedAt.slice(11, 16)} UTC`}
+                  : `at ${row.holders.source.fetchedAt.slice(11, 16)} UTC`}
               </span>
             </li>
           ),
@@ -130,14 +164,27 @@ export function WatchView(props: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
+  const [limit, setLimit] = useState<string | null>(null);
+  const shown = useRef<WatchData | null | undefined>(undefined);
+  if (remote.status === 'ok') shown.current = remote.data;
+  // A reload after Check now keeps the last answer on screen instead of blanking the section.
+  const view: Remote<WatchData | null> =
+    remote.status === 'loading' && shown.current !== undefined
+      ? { status: 'ok', data: shown.current }
+      : remote;
 
   const act = (work: () => Promise<unknown>) => {
     setBusy(true);
     setFailure(null);
-    setChecked(null);
+    setLimit(null);
     work()
       .then(reload, (error: unknown) => {
-        setFailure(message(error));
+        if (error instanceof ApiError && error.lastCheckedAt !== undefined) {
+          const last = Date.parse(error.lastCheckedAt);
+          setLimit(
+            `Last checked ${utcTime(last)} UTC. Next check possible at ${utcTime(last + COOLDOWN_MS)} UTC`,
+          );
+        } else setFailure(message(error));
       })
       .finally(() => {
         setBusy(false);
@@ -147,14 +194,15 @@ export function WatchView(props: {
   return (
     <section aria-labelledby="watch-h">
       <h2 id="watch-h">Daily watch</h2>
-      <Async remote={remote} what="watch">
+      <Async remote={view} what="watch">
         {(data) =>
           data === null ? (
             <>
               <p>
-                Get one snapshot a day. Each one is compared with the latest
-                stored snapshot, and an alert fires when liquidity, holders or
-                the biggest wallets move sharply between the two.
+                The watch takes one snapshot a day. Each one is compared with
+                the latest stored snapshot, and an alert fires when liquidity,
+                holders or the biggest wallets move sharply between the two.
+                Check now runs at most once an hour per token.
               </p>
               <button
                 type="button"
@@ -168,13 +216,17 @@ export function WatchView(props: {
             </>
           ) : (
             <>
+              <p class="muted">
+                The watch takes one snapshot a day. Check now runs at most once
+                an hour per token.
+              </p>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
                   act(() =>
                     runWatch(fetchFn, mint).then(({ alerts }) => {
-                      const at = new Date().toISOString().slice(11, 16);
+                      const at = utcTime(Date.now());
                       setChecked(
                         `Checked ${at} UTC, ${
                           alerts.length === 0
@@ -193,8 +245,17 @@ export function WatchView(props: {
                   {checked}
                 </p>
               )}
+              {limit !== null && (
+                <p class="muted" role="status">
+                  {limit}
+                </p>
+              )}
               <HolderHistory points={history(data)} />
               <h3>Alerts</h3>
+              <p class="muted">
+                Alerts appear here and in the agent activity list on the home
+                page. Nothing is sent anywhere else.
+              </p>
               {data.alerts.length === 0 ? (
                 <p class="muted">No alerts so far.</p>
               ) : (
@@ -207,6 +268,7 @@ export function WatchView(props: {
                   ))}
                 </ul>
               )}
+              <Replay points={data.seeded} />
             </>
           )
         }

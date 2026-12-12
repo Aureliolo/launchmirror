@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { diffSnapshots, type Snapshot } from '../src/shared/watch-diff';
+import seeded from './web/fixtures/seeded-pump-fun.json';
+import {
+  diffSnapshots,
+  replayHolders,
+  type Snapshot,
+} from '../src/shared/watch-diff';
 
 const source = { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' };
 const base: Snapshot = {
@@ -18,6 +23,17 @@ const next = (changes: Partial<Snapshot>): Snapshot => ({
 });
 const kinds = (s: Snapshot): string[] =>
   diffSnapshots(base, s).map((a) => a.kind);
+
+describe('replayHolders', () => {
+  it('flags the recorded holder drop of Sailor from 8 to 9 Dec and nothing else', () => {
+    const replayed = replayHolders(seeded);
+    expect(replayed.map((r) => [r.from, r.to, r.alert.kind])).toEqual([
+      ['2026-12-08', '2026-12-09', 'holders-down'],
+    ]);
+    expect(replayed[0]?.alert.before.value).toBe(156);
+    expect(replayed[0]?.alert.after.value).toBe(38);
+  });
+});
 
 describe('diffSnapshots', () => {
   it('reports nothing when nothing moved', () => {

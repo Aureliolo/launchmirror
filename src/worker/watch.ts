@@ -184,8 +184,15 @@ async function runNow(
 ): Promise<Response> {
   if (!(await readList(env)).includes(mint)) return error('not watched', 404);
   const limitKey = `limit:${mint}`;
-  if ((await env.WATCH.get(limitKey)) !== null)
-    return error('run at most once per hour per mint', 429);
+  const lastRun = await env.WATCH.get<string>(limitKey, 'json');
+  if (lastRun !== null)
+    return Response.json(
+      {
+        error: 'Check now runs at most once an hour per token',
+        lastCheckedAt: Number.isNaN(Date.parse(lastRun)) ? undefined : lastRun,
+      },
+      { status: 429 },
+    );
   const budgetKey = `budget:${new Date().toISOString().slice(0, 13)}`;
   const spent = (await env.WATCH.get<number>(budgetKey, 'json')) ?? 0;
   if (spent >= RUN_NOW_PER_HOUR)
@@ -196,7 +203,13 @@ async function runNow(
   } catch (cause) {
     return upstreamError(cause);
   }
-  await env.WATCH.put(limitKey, '1', { expirationTtl: RUN_COOLDOWN_SECONDS });
+  await recordActivity(
+    env,
+    activityRows(mint, new Date().toISOString(), result.alerts),
+  );
+  await env.WATCH.put(limitKey, JSON.stringify(new Date().toISOString()), {
+    expirationTtl: RUN_COOLDOWN_SECONDS,
+  });
   await env.WATCH.put(budgetKey, JSON.stringify(spent + 1), {
     expirationTtl: RUN_COOLDOWN_SECONDS,
   });

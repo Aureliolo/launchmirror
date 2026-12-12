@@ -69,6 +69,40 @@ function figures(
   return { before: figure(prev, 'before'), after: figure(next, 'after') };
 }
 
+export interface ReplayedAlert {
+  readonly from: string;
+  readonly to: string;
+  readonly alert: Alert;
+}
+
+/** A seeded history holds only holder counts, so the holders rule is the one that can fire. */
+export function replayHolders(
+  points: readonly { readonly day: string; readonly holders: Figure }[],
+): ReplayedAlert[] {
+  const snapshot = (point: (typeof points)[number]): Snapshot => {
+    const source = point.holders.source;
+    return {
+      day: point.day,
+      liquidityUsd: 0,
+      volume24hUsd: 0,
+      fdvUsd: 0,
+      holders: point.holders.value,
+      top: [],
+      sources: { pools: source, info: source, topHolders: source },
+    };
+  };
+  const ordered = [...points].sort((a, b) => a.day.localeCompare(b.day));
+  return ordered.flatMap((point, index) => {
+    const next = ordered[index + 1];
+    if (next === undefined) return [];
+    return diffSnapshots(snapshot(point), snapshot(next)).map((alert) => ({
+      from: point.day,
+      to: next.day,
+      alert,
+    }));
+  });
+}
+
 export function diffSnapshots(prev: Snapshot, next: Snapshot): Alert[] {
   const alerts: Alert[] = [];
   const previousShare = new Map(prev.top.map((h) => [h.address, h.share]));

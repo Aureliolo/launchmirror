@@ -66,6 +66,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly lastCheckedAt?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -94,9 +95,14 @@ async function request<T>(
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       error?: unknown;
+      lastCheckedAt?: unknown;
     } | null;
     const detail = typeof body?.error === 'string' ? ` (${body.error})` : '';
-    throw new ApiError(response.status, plain(response.status) + detail);
+    throw new ApiError(
+      response.status,
+      plain(response.status) + detail,
+      typeof body?.lastCheckedAt === 'string' ? body.lastCheckedAt : undefined,
+    );
   }
   return (await response.json()) as T;
 }

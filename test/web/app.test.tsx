@@ -379,7 +379,7 @@ describe('the watch', () => {
     });
     await until(() => document.querySelector('.history li') !== null);
     expect(document.querySelector('.history li .tag')?.textContent).toBe(
-      'snapshot 00:36 UTC',
+      'at 00:36 UTC',
     );
   });
 
@@ -481,6 +481,104 @@ describe('the watch', () => {
       () => Response.json({ alerts: [] }),
     );
     expect(document.body.textContent).not.toContain('raise no alerts');
+  });
+
+  it('replays the seeded history as what the watch would have flagged', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    const text = document.body.textContent;
+    expect(text).toContain('What the watch would have flagged');
+    expect(text).toContain('These are not live alerts');
+    expect(text).toContain('agent activity list on the home page');
+  });
+
+  it('replays the Sailor holder drop from 8 to 9 Dec', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: seeded as WatchData['seeded'],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const items = [...document.querySelectorAll('.alerts li')];
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain('8 Dec 2026 to 9 Dec 2026');
+    expect(items[0]?.textContent).toContain('Holders fell');
+  });
+
+  it('shows when the next check is possible and keeps the earlier result and the section', async () => {
+    let calls = 0;
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () =>
+        calls++ === 0
+          ? Response.json({ alerts: [] })
+          : Response.json(
+              {
+                error: 'Check now runs at most once an hour per token',
+                lastCheckedAt: '2026-12-12T02:04:30.000Z',
+              },
+              { status: 429 },
+            ),
+    );
+    await click(button('Check now'));
+    await until(() => document.body.textContent.includes('Checked'));
+    await click(button('Check now'));
+    await until(() => document.body.textContent.includes('Last checked'));
+    const text = document.body.textContent;
+    expect(text).toContain(
+      'Last checked 02:04 UTC. Next check possible at 03:04 UTC',
+    );
+    expect(text).toMatch(/Checked \d\d:\d\d UTC, no alert/);
+    expect(text).not.toContain('Too many requests');
+    expect(text).not.toContain('Loading watch');
+  });
+
+  it('keeps the section on screen while a check reloads it', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    let reads = 0;
+    const data: WatchData = {
+      mint: PUMP,
+      seeded: daysFrom([]),
+      snapshots: [],
+      alerts: [],
+    };
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'GET /api/watch': () => {
+        reads += 1;
+        return Response.json(data);
+      },
+      'POST /api/watch/run': () => pending as unknown as Response,
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => button('Check now') !== undefined);
+    await click(button('Check now'));
+    await act(() => {
+      finish(Response.json({ alerts: [] }));
+    });
+    expect(document.body.textContent).not.toContain('Loading watch');
+    await until(() => reads === 2);
+    expect(document.body.textContent).not.toContain('Loading watch');
+  });
+
+  it('says the cadence once, as one snapshot a day and one check an hour', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.body.textContent).toContain(
+      'The watch takes one snapshot a day. Check now runs at most once an hour per token.',
+    );
   });
 
   it('labels Check now while it runs, then says when it checked and what it found', async () => {
