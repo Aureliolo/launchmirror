@@ -36,25 +36,19 @@ const request = (fetchFn: ReturnType<typeof vi.fn>) => ({
   fetchFn: fetchFn as unknown as typeof fetch,
 });
 
-const weakestLine = draft.lines.find((l) => l.startsWith('Our weakest rank:'));
-if (weakestLine === undefined) throw new Error('draft has no weakest line');
-
-const good = [
-  'Sailor is live. Liquidity sits at {fig:liquidity_usd}.',
-  weakestLine,
-  'Holders: {fig:holders}.',
-  'Top 10 holders own {fig:top10} of the supply.',
-  'The 24h price change is {fig:change_h24}.',
-].join('\n');
+const opening = 'Sailor is steady. Liquidity sits at {fig:liquidity_usd}.';
+const withOpening = (line: string) =>
+  [line, ...draft.lines.slice(1)].join('\n');
+const good = withOpening(opening);
 
 describe('rewriteDraft', () => {
-  it('falls back when the weakest rank line is dropped', async () => {
+  it('falls back when a line after the opening is dropped', async () => {
     const result = await rewriteDraft(
-      request(anthropicReply(good.replace(`${weakestLine}\n`, ''))),
+      request(anthropicReply(good.replace(`${draft.lines[2] ?? ''}\n`, ''))),
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') {
-      expect(result.reason).toContain('weakest rank');
+      expect(result.reason).toContain('after the opening');
     }
   });
 
@@ -100,7 +94,7 @@ describe('rewriteDraft', () => {
     ],
   ])('blocks %s that no token backs', async (_name, line) => {
     const result = await rewriteDraft(
-      request(anthropicReply(good.replace('Holders: {fig:holders}.', line))),
+      request(anthropicReply(withOpening(line))),
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') {
@@ -118,7 +112,7 @@ describe('rewriteDraft', () => {
       fetchFn,
     });
     expect(result.source).toBe('llm');
-    expect(result.rendered.body).toContain('Liquidity sits at $5.26k [1]');
+    expect(result.rendered.lines[0]).toContain('Liquidity sits at $5.26k [1]');
     const [url, init] = fetchFn.mock.calls[0] as unknown as [
       string,
       RequestInit,
@@ -161,7 +155,7 @@ describe('rewriteDraft', () => {
       apiKey: 'k',
       draft,
       ledger,
-      fetchFn: anthropicReply(good.replace('The 24h', 'A 900% surge, the 24h')),
+      fetchFn: anthropicReply(withOpening('A 900% surge.')),
     });
     expect(result.source).toBe('template');
     if (result.source === 'template') {
@@ -177,7 +171,9 @@ describe('rewriteDraft', () => {
       apiKey: 'k',
       draft,
       ledger,
-      fetchFn: anthropicReply(good.replace('{fig:holders}', 'many')),
+      fetchFn: anthropicReply(
+        good.replace(draft.lines[1] ?? '', 'Right now: many.'),
+      ),
     });
     expect(dropped.source).toBe('template');
     const failed = await rewriteDraft({

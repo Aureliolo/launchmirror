@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { draftFromTemplate } from '../src/shared/draft';
-import { SYSTEM } from '../src/shared/reword';
+import { tokenIds } from '../src/shared/draft';
+import { SYSTEM, checkReply } from '../src/shared/reword';
 import { rewriteOnSite } from '../src/web/llm';
 import {
   REWORD_MODEL_NAME,
@@ -23,16 +24,17 @@ const draft = draftFromTemplate({
   alerts: [change],
 });
 const ledger = fixtureLedger();
-const weakest =
-  draft.lines.find((l) => l.startsWith('Our weakest rank:')) ?? '';
+const opening =
+  'Sailor is holding steady, and the figures below show where holders stand.';
+const good = [opening, ...draft.lines.slice(1)].join('\n');
 
-const good = [
-  'Sailor is live. Liquidity sits at {fig:liquidity_usd}.',
-  weakest,
-  'Holders: {fig:holders}.',
-  'Top 10 holders own {fig:top10} of the supply.',
-  'The 24h price change is {fig:change_h24}.',
-].join('\n');
+const answer = (_model: string, input: unknown) => {
+  const { messages } = input as { messages: { content: string }[] };
+  const text = messages[1]?.content ?? '';
+  return Promise.resolve({
+    response: [opening, ...text.split('\n').slice(1)].join('\n'),
+  });
+};
 
 function fakeKv(): KVNamespace {
   const store = new Map<string, string>();
@@ -61,6 +63,23 @@ function setup(response: unknown = good) {
   const run = vi.fn(() => Promise.resolve({ response }));
   return { run, env: { WATCH: fakeKv(), AI: { run } } };
 }
+
+describe('checkReply opening figures', () => {
+  const run = (head: string) =>
+    checkReply(draft, ledger, [head, ...draft.lines.slice(1)].join('\n'), 'x');
+  it('falls back when the opening cites a figure the draft does not show', () => {
+    expect(draft.lines.join(' ')).not.toContain('fdv_usd');
+    expect(run('Fully diluted value is {fig:fdv_usd}.').source).toBe(
+      'template',
+    );
+  });
+  it('accepts an opening that cites a figure the draft shows', () => {
+    expect(
+      run(`Holders see {fig:${tokenIds(draft.lines.join('\n'))[0] ?? ''}}.`)
+        .source,
+    ).toBe('llm');
+  });
+});
 
 describe('handleReword', () => {
   it('asks the model once and serves the repeat from the cache', async () => {
@@ -148,7 +167,7 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
   it('keeps answering after a rejected write, and starts a new day clean', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
-    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const run = vi.fn(answer);
     const env = { WATCH: strictKv(), AI: { run } };
     const ask = (n: number) =>
       handleReword(post([`n${String(n)} {fig:holders}`]), env);
@@ -165,7 +184,7 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
   it('closes the day only at the cap and counts each model call once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
-    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const run = vi.fn(answer);
     const env = { WATCH: fakeKv(), AI: { run } };
     await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
@@ -177,7 +196,7 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
   });
 
   it('holds the cap against a burst whose count writes are refused', async () => {
-    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const run = vi.fn(answer);
     const env = { WATCH: strictKv(), AI: { run } };
     const statuses = await Promise.all(
       Array.from(
@@ -195,10 +214,10 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
     const run = vi.fn(
-      () =>
+      (_model: string, input: unknown) =>
         new Promise((resolve) =>
           setTimeout(() => {
-            resolve({ response: good });
+            resolve(answer('', input));
           }, 30),
         ),
     );
@@ -219,7 +238,7 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
   });
 
   it('answers 200 when the cache write is refused', async () => {
-    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const run = vi.fn(answer);
     const kv = fakeKv();
     const real = kv.put.bind(kv) as (k: string, v: string) => Promise<void>;
     vi.spyOn(kv, 'put').mockImplementation(((k: string, v: string) =>
@@ -234,7 +253,7 @@ describe('the daily budget with a KV that refuses quick repeat writes', () => {
   });
 
   it('spends nothing and writes no count for a cached reply', async () => {
-    const run = vi.fn(() => Promise.resolve({ response: good }));
+    const run = vi.fn(answer);
     const kv = fakeKv();
     const put = vi.spyOn(kv, 'put');
     const env = { WATCH: kv, AI: { run } };
@@ -300,12 +319,38 @@ const site = (reply: string, status = 200) =>
     ),
   ) as unknown as typeof fetch;
 
+async function sha(text: string): Promise<string> {
+  const d = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(text),
+  );
+  return [...new Uint8Array(d)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 describe('rewriteOnSite', () => {
   it('accepts ordinary prose that uses the word once', async () => {
     const reply = good.split('\n');
     reply[0] = 'Once again, we are live. {fig:liquidity_usd}';
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('llm');
+  });
+
+  it('shows the template when the reply is the draft with a line changed after the opening', async () => {
+    const lines = good.split('\n');
+    lines[1] = 'Right now: everything is fine.';
+    const result = await rewriteOnSite(draft, ledger, site(lines.join('\n')));
+    expect(result.source).toBe('template');
+  });
+
+  it('caches under a versioned key', async () => {
+    const { env } = setup();
+    const put = vi.spyOn(env.WATCH, 'put');
+    await handleReword(post(draft.lines), env);
+    expect(put.mock.calls.map((c) => c[0])).toContain(
+      'reword:v2:' + (await sha(draft.lines.join('\n'))),
+    );
   });
 
   it('labels a checked rewrite with the model and Workers AI', async () => {
@@ -319,7 +364,7 @@ describe('rewriteOnSite', () => {
     const result = await rewriteOnSite(
       draft,
       ledger,
-      site(good.replace('Sailor is live.', 'Sailor is up 900%.')),
+      site(good.replace('is holding steady', 'is up 900%')),
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') expect(result.blocked.length).toBe(1);
@@ -338,11 +383,11 @@ describe('rewriteOnSite', () => {
 });
 
 describe('the rewrite prompt', () => {
-  it('asks for a plain tone and keeps the peer definition and pinned lines', () => {
-    expect(SYSTEM).toContain('plain, factual tone');
+  it('asks for a new opening and every other line verbatim', () => {
+    expect(SYSTEM).toContain('calm, factual tone');
     for (const hype of ['excited', 'thrilled', 'journey'])
       expect(SYSTEM).toContain(hype);
-    expect(SYSTEM).toContain('Keep the peer definition word for word');
-    expect(SYSTEM).toContain('"Concentration:" or "Our weakest rank:"');
+    expect(SYSTEM).toContain('Replace only its first line');
+    expect(SYSTEM).toContain('copy every other line word for word');
   });
 });

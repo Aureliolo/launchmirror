@@ -785,7 +785,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
           lines: string[];
         };
         return Response.json({
-          reply: lines.slice(1).join('\n'),
+          reply: ['Sailor is steady.', ...lines.slice(1)].join('\n'),
           model: 'Test model',
         });
       },
@@ -800,6 +800,29 @@ describe('the update and the bring-your-own-key rewrite', () => {
     );
   });
 
+  it('shows no AI version when the reply is the draft apart from whitespace', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: [lines[0]?.replace(' ', '  '), ...lines.slice(1)].join('\n'),
+          model: 'Test model',
+        });
+      },
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.update') !== null);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.body.textContent).not.toContain('AI version');
+    expect(button('Use the AI version')).toBeUndefined();
+  });
+
   it('signs the original draft until the reader picks the AI version', async () => {
     const { fetchFn, calls } = router({
       'GET /api/mirror': mirrorRoute(sailor),
@@ -810,7 +833,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
           lines: string[];
         };
         return Response.json({
-          reply: lines.slice(1).join('\n'),
+          reply: ['Sailor is steady.', ...lines.slice(1)].join('\n'),
           model: 'Test model',
         });
       },
@@ -828,6 +851,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await click(button('Use the AI version'));
     expect(signed()).not.toBe(original);
     expect(signed()).not.toContain('here is how traders see us');
+    expect(signed()).toContain('Sailor is steady.');
     await click(button('Use the original draft'));
     expect(signed()).toBe(original);
     expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
@@ -874,17 +898,13 @@ describe('the update and the bring-your-own-key rewrite', () => {
   });
 
   it('shows the blocked numbers when the rewrite is not used', async () => {
-    await open(() =>
-      reply(
-        [
-          'Sailor update: how traders see us on CoinGecko.',
-          'Right now: Liquidity {fig:liquidity_usd}, Holders {fig:holders_count}, Fully diluted value {fig:fdv_usd}.',
-          'Concentration: Top 10 holder share {fig:top10_holder_share_pct}, not counting pool wallets.',
-          'We grew 777% this week.',
-          'Every number links to its CoinGecko source below.',
-        ].join('\n'),
-      ),
-    );
+    await open((_url, init) => {
+      const { messages } = JSON.parse(init?.body as string) as {
+        messages: { content: string }[];
+      };
+      const tail = (messages[0]?.content ?? '').split('\n').slice(1);
+      return reply(['Sailor grew 777% this week.', ...tail].join('\n'));
+    });
     await until(() => document.body.textContent.includes('Blocked numbers'));
     const notice = document.querySelector('.notice[role=status]');
     expect(notice?.textContent).toContain('not used');

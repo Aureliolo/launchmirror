@@ -1,5 +1,5 @@
 import { tokenIds } from '../shared/draft';
-import { SYSTEM } from '../shared/reword';
+import { SYSTEM, keepsTail } from '../shared/reword';
 import type { Env } from './index';
 
 export const REWORD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -62,9 +62,8 @@ export async function handleReword(
   const lines = linesOf(await request.json().catch(() => null));
   if (lines === null) return error('lines must be 1 to 12 short strings', 400);
   const text = lines.join('\n');
-  const wanted = tokenIds(text);
-  if (wanted.length === 0) return error('not an update draft', 400);
-  const cacheKey = `reword:${await sha256(text)}`;
+  if (tokenIds(text).length === 0) return error('not an update draft', 400);
+  const cacheKey = `reword:v2:${await sha256(text)}`;
   const hit = await env.WATCH.get<string>(cacheKey, 'json');
   if (hit !== null)
     return Response.json({ reply: hit, model: REWORD_MODEL_NAME });
@@ -103,10 +102,11 @@ export async function handleReword(
   }
   if (typeof reply !== 'string' || reply.trim() === '')
     return error('not answering right now', 502);
-  const got = reply.split('\n').filter((l) => l.trim() !== '');
-  const kept = new Set(tokenIds(reply));
-  if (got.length < 3 || got.length > 6 || !wanted.every((id) => kept.has(id)))
-    return error('not answering right now', 502);
+  const got = reply
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+  if (!keepsTail(lines, got)) return error('not answering right now', 502);
   await env.WATCH.put(cacheKey, JSON.stringify(reply), {
     expirationTtl: KEEP_SECONDS,
   }).catch(() => undefined);

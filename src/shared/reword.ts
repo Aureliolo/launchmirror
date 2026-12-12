@@ -19,15 +19,28 @@ export type RewriteResult =
       readonly blocked: readonly UnmatchedNumber[];
     };
 
-const PINNED = /^(Concentration|Our weakest rank):/;
-
 export const SYSTEM =
-  'Reword the community update the user gives you in a plain, factual tone. ' +
-  'Use no hype words such as excited, thrilled or journey. ' +
-  'Keep every {fig:...} token exactly as written and keep each token name and label wording. ' +
-  'Keep the peer definition word for word: the start of the line beginning "Against", up to its colon. ' +
-  'Copy any line starting "Concentration:" or "Our weakest rank:" unchanged. ' +
-  'Add no numbers of your own. Reply with the reworded lines only, one per line, 3 to 6 lines, no title.';
+  'You get a community update, one line per line. Replace only its first line with one or two plain sentences ' +
+  'that say what the figures mean for a token holder, in a calm, factual tone. ' +
+  'Use no hype words such as excited, thrilled or journey, and no advice to buy or sell. ' +
+  'Use only numbers and ranks that already appear in the update, and keep any {fig:...} token exactly as written. ' +
+  'Then copy every other line word for word, in the same order. Reply with the update only, no title.';
+
+const MAX_OPENING_LINES = 2;
+
+/** True when the reply is one or two new opening lines followed by every other draft line, unchanged. */
+export function keepsTail(
+  draftLines: readonly string[],
+  replyLines: readonly string[],
+): boolean {
+  const tail = draftLines.slice(1);
+  const extra = replyLines.length - tail.length;
+  return (
+    extra >= 1 &&
+    extra <= MAX_OPENING_LINES &&
+    tail.every((l, i) => replyLines[extra + i] === l)
+  );
+}
 
 export function templateResult(
   draft: Draft,
@@ -43,7 +56,7 @@ export function templateResult(
   };
 }
 
-/** Accepts a model reply only if it keeps every figure token and writes no number of its own. */
+/** Accepts a model reply only if it changes just the opening and writes no number of its own. */
 export function checkReply(
   draft: Draft,
   ledger: EvidenceLedger,
@@ -56,18 +69,19 @@ export function checkReply(
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '');
-  if (lines.length < 3 || lines.length > 6) {
-    return fallback('The rewrite did not have 3 to 6 lines.');
-  }
-  const pinned = draft.lines.filter((l) => PINNED.test(l));
-  if (!pinned.every((l) => lines.includes(l))) {
+  if (!keepsTail(draft.lines, lines)) {
     return fallback(
-      'The rewrite changed the concentration or weakest rank line.',
+      'The rewrite did not keep every line after the opening word for word.',
     );
   }
-  const kept = new Set(tokenIds(lines.join('\n')));
-  if (!tokenIds(draft.lines.join('\n')).every((id) => kept.has(id))) {
-    return fallback('The rewrite dropped a figure token.');
+  const known = new Set(tokenIds(draft.lines.join('\n')));
+  const extra = tokenIds(
+    lines.slice(0, lines.length - draft.lines.length + 1).join('\n'),
+  ).filter((id) => !known.has(id));
+  if (extra.length > 0) {
+    return fallback(
+      `The opening cites figures the update does not show: ${extra.join(', ')}.`,
+    );
   }
   const raw = rawNumbers(lines.join('\n'), draft.literals);
   if (raw.length > 0) {

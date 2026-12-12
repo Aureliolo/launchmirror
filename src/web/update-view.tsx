@@ -63,6 +63,8 @@ function UpdateText({ rendered }: { readonly rendered: RenderedDraft }) {
   );
 }
 
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 /** The peer group is the dex the cohort was built on, which can differ from the launchpad. */
 const peerDex = (dex: string | null) =>
   dex === null ? {} : { launchpad: dex };
@@ -143,8 +145,13 @@ export function UpdateView(props: {
       </section>
     );
 
+  const aiVersion =
+    rewrite?.source === 'llm' &&
+    squash(rewrite.rendered.text) !== squash(base.rendered.text)
+      ? rewrite
+      : null;
   const shown =
-    rewrite?.source === 'llm' && useAi ? rewrite.rendered : base.rendered;
+    aiVersion !== null && useAi ? aiVersion.rendered : base.rendered;
   const reword = (work: Promise<RewriteResult>) => {
     setBusy(true);
     setUseAi(false);
@@ -176,12 +183,12 @@ export function UpdateView(props: {
           Writing an AI version beside it...
         </p>
       )}
-      {rewrite?.source === 'llm' && (
+      {aiVersion !== null && (
         <>
           <h3>AI version</h3>
-          <UpdateText rendered={rewrite.rendered} />
+          <UpdateText rendered={aiVersion.rendered} />
           <p class="muted">
-            Reworded by {rewrite.by}. Every number checked against CoinGecko.{' '}
+            Reworded by {aiVersion.by}. Every number checked against CoinGecko.{' '}
             <button
               type="button"
               onClick={() => {
