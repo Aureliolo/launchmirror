@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import type { Figure } from '../shared/evidence';
 import type { Mirror, CohortResult } from './api';
 import { formatFigure } from '../shared/format';
@@ -18,7 +19,12 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   gt_score: 'GT Score',
 };
 
-export function MirrorView({ mirror }: { readonly mirror: Mirror }) {
+/** peers sits between the token heading and the figures, so a late peer card never pushes the heading. */
+export function MirrorView(props: {
+  readonly mirror: Mirror;
+  readonly peers: ComponentChildren;
+}) {
+  const { mirror, peers } = props;
   const title = mirror.name ?? mirror.symbol ?? 'Unnamed token';
   const { dexId, graduated } = mirror.launchpad;
   return (
@@ -64,6 +70,7 @@ export function MirrorView({ mirror }: { readonly mirror: Mirror }) {
           </div>
         ))}
       </dl>
+      {peers}
     </section>
   );
 }

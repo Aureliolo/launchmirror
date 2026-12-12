@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import devnet from '../deployments/devnet.json';
 import {
   buildMemo,
   formatMemo,
@@ -42,9 +43,25 @@ describe('attest', () => {
     expect(parseMemo(memo)).toBeNull();
   });
 
-  it('matches only the exact text', async () => {
+  it('matches the text but not an edit of it', async () => {
     const attestation = { mint: MINT, textHash: HASH };
     expect(await textMatchesMemo('abc', attestation)).toBe(true);
-    expect(await textMatchesMemo('abc ', attestation)).toBe(false);
+    expect(await textMatchesMemo('abd', attestation)).toBe(false);
+  });
+
+  it('ignores outer whitespace and line ending style on both sides', async () => {
+    const attestation = { mint: MINT, textHash: await sha256Hex('a\nb') };
+    expect(await buildMemo(MINT, '\n a\r\nb \r\n')).toBe(
+      formatMemo(attestation),
+    );
+    expect(await textMatchesMemo('a\r\nb\n', attestation)).toBe(true);
+    expect(await textMatchesMemo('a\n\nb', attestation)).toBe(false);
+  });
+
+  it('still matches the text already signed on devnet', async () => {
+    const memo = parseMemo(devnet.update.memo);
+    if (memo === null) throw new Error('devnet memo does not parse');
+    expect(await textMatchesMemo(devnet.update.text, memo)).toBe(true);
+    expect(await textMatchesMemo(devnet.update.text + '\r\n', memo)).toBe(true);
   });
 });

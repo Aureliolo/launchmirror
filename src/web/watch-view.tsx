@@ -72,7 +72,11 @@ function HolderHistory({
               />
             </span>
             <FigureValue figure={point.holders} />
-            {point.seeded && <span class="tag">seeded</span>}
+            <span class="tag">
+              {point.seeded
+                ? 'seeded'
+                : `snapshot ${point.holders.source.fetchedAt.slice(11, 16)} UTC`}
+            </span>
           </li>
         ))}
       </ol>

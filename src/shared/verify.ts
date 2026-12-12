@@ -5,7 +5,7 @@ import {
   getProgramDerivedAddress,
 } from '@solana/kit';
 import { parseMemo, type Attestation } from './attest';
-import { MEMO_PROGRAM, rpcCall, type Cluster } from './solana';
+import { MEMO_PROGRAM, RpcError, rpcCall, type Cluster } from './solana';
 
 const METADATA_PROGRAM = 'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s';
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
@@ -57,6 +57,11 @@ export type VerifyErrorKind = 'failed' | 'history-limit';
 
 export function explorerTxUrl(signature: string, cluster: Cluster): string {
   const base = `https://explorer.solana.com/tx/${signature}`;
+  return cluster === 'devnet' ? `${base}?cluster=devnet` : base;
+}
+
+export function explorerAddressUrl(address: string, cluster: Cluster): string {
+  const base = `https://explorer.solana.com/address/${address}`;
   return cluster === 'devnet' ? `${base}?cluster=devnet` : base;
 }
 
@@ -336,7 +341,11 @@ export async function verifySignature(
       },
     ],
     fetchFn,
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof RpcError && error.detail.includes('Invalid param'))
+      throw new VerifyError(400, 'That is not a valid transaction signature.');
+    throw error;
+  });
   if (tx === null)
     throw cluster === 'mainnet-beta'
       ? new VerifyError(
@@ -344,7 +353,7 @@ export async function verifySignature(
           'This free Solana RPC keeps only recent history, so it cannot load this transaction. Check it on Solana Explorer:',
           'history-limit',
         )
-      : new VerifyError(404, 'transaction not found');
+      : new VerifyError(404, `No such transaction on ${cluster}.`);
   if (dig(tx, 'meta', 'err') !== null)
     throw new VerifyError(422, 'transaction failed on chain');
 

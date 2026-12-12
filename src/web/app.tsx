@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { isAddress } from '@solana/kit';
+import { useEffect, useState } from 'preact/hooks';
 import devnet from '../../deployments/devnet.json';
 import {
   getActivity,
@@ -18,11 +19,11 @@ import { WatchView } from './watch-view';
 
 export const EXAMPLES = [
   {
-    name: 'Sailor (pump-fun)',
+    name: 'Sailor (pump-fun, not graduated)',
     mint: 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
   },
   {
-    name: 'mihao (pumpswap)',
+    name: 'mihao (pump-fun, graduated)',
     mint: '4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump',
   },
 ] as const;
@@ -85,14 +86,22 @@ function Mirrored(props: {
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
         <>
-          {cohortKey === null ? (
-            data.launchpad.dexId === null && <NoPeers />
-          ) : (
-            <Async remote={cohort} what="peer comparison">
-              {(c) => (c === null ? null : <CohortView cohort={c} />)}
-            </Async>
-          )}
-          <MirrorView mirror={data} />
+          <MirrorView
+            mirror={data}
+            peers={
+              cohortKey === null ? (
+                data.launchpad.dexId === null ? (
+                  <NoPeers />
+                ) : null
+              ) : (
+                <div class="peers">
+                  <Async remote={cohort} what="peer comparison">
+                    {(c) => (c === null ? null : <CohortView cohort={c} />)}
+                  </Async>
+                </div>
+              )
+            }
+          />
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
@@ -121,7 +130,32 @@ export function App(props: AppProps) {
   const params = new URLSearchParams(where.search);
   const linked = params.get('mint');
   const [draft, setDraft] = useState(linked ?? '');
-  const [mint, setMint] = useState<string | null>(linked);
+  const [mint, setMint] = useState<string | null>(
+    linked !== null && isAddress(linked) ? linked : null,
+  );
+  const [invalid, setInvalid] = useState(linked !== null && !isAddress(linked));
+
+  const show = (value: string, push: boolean) => {
+    const next = value.trim();
+    setDraft(next);
+    setInvalid(next !== '' && !isAddress(next));
+    setMint(next !== '' && isAddress(next) ? next : null);
+    if (push && next !== '' && isAddress(next))
+      window.history.pushState(null, '', `/?mint=${next}`);
+  };
+
+  useEffect(() => {
+    const onBack = () => {
+      show(
+        new URLSearchParams(window.location.search).get('mint') ?? '',
+        false,
+      );
+    };
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('popstate', onBack);
+    };
+  }, []);
   const [activity] = useRemote(mint === null ? 'home' : null, () =>
     getActivity(fetchFn),
   );
@@ -139,15 +173,44 @@ export function App(props: AppProps) {
         <p class="tagline">
           An agent that watches your token and shows it the way traders see it.
         </p>
+        <p>
+          <a href="/verify">Verify an update</a>
+        </p>
       </header>
       <main>
         {verifying ? (
           <>
             {sig === null || cluster === null ? (
-              <p class="error" role="alert">
-                This link needs a signature and a network of mainnet-beta or
-                devnet.
-              </p>
+              <>
+                {where.search !== '' && (
+                  <p class="error" role="alert">
+                    This link needs a signature and a network of mainnet-beta or
+                    devnet.
+                  </p>
+                )}
+                <section aria-labelledby="verify-h">
+                  <h2 id="verify-h">Check a signed update</h2>
+                  <p>
+                    Paste the signature of a Launchmirror update to see who
+                    signed it and whether the posted text is the text they
+                    signed.
+                  </p>
+                  <form class="verify-form" method="get" action="/verify">
+                    <label>
+                      Transaction signature
+                      <input name="sig" spellcheck={false} required />
+                    </label>
+                    <label>
+                      Network
+                      <select name="cluster">
+                        <option value="mainnet-beta">mainnet-beta</option>
+                        <option value="devnet">devnet</option>
+                      </select>
+                    </label>
+                    <button type="submit">Verify</button>
+                  </form>
+                </section>
+              </>
             ) : (
               <VerifyView
                 sig={sig}
@@ -158,9 +221,12 @@ export function App(props: AppProps) {
                   : {})}
               />
             )}
-            <p class="muted">
-              <a href={EXAMPLE_VERIFY}>See a real example</a>
-            </p>
+            {sig !== devnet.update.signature && (
+              <p class="muted">
+                <a href={EXAMPLE_VERIFY}>See a devnet example</a>. It is a
+                devnet test token signed by its own update authority.
+              </p>
+            )}
           </>
         ) : (
           <>
@@ -172,7 +238,7 @@ export function App(props: AppProps) {
               class="finder"
               onSubmit={(e) => {
                 e.preventDefault();
-                setMint(draft.trim() === '' ? null : draft.trim());
+                show(draft, true);
               }}
             >
               <label>
@@ -196,14 +262,18 @@ export function App(props: AppProps) {
                   class="link"
                   key={example.mint}
                   onClick={() => {
-                    setDraft(example.mint);
-                    setMint(example.mint);
+                    show(example.mint, true);
                   }}
                 >
                   {example.name}
                 </button>
               ))}
             </p>
+            {invalid && (
+              <p class="error" role="alert">
+                That is not a Solana mint address.
+              </p>
+            )}
             {mint === null && activity.status === 'ok' && (
               <ActivityView rows={activity.data.rows} />
             )}

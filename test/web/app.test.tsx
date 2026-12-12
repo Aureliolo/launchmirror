@@ -93,6 +93,7 @@ afterEach(() => {
   host?.remove();
   host = undefined;
   localStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 const mirrorRoute =
@@ -346,6 +347,42 @@ const alert: Alert = {
 };
 
 describe('the watch', () => {
+  it("labels today's bar with the time of its snapshot", async () => {
+    const source = {
+      endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+      fetchedAt: '2026-12-12T00:36:10.000Z',
+    };
+    const data: WatchData = {
+      mint: PUMP,
+      seeded: [],
+      snapshots: [
+        {
+          day: '2026-12-12',
+          liquidityUsd: 1,
+          volume24hUsd: 1,
+          fdvUsd: 1,
+          holders: 49,
+          top: [],
+          sources: { pools: source, info: source, topHolders: source },
+        },
+      ],
+      alerts: [],
+    };
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'GET /api/watch': () => Response.json(data),
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(() => document.querySelector('.history li') !== null);
+    expect(document.querySelector('.history li .tag')?.textContent).toBe(
+      'snapshot 00:36 UTC',
+    );
+  });
+
   it('adds the token, then shows seeded history and alerts with both values', async () => {
     let watched = false;
     const data: WatchData = {
@@ -764,7 +801,9 @@ describe('the verify view', () => {
       location: { pathname: '/verify', search: `?sig=${sig}&cluster=devnet` },
     });
     await until(() => document.querySelector('[role="alert"]') !== null);
-    expect(document.body.textContent).toContain('transaction not found');
+    expect(document.body.textContent).toContain(
+      'No such transaction on devnet.',
+    );
     expect(document.body.textContent).not.toContain('keeps only recent');
     expect(
       document.querySelector('a[href^="https://explorer.solana"]'),
@@ -777,13 +816,72 @@ describe('the verify view', () => {
       location: { pathname: '/verify', search: '' },
     });
     const link = [...document.querySelectorAll('a')].find(
-      (a) => a.textContent === 'See a real example',
+      (a) => a.textContent === 'See a devnet example',
     );
     expect(link?.getAttribute('href')).toBe(EXAMPLE_VERIFY);
     const url = new URL(EXAMPLE_VERIFY, 'http://x');
     expect(url.pathname).toBe('/verify');
     expect(url.searchParams.get('sig')).toBe(devnet.update.signature);
     expect(url.searchParams.get('cluster')).toBe('devnet');
+    expect(document.body.textContent).toContain(
+      'devnet test token signed by its own update authority',
+    );
+  });
+
+  it('hides the example link on the example itself and links the explorer', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    expect(document.body.textContent).not.toContain('devnet example');
+    const hrefs = [...document.querySelectorAll('.facts a')].map((a) =>
+      a.getAttribute('href'),
+    );
+    const cluster = '?cluster=devnet';
+    expect(hrefs).toEqual([
+      `https://explorer.solana.com/tx/${devnet.update.signature}${cluster}`,
+      `https://explorer.solana.com/address/${devnet.mint}${cluster}`,
+      `https://explorer.solana.com/address/${devnet.authority}${cluster}`,
+    ]);
+    expect(
+      document.querySelector('.facts')?.nextElementSibling?.className,
+    ).not.toBe('muted');
+    expect(document.body.textContent).not.toContain('Signed by the token');
+    await click(button('Check text'));
+    await until(() => document.querySelector('.ok') !== null);
+    expect(document.querySelector('.ok')?.textContent).toContain('matches');
+  });
+
+  it('accepts the signed text with a trailing newline', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    await type(document.querySelector('textarea'), devnet.update.text + '\n');
+    await click(button('Check text'));
+    await until(() => document.querySelector('.ok') !== null);
+  });
+
+  it('says in plain words when the signature has the wrong size', async () => {
+    await mount({
+      fetchFn: fixtureFetch((cluster, method) =>
+        cluster === 'devnet' && method === 'getTransaction'
+          ? {
+              jsonrpc: '2.0',
+              id: 1,
+              error: { code: -32602, message: 'Invalid param: WrongSize' },
+            }
+          : undefined,
+      ),
+      location: { pathname: '/verify', search: '?sig=abc&cluster=devnet' },
+    });
+    await until(() => document.querySelector('[role="alert"]') !== null);
+    expect(document.body.textContent).toContain(
+      'That is not a valid transaction signature.',
+    );
+    expect(document.body.textContent).not.toContain('WrongSize');
   });
 
   it('fills in the signed text on the example so one click shows a match', async () => {
@@ -797,12 +895,34 @@ describe('the verify view', () => {
     await until(() => document.body.textContent.includes('this text matches'));
   });
 
-  it('rejects a link without a signature', async () => {
+  it('rejects a link with an unknown network', async () => {
+    await mount({
+      fetchFn: router({}).fetchFn,
+      location: { pathname: '/verify', search: '?sig=abc&cluster=testnet' },
+    });
+    expect(document.querySelector('[role=alert]')).not.toBeNull();
+  });
+
+  it('explains the bare page and offers a signature field and a network', async () => {
     await mount({
       fetchFn: router({}).fetchFn,
       location: { pathname: '/verify', search: '' },
     });
-    expect(document.querySelector('[role=alert]')).not.toBeNull();
+    expect(document.querySelector('[role=alert]')).toBeNull();
+    expect(document.body.textContent).toContain('Paste the signature');
+    const form = document.querySelector('form.verify-form');
+    expect(form?.getAttribute('action')).toBe('/verify');
+    expect(form?.getAttribute('method')).toBe('get');
+    expect(form?.querySelector('input')?.getAttribute('name')).toBe('sig');
+    expect(
+      [...(form?.querySelectorAll('option') ?? [])].map((o) => o.value),
+    ).toEqual(['mainnet-beta', 'devnet']);
+  });
+
+  it('links to the verify page from the main page header', async () => {
+    await mount({ fetchFn: router({}).fetchFn });
+    const link = document.querySelector('header a[href="/verify"]');
+    expect(link?.textContent).toBe('Verify an update');
   });
 });
 
@@ -888,7 +1008,7 @@ describe('the home page', () => {
     ).toBe(`?mint=${PUMP}`);
   });
 
-  it('shows the peer rank above the figures', async () => {
+  it('shows the token heading, then the peer rank, then the figures', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -903,12 +1023,80 @@ describe('the home page', () => {
         document.querySelector('#cohort-h') !== null &&
         document.querySelector('.grid') !== null,
     );
-    const heading = document.querySelector('#cohort-h');
-    const grid = document.querySelector('.grid');
+    const follows = (a: string, b: string) =>
+      document
+        .querySelector(a)
+        ?.compareDocumentPosition(document.querySelector(b) as Node);
     expect(
-      (heading?.compareDocumentPosition(grid as Node) ?? 0) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      (follows('#mirror-h', '.grid') ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      (follows('.grid', '#cohort-h') ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('puts the late peer card after the figures so nothing read moves', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => new Promise<Response>(() => undefined) as never,
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(() => document.querySelector('.grid') !== null);
+    const slot = document.querySelector('.peers');
+    expect(slot).not.toBeNull();
+    expect(
+      (document.querySelector('.grid')?.compareDocumentPosition(slot as Node) ??
+        0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(document.body.textContent).toContain('Loading peer comparison');
+  });
+
+  it('writes the mint to the address bar and follows Back', async () => {
+    window.history.replaceState(null, '', '/');
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/activity': () => Response.json({ rows: [] }),
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(window.location.search).toBe(`?mint=${PUMP}`);
+    await act(() => {
+      window.history.back();
+      return new Promise((r) => setTimeout(r, 20));
+    });
+    await until(() => document.querySelector('.grid') === null);
+    expect(
+      document.querySelector<HTMLInputElement>('.finder input')?.value,
+    ).toBe('');
+    expect(calls.filter((c) => c.url.pathname === '/api/mirror')).toHaveLength(
+      1,
+    );
+  });
+
+  it('checks the address format before any fetch', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/activity': () => Response.json({ rows: [] }),
+    });
+    await mount({ fetchFn });
+    await type(document.querySelector('.finder input'), 'hello');
+    await act(() => {
+      document
+        .querySelector('form.finder')
+        ?.dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(document.querySelector('[role=alert]')?.textContent).toBe(
+      'That is not a Solana mint address.',
+    );
+    expect(calls.some((c) => c.url.pathname === '/api/mirror')).toBe(false);
   });
 });
 

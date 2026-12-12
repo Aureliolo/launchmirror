@@ -19,12 +19,16 @@ export async function sha256Hex(text: string): Promise<string> {
   ).join('');
 }
 
+/** Line endings and outer whitespace change in chat apps and copy-paste, so signer and verifier hash the same normalised text. */
+const normalise = (text: string): string =>
+  text.replaceAll(/\r\n?/g, '\n').trim();
+
 export function formatMemo({ mint, textHash }: Attestation): string {
   return PREFIX + mint + ':' + textHash;
 }
 
 export async function buildMemo(mint: string, text: string): Promise<string> {
-  return formatMemo({ mint, textHash: await sha256Hex(text) });
+  return formatMemo({ mint, textHash: await sha256Hex(normalise(text)) });
 }
 
 export function parseMemo(memo: string): Attestation | null {
@@ -40,5 +44,5 @@ export async function textMatchesMemo(
   text: string,
   attestation: Attestation,
 ): Promise<boolean> {
-  return (await sha256Hex(text)) === attestation.textHash;
+  return (await sha256Hex(normalise(text))) === attestation.textHash;
 }

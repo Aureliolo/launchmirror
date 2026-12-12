@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { textMatchesMemo } from '../shared/attest';
 import {
+  explorerAddressUrl,
   explorerTxUrl,
   verifySignature,
   VerifyError,
@@ -49,9 +50,17 @@ export function VerifyView(props: {
         {(result: VerifyResult) => (
           <>
             <dl class="facts">
+              <dt>Transaction</dt>
+              <dd>
+                <a href={explorerTxUrl(sig, cluster)}>
+                  <code class="wrap">{sig}</code>
+                </a>
+              </dd>
               <dt>Token</dt>
               <dd>
-                <code class="wrap">{result.memo.mint}</code>
+                <a href={explorerAddressUrl(result.memo.mint, cluster)}>
+                  <code class="wrap">{result.memo.mint}</code>
+                </a>
               </dd>
               <dt>Update hash (SHA-256)</dt>
               <dd>
@@ -59,12 +68,16 @@ export function VerifyView(props: {
               </dd>
               <dt>Signed by</dt>
               <dd>
-                <code class="wrap">{result.signer}</code>
+                <a href={explorerAddressUrl(result.signer, cluster)}>
+                  <code class="wrap">{result.signer}</code>
+                </a>
               </dd>
               <dt>Signer matches the token</dt>
               <dd>{MATCH_TEXT[result.signerMatches]}</dd>
             </dl>
-            <p class="muted">{result.note}</p>
+            {result.signerMatches === 'none' && (
+              <p class="muted">{result.note}</p>
+            )}
             <h3>Does this text match?</h3>
             <label>
               Paste the update text exactly as posted
@@ -98,7 +111,7 @@ export function VerifyView(props: {
               </p>
             )}
             {matches === true && (
-              <p class="notice" role="status">
+              <p class="ok" role="status">
                 Yes, this text matches the signed hash.
               </p>
             )}

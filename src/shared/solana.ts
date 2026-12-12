@@ -21,7 +21,7 @@ export class RpcError extends Error {
   constructor(
     readonly cluster: Cluster,
     readonly method: string,
-    detail: string,
+    readonly detail: string,
   ) {
     super(`${cluster} RPC ${method} failed: ${detail}`);
     this.name = 'RpcError';

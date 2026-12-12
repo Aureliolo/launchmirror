@@ -170,7 +170,7 @@ describe('verifySignature', () => {
     ).rejects.toMatchObject({
       status: 404,
       kind: 'failed',
-      message: 'transaction not found',
+      message: 'No such transaction on devnet.',
     });
   });
 
