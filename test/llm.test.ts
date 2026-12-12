@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { draftFromTemplate } from '../src/shared/draft';
+import { figureValues } from '../src/shared/reword';
 import { MODELS, rewriteDraft } from '../src/web/llm';
 import {
   change,
@@ -42,6 +43,23 @@ const withOpening = (line: string) =>
 const good = withOpening(opening);
 
 describe('rewriteDraft', () => {
+  it('sends the model the value behind each figure', async () => {
+    const fetchFn = anthropicReply(good);
+    await rewriteDraft(request(fetchFn));
+    const sent = JSON.parse(
+      (fetchFn.mock.calls[0] as unknown as [string, { body: string }])[1].body,
+    ) as { system: string };
+    for (const [id, shown] of Object.entries(figureValues(draft, ledger)))
+      expect(sent.system).toContain(`${id} = ${shown}`);
+  });
+
+  it('still rejects an opening that writes a raw number', async () => {
+    const result = await rewriteDraft(
+      request(anthropicReply(withOpening('Sailor has 900 holders.'))),
+    );
+    expect(result.source).toBe('template');
+  });
+
   it('falls back when a line after the opening is dropped', async () => {
     const result = await rewriteDraft(
       request(anthropicReply(good.replace(`${draft.lines[2] ?? ''}\n`, ''))),

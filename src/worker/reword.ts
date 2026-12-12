@@ -1,5 +1,5 @@
 import { tokenIds } from '../shared/draft';
-import { SYSTEM, keepsTail } from '../shared/reword';
+import { keepsTail, systemWith } from '../shared/reword';
 import type { Env } from './index';
 
 export const REWORD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -10,6 +10,7 @@ export const REWORDS_PER_DAY = 100;
 const KEEP_SECONDS = 7 * 24 * 3600;
 const MAX_LINES = 12;
 const MAX_LINE_LENGTH = 600;
+const MAX_VALUE_LENGTH = 40;
 
 export interface TextModel {
   run(model: string, input: unknown): Promise<unknown>;
@@ -51,7 +52,25 @@ function linesOf(body: unknown): string[] | null {
     : null;
 }
 
-/** Returns the model's raw reply for the browser to check, cached by the hash of the template text. */
+function valuesOf(body: unknown, cited: string[]): Record<string, string> {
+  const values =
+    typeof body === 'object' && body !== null && 'values' in body
+      ? body.values
+      : undefined;
+  if (typeof values !== 'object' || values === null) return {};
+  return Object.fromEntries(
+    Object.entries(values)
+      .filter(
+        (e): e is [string, string] =>
+          cited.includes(e[0]) &&
+          typeof e[1] === 'string' &&
+          e[1].length <= MAX_VALUE_LENGTH,
+      )
+      .slice(0, MAX_LINES * 3),
+  );
+}
+
+/** Returns the model's raw reply for the browser to check, cached by the hash of the prompt and the template text. */
 export async function handleReword(
   request: Request,
   env: RewordEnv,
@@ -59,11 +78,13 @@ export async function handleReword(
   const mime = request.headers.get('content-type')?.split(';')[0]?.trim();
   if (mime?.toLowerCase() !== 'application/json')
     return error('send JSON', 415);
-  const lines = linesOf(await request.json().catch(() => null));
+  const body: unknown = await request.json().catch(() => null);
+  const lines = linesOf(body);
   if (lines === null) return error('lines must be 1 to 12 short strings', 400);
   const text = lines.join('\n');
   if (tokenIds(text).length === 0) return error('not an update draft', 400);
-  const cacheKey = `reword:v2:${await sha256(text)}`;
+  const system = systemWith(valuesOf(body, tokenIds(text)));
+  const cacheKey = `reword:v3:${await sha256(`${system}\n${text}`)}`;
   const hit = await env.WATCH.get<string>(cacheKey, 'json');
   if (hit !== null)
     return Response.json({ reply: hit, model: REWORD_MODEL_NAME });
@@ -83,7 +104,7 @@ export async function handleReword(
   try {
     const result = (await env.AI.run(REWORD_MODEL, {
       messages: [
-        { role: 'system', content: SYSTEM },
+        { role: 'system', content: system },
         { role: 'user', content: text },
       ],
       max_tokens: 600,

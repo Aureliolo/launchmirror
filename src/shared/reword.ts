@@ -1,5 +1,6 @@
 import { render, tokenIds, type Draft, type RenderedDraft } from './draft';
 import type { EvidenceLedger } from './evidence';
+import { formatFigure } from './format';
 import {
   rawNumbers,
   verifyNumbers,
@@ -23,8 +24,32 @@ export const SYSTEM =
   'You get a community update, one line per line. Replace only its first line with one or two plain sentences ' +
   'that say what the figures mean for a token holder, in a calm, factual tone. ' +
   'Use no hype words such as excited, thrilled or journey, and no advice to buy or sell. ' +
-  'Use only numbers and ranks that already appear in the update, and keep any {fig:...} token exactly as written. ' +
+  'You are also given the value behind each {fig:...} token, for your reading only. Use them to judge what the figures mean, for example whether the token leads or trails its peers. ' +
+  'Say what that means in words such as leads, trails, ahead of or most peers. ' +
+  'Do not repeat any figure the "Right now" line already shows. ' +
+  'If you use a number or rank, write it as a {fig:...} token exactly as written, never as digits. ' +
   'Then copy every other line word for word, in the same order. Reply with the update only, no title.';
+
+/** The shown value of each figure the draft cites, keyed by figure id. */
+export function figureValues(
+  draft: Draft,
+  ledger: EvidenceLedger,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const id of tokenIds(draft.lines.join('\n'))) {
+    const figure = ledger.get(id);
+    if (figure) values[id] = formatFigure(figure);
+  }
+  return values;
+}
+
+/** The system prompt with the read-only values appended. */
+export function systemWith(values: Readonly<Record<string, string>>): string {
+  const rows = Object.entries(values).map(([id, v]) => `${id} = ${v}`);
+  return rows.length === 0
+    ? SYSTEM
+    : `${SYSTEM}\n\nValues, read only:\n${rows.join('\n')}`;
+}
 
 const MAX_OPENING_LINES = 2;
 

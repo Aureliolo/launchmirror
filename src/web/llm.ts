@@ -1,8 +1,9 @@
 import type { Draft } from '../shared/draft';
 import type { EvidenceLedger } from '../shared/evidence';
 import {
-  SYSTEM,
   checkReply,
+  figureValues,
+  systemWith,
   templateResult,
   type RewriteResult,
 } from '../shared/reword';
@@ -54,7 +55,8 @@ function textFrom(provider: Provider, body: unknown): string | undefined {
 }
 
 async function ask(request: RewriteRequest, prompt: string): Promise<string> {
-  const { provider, apiKey } = request;
+  const { provider, apiKey, draft, ledger } = request;
+  const system = systemWith(figureValues(draft, ledger));
   const fetchFn = request.fetchFn ?? fetch;
   const model = MODELS[provider];
   const [url, headers, body]: [string, Record<string, string>, unknown] =
@@ -70,7 +72,7 @@ async function ask(request: RewriteRequest, prompt: string): Promise<string> {
             model,
             max_tokens: 4096,
             output_config: { effort: 'low' },
-            system: SYSTEM,
+            system,
             messages: [{ role: 'user', content: prompt }],
           },
         ]
@@ -81,7 +83,7 @@ async function ask(request: RewriteRequest, prompt: string): Promise<string> {
             model,
             reasoning_effort: 'low',
             messages: [
-              { role: 'system', content: SYSTEM },
+              { role: 'system', content: system },
               { role: 'user', content: prompt },
             ],
           },
@@ -128,7 +130,10 @@ export async function rewriteOnSite(
     const response = await fetchFn('/api/reword', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ lines: draft.lines }),
+      body: JSON.stringify({
+        lines: draft.lines,
+        values: figureValues(draft, ledger),
+      }),
     });
     const body = (await response.json().catch(() => null)) as {
       reply?: unknown;
