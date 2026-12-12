@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Figure, Source } from '../shared/evidence';
 import {
   fdvBelowLiquidity,
+  hourTicks,
   MAX_COMPARED,
   niceTicks,
   percentSeries,
+  placeLabels,
   type ComparePool,
   type CompareResult,
 } from '../shared/compare';
@@ -12,16 +14,23 @@ import { shortMint } from '../shared/activity';
 import { compareFromMirror } from '../shared/cohort-align';
 import { formatDate, formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
-import { hasTraded, rankAmong } from '../shared/rank';
+import { MIN_LIVE_VOLUME_USD, isLivePeer, rankAmong } from '../shared/rank';
 import { getCompare, type Mirror } from './api';
-import { Async, FigureValue, SourcesMark, sourceTitle, useRemote } from './ui';
+import {
+  Async,
+  FigureValue,
+  SourcesMark,
+  WhenVisible,
+  sourceTitle,
+  useRemote,
+} from './ui';
 
 type Pointer = PointerEvent & { currentTarget: SVGSVGElement };
 type Key = KeyboardEvent;
 
 type Metric = Exclude<
   keyof ComparePool,
-  'address' | 'name' | 'createdAt' | 'ours' | 'mint'
+  'address' | 'name' | 'createdAt' | 'ours' | 'mint' | 'image'
 >;
 
 const METRICS: readonly (readonly [Metric, string, string])[] = [
@@ -94,11 +103,12 @@ function Avatar(props: {
   readonly index: number;
 }) {
   const { pool, mirror, index } = props;
-  if (pool.ours && mirror.image !== null)
+  const image = pool.ours ? mirror.image : (pool.image ?? null);
+  if (image !== null)
     return (
       <img
         class={`avatar s${String(index)}`}
-        src={mirror.image}
+        src={image}
         alt=""
         width="32"
         height="32"
@@ -123,7 +133,7 @@ function Table(props: {
   const phoneCol = Math.min(view, columns.length - 1);
   const others = (metric: Metric, pool: ComparePool) =>
     data.pools
-      .filter((p) => p.address !== pool.address && (p.ours || hasTraded(p)))
+      .filter((p) => p.address !== pool.address && (p.ours || isLivePeer(p)))
       .flatMap((p) => p[metric] ?? []);
   return (
     <div class="cmp-scroll">
@@ -180,12 +190,12 @@ function Table(props: {
                     <button
                       type="button"
                       class="ghost"
-                      aria-label={`Swap ${shortName(pool, mirror)} for another peer`}
+                      aria-label={`Change ${shortName(pool, mirror)} for another peer`}
                       onClick={() => {
                         onSwap(i - 1);
                       }}
                     >
-                      Swap
+                      Change
                     </button>
                     <button
                       type="button"
@@ -306,7 +316,7 @@ function Swapper(props: {
     <div class="swapper">
       <h3>
         {replaced
-          ? `Swap ${shortName(replaced, mirror)} for another peer`
+          ? `Change ${shortName(replaced, mirror)} for another peer`
           : 'Add a peer'}
       </h3>
       <div class="swap-bar">
@@ -435,11 +445,7 @@ function Overlay(props: {
       (best, p) => (p[0] <= t ? p : best),
       undefined,
     ) ?? points[0];
-  const count = boxWidth < 520 ? 3 : 5;
-  const xTicks = Array.from(
-    { length: count },
-    (_, k) => t0 + ((t1 - t0) * k) / (count - 1),
-  );
+  const xTicks = hourTicks(t0, t1, boxWidth < 520 ? 3 : boxWidth < 900 ? 5 : 8);
 
   const move = (e: Pointer) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -467,23 +473,25 @@ function Overlay(props: {
       </div>
     );
   const label = lines
-    .map((l) => `${l.name} ${signed(l.points[l.points.length - 1]?.[1] ?? 0)}`)
+    .map(
+      (l) =>
+        `${l.name} ${signed(l.pool.priceChange24h ?? l.points[l.points.length - 1]?.[1] ?? 0)}`,
+    )
     .join(', ');
   return (
     <div ref={ref}>
       <ul class="legend" aria-label="Chart legend">
         {columns.map((pool, i) => {
           const line = all.find((l) => l.pool.address === pool.address);
-          const end = line?.points[line.points.length - 1]?.[1];
           const skipped = note(pool.address);
           return (
             <li key={pool.address} class={`s${String(i)}`}>
               <span class="swatch" aria-hidden="true" />
               {shortName(pool, mirror)}
               <span class="muted">
-                {end === undefined
+                {line === undefined
                   ? 'no chart'
-                  : `${signed(end)} over 24h${skipped ? `, ${skipped}` : ''}`}
+                  : `${pool.priceChange24h === null ? 'no 24h change' : `${signed(pool.priceChange24h)} 24h`}${skipped ? `, ${skipped}` : ''}`}
               </span>
             </li>
           );
@@ -519,16 +527,24 @@ function Overlay(props: {
             </text>
           </g>
         ))}
-        {xTicks.map((t, k) => (
-          <text
-            key={t}
-            class="axis"
-            x={x(t)}
-            y={boxHeight - 8}
-            text-anchor={k === 0 ? 'start' : k === count - 1 ? 'end' : 'middle'}
-          >
-            {stamp(t)}
-          </text>
+        {xTicks.map((t) => (
+          <g key={t}>
+            <line
+              class="grid-line"
+              x1={x(t)}
+              x2={x(t)}
+              y1={OV.top}
+              y2={OV.top + h}
+            />
+            <text
+              class="axis"
+              x={x(t)}
+              y={boxHeight - 8}
+              text-anchor={x(t) > boxWidth - 40 ? 'end' : 'middle'}
+            >
+              {stamp(t)}
+            </text>
+          </g>
         ))}
         {[...lines].reverse().map((l) => (
           <path
@@ -684,6 +700,35 @@ function Scatter(props: {
     );
   };
   const ownPool = drawn.find((p) => p.ours);
+  const radiusOf = (p: ComparePool) => (column(p) < 0 ? 3.5 : p.ours ? 8 : 6);
+  const parityText = 'volume = liquidity';
+  const parityBox = parity[0] < parity[1] && {
+    x: gx(10 ** parity[1]) - 8 - parityText.length * 11 * 0.6,
+    y: gy(10 ** parity[1]) - 8 - 11,
+    w: parityText.length * 11 * 0.6,
+    h: 13,
+  };
+  const labelAt = placeLabels(
+    colored.map((p) => ({
+      text: shortName(p, mirror),
+      x: pos(p)[0],
+      y: pos(p)[1],
+      radius: radiusOf(p),
+      size: p.ours ? 13 : 11.2,
+    })),
+    drawn.map((p) => ({
+      x: pos(p)[0] - radiusOf(p),
+      y: pos(p)[1] - radiusOf(p),
+      w: radiusOf(p) * 2,
+      h: radiusOf(p) * 2,
+    })),
+    [
+      ...(parityBox ? [parityBox] : []),
+      { x: 0, y: 0, w: SC.left, h: boxHeight },
+      { x: 0, y: boxHeight - SC.bottom, w: boxWidth, h: SC.bottom },
+    ],
+    { w: boxWidth, h: boxHeight },
+  );
   return (
     <div ref={ref}>
       <svg
@@ -801,18 +846,22 @@ function Scatter(props: {
               />
             );
           })}
-        {colored.map((p) => {
+        {colored.map((p, k) => {
           const [cx, cy] = pos(p);
+          const label = labelAt[k];
           return (
             <g key={p.address} class={`s${String(column(p))}`}>
               <circle class="pick-dot" cx={cx} cy={cy} r={p.ours ? 8 : 6} />
-              <text
-                class={p.ours ? 'own-label' : 'peer-label'}
-                x={cx + 12}
-                y={cy - 8}
-              >
-                {shortName(p, mirror)}
-              </text>
+              {label && (
+                <text
+                  class={p.ours ? 'own-label' : 'peer-label'}
+                  x={label.x}
+                  y={label.y}
+                  text-anchor={label.anchor}
+                >
+                  {shortName(p, mirror)}
+                </text>
+              )}
             </g>
           );
         })}
@@ -874,20 +923,13 @@ function Body(props: {
   readonly onData?: ((data: CompareResult) => void) | undefined;
 }) {
   const { data, mirror, onChoose, onData } = props;
+  const usd1k = `$${MIN_LIVE_VOLUME_USD.toLocaleString('en-US')}`;
   const [slot, setSlot] = useState<number | null>(null);
   useEffect(() => {
     onData?.(data);
   }, [data, onData]);
   const own = data.pools.find((p) => p.ours);
-  if (data.status === 'too_small' || !own)
-    return (
-      <section class="card compare-card" aria-labelledby="compare-h">
-        <h2 id="compare-h">Side by side</h2>
-        <p class="notice">
-          Too few peers to compare this token, so no comparison is shown.
-        </p>
-      </section>
-    );
+  if (data.status === 'too_small' || !own) return null;
   const columns = [
     own,
     ...data.selected.flatMap(
@@ -904,9 +946,9 @@ function Body(props: {
         <h2 id="compare-h">Side by side</h2>
         <p class="muted">
           Our token against up to {MAX_COMPARED} peers from the{' '}
-          {data.pools.filter((p) => !p.ours && hasTraded(p)).length} that traded
-          in the last day. A bar shows each pool against the longest in its row,
-          and the small rank is among those pools.
+          {data.pools.filter((p) => !p.ours && isLivePeer(p)).length} that
+          traded {usd1k} or more in the last day. A bar shows each pool against
+          the longest in its row, and the small rank is among those pools.
         </p>
         <Table
           data={data}
@@ -942,13 +984,18 @@ function Body(props: {
           />
         </p>
       </section>
-      <section class="card compare-card" aria-labelledby="overlay-h">
+      <section class="card compare-card wide" aria-labelledby="overlay-h">
         <h2 id="overlay-h">Price change, overlaid</h2>
         <p class="muted">
-          Each line is the price move in percent from the start of the last 24
-          hours, so pools of any price share one axis.
+          Each line is the price move in percent from the first 15-minute candle
+          of the last 24 hours, so pools of any price share one axis. The figure
+          by each name is CoinGecko&apos;s 24h change, the same as in the table
+          above, so it can differ a little from where the line ends. Hover the
+          chart to bring the peers forward.
         </p>
-        <Overlay data={data} columns={columns} mirror={mirror} />
+        <WhenVisible height={420}>
+          <Overlay data={data} columns={columns} mirror={mirror} />
+        </WhenVisible>
         <p class="muted caption source-row">
           <span />
           <SourcesMark
@@ -963,13 +1010,15 @@ function Body(props: {
           />
         </p>
       </section>
-      <section class="card compare-card" aria-labelledby="scatter-h">
+      <section class="card compare-card wide" aria-labelledby="scatter-h">
         <h2 id="scatter-h">The whole peer set</h2>
         <p class="muted">
           Liquidity against 24h volume on log scales. Pools above the dashed
           line trade more than they hold.
         </p>
-        <Scatter data={data} columns={columns} mirror={mirror} />
+        <WhenVisible height={460}>
+          <Scatter data={data} columns={columns} mirror={mirror} />
+        </WhenVisible>
         <p class="muted caption source-row">
           <span />
           <SourcesMark
@@ -986,16 +1035,19 @@ function Body(props: {
 export function CompareView(props: {
   readonly mirror: Mirror;
   readonly fetchFn?: typeof fetch;
+  readonly half?: number | null;
   readonly onData?: (data: CompareResult) => void;
 }) {
-  const { mirror, fetchFn = fetch, onData } = props;
+  const { mirror, fetchFn = fetch, half = null, onData } = props;
   const pool =
     mirror.launchpad.dexId === null ? null : (mirror.mainPool?.address ?? null);
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
   const [remote] = useRemote(
-    pool === null ? null : `${pool}|${chosen?.join(',') ?? 'default'}`,
+    pool === null
+      ? null
+      : `${pool}|${chosen?.join(',') ?? 'default'}|${String(half)}`,
     () =>
-      getCompare(fetchFn, pool ?? '', chosen).then((data) =>
+      getCompare(fetchFn, pool ?? '', chosen, half).then((data) =>
         compareFromMirror(data, mirror.figures),
       ),
     true,

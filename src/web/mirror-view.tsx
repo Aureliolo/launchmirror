@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
-import type { Mirror, CohortResult } from './api';
+import { getTrades, type Mirror, type CohortResult } from './api';
 import { DEX_NAMES, dexName } from '../shared/format';
 import {
   IDLE_PEERS,
@@ -14,19 +14,26 @@ import {
   type CompareResult,
   type StripMark,
 } from '../shared/compare';
-import { MIN_ACTIVE_PEERS } from '../shared/rank';
+import { MIN_LIVE_VOLUME_USD, stripAxis } from '../shared/rank';
 import { sourcePage } from '../shared/evidence';
 import { toSeries } from '../shared/chart';
 import { ownFromMirror } from '../shared/cohort-align';
 import {
   CurveProgress,
   DetailTabs,
+  SAFETY_FIGURE_IDS,
   SafetyCard,
   SocialLinks,
 } from './details-view';
 import { PriceCard } from './price-chart';
-import { MainPoolCard, PoolsCard, TradingCard } from './trading-view';
-import { FigureValue, SourcesMark, sourceTitle } from './ui';
+import {
+  formatAge,
+  MainPoolCard,
+  PoolsCard,
+  quietRecent,
+  TradingCard,
+} from './trading-view';
+import { FigureValue, SourcesMark, sourceTitle, useRemote } from './ui';
 
 /** The 24h chart's candle length in seconds. */
 const DAY_STEP = 900;
@@ -44,19 +51,10 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   unique_traders_24h: 'Unique traders 24h',
   holders_count: 'Holders',
   top10_holder_share_pct: 'Top 10 holder share',
-  gt_score: 'GeckoTerminal trust score',
 };
 
 /** The figures that lead the header. The market panel shows the rest. */
 const HEADLINE = ['price_usd', 'price_change_24h_pct'];
-
-/** Top 10 holders above this share of supply get a plain warning. */
-const HIGH_TOP10_PCT = 50;
-const HIGH_RULE = `High means the top 10 wallets hold more than ${String(HIGH_TOP10_PCT)}% of supply. Pool wallets are left out.`;
-
-const HINTS: Readonly<Record<string, string>> = {
-  gt_score: "GeckoTerminal's trust score for the token, out of 100.",
-};
 
 /** Brand names for dex ids that appear in a sentence. */
 const brand = (text: string): string =>
@@ -98,13 +96,15 @@ function Pills(props: { readonly mirror: Mirror }) {
 }
 
 /** Token-wide totals sit in Market, main pool figures in the Main pool card, the rest in Token. */
-const MARKET_IDS = [
-  'fdv_usd',
-  'market_cap_usd',
-  'price_sol',
-  'total_liquidity_usd',
-  'total_volume_24h_usd',
-];
+const MARKET_IDS = ['fdv_usd', 'price_sol'];
+/** The token-wide figures the header strip carries, so the rail does not repeat them. */
+const STRIP = [
+  ['market_cap_usd', 'Market cap'],
+  ['total_liquidity_usd', 'Liquidity'],
+  ['total_volume_24h_usd', 'Volume 24h'],
+  ['holders_count', 'Holders'],
+] as const;
+const STRIP_IDS: readonly string[] = STRIP.map(([id]) => id);
 const POOL_IDS = [
   'liquidity_usd',
   'volume_24h_usd',
@@ -113,48 +113,16 @@ const POOL_IDS = [
   'unique_traders_24h',
 ];
 
-/** GeckoTerminal does not publish its score bands, so these are ours. */
-const trustBand = (
-  score: number,
-): readonly [string, 'good' | 'warn' | 'bad'] =>
-  score >= 70
-    ? ['High', 'good']
-    : score >= 40
-      ? ['Medium', 'warn']
-      : ['Low', 'bad'];
-
 function Cell({ figure }: { readonly figure: Figure }) {
-  const [band, tone] = trustBand(figure.value);
   return (
     <div
       class="cell"
       data-figure={figure.id}
       title={`Source: ${sourceTitle(figure.source)}`}
     >
-      <dt
-        class={HINTS[figure.id] ? 'hint' : undefined}
-        title={HINTS[figure.id]}
-      >
-        {KNOWN_LABELS[figure.id] ?? figure.label}
-      </dt>
+      <dt>{KNOWN_LABELS[figure.id] ?? figure.label}</dt>
       <dd>
-        {figure.id === 'gt_score' ? (
-          <>
-            <span class="num">
-              {Math.round(figure.value)}
-              <span class="muted"> / 100</span>
-            </span>
-            <span class={`flag ${tone}`}>{band}</span>
-          </>
-        ) : (
-          <FigureValue figure={figure} mark={false} />
-        )}
-        {figure.id === 'top10_holder_share_pct' &&
-          figure.value > HIGH_TOP10_PCT && (
-            <span class="flag bad" title={HIGH_RULE}>
-              High
-            </span>
-          )}
+        <FigureValue figure={figure} mark={false} />
       </dd>
     </div>
   );
@@ -182,6 +150,44 @@ function Group(props: {
         ))}
       </dl>
     </>
+  );
+}
+
+/** Market cap, liquidity, volume, holders and token age, as the header of GeckoTerminal and DexScreener carry them. */
+export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
+  const created = (mirror.pools?.pools ?? [])
+    .map((p) => p.createdAt)
+    .filter((at): at is string => at !== null)
+    .sort()[0];
+  const fetched = mirror.pools?.source.fetchedAt;
+  return (
+    <dl class="stat-strip">
+      {STRIP.map(([id, label]) => {
+        const figure = mirror.figures.find((f) => f.id === id);
+        return (
+          <div class="stat" key={id} data-figure={id} title={figure?.label}>
+            <dt>{label}</dt>
+            <dd>
+              {figure === undefined ? (
+                '-'
+              ) : (
+                <FigureValue figure={figure} mark={false} />
+              )}
+            </dd>
+          </div>
+        );
+      })}
+      {created !== undefined && fetched !== undefined && (
+        <div
+          class="stat"
+          data-figure="age"
+          title={`Counted to the time CoinGecko was read, ${formatFetched(fetched)}.`}
+        >
+          <dt>Age</dt>
+          <dd>{formatAge(created, fetched)}</dd>
+        </div>
+      )}
+    </dl>
   );
 }
 
@@ -213,8 +219,10 @@ export function MirrorView(props: {
   const byId = new Map(mirror.figures.map((f) => [f.id, f]));
   const price = byId.get('price_usd');
   const change = byId.get('price_change_24h_pct');
-  const rest = mirror.figures.filter((f) => !HEADLINE.includes(f.id));
-  const skipped = mirror.skipped.filter((id) => !HEADLINE.includes(id));
+  const inRail = (id: string) =>
+    ![...HEADLINE, ...STRIP_IDS, ...SAFETY_FIGURE_IDS].includes(id);
+  const rest = mirror.figures.filter((f) => inRail(f.id));
+  const skipped = mirror.skipped.filter(inRail);
   const chart = mirror.chart ?? null;
   const oldest = [
     ...mirror.figures.map((f) => f.source.fetchedAt),
@@ -224,11 +232,22 @@ export function MirrorView(props: {
     (f): f is Figure => f !== undefined,
   );
   const mainPool = mirror.mainPool?.address ?? null;
-  const lastTradeAt =
+  const series =
     chart === null
       ? null
-      : toSeries(chart, Date.parse(chart.source.fetchedAt) / 1000, DAY_STEP)
-          .lastTrade;
+      : toSeries(chart, Date.parse(chart.source.fetchedAt) / 1000, DAY_STEP);
+  const quiet =
+    (series !== null && series.real < series.points.length) ||
+    quietRecent(mirror.activity?.windows ?? []);
+  const [trades] = useRemote(quiet ? mainPool : null, () =>
+    mainPool === null
+      ? Promise.reject(new Error('no pool'))
+      : getTrades(fetchFn, mirror.mint, mainPool),
+  );
+  const lastTradeAt =
+    trades.status === 'ok' && trades.data.trades.length > 0
+      ? Math.max(...trades.data.trades.map((t) => Date.parse(t.time))) / 1000
+      : null;
   return (
     <section class="token-top" aria-labelledby="mirror-h">
       <div class="token">
@@ -246,6 +265,7 @@ export function MirrorView(props: {
           <SocialLinks links={mirror.links} />
           <CurveProgress mirror={mirror} />
         </div>
+        <StatStrip mirror={mirror} />
         <div class="token-tools">
           <CopyMint mint={mirror.mint} />
           <a
@@ -279,6 +299,7 @@ export function MirrorView(props: {
             price={price}
             change={change}
             headline={headline}
+            lastTradeAt={lastTradeAt}
           />
           <DetailTabs mirror={mirror} fetchFn={fetchFn} />
         </div>
@@ -302,7 +323,10 @@ export function MirrorView(props: {
               <SourcesMark
                 line
                 ariaLabel="Sources of the market figures"
-                entries={rest.map((f) => ({
+                entries={[
+                  ...rest,
+                  ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
+                ].map((f) => ({
                   label: f.label,
                   source: f.source,
                 }))}
@@ -346,10 +370,12 @@ const STRIP_EDGE = 3;
 const along = (fraction: number): string =>
   `${String(((STRIP_EDGE + fraction * (STRIP_W - 2 * STRIP_EDGE)) / STRIP_W) * 100)}%`;
 
-/** Labels sit in the first row that is clear of the one before, so close ones do not print over each other. */
-function stripLabels(marks: readonly StripMark[]) {
+const CHAR_FRACTION = 0.024;
+
+/** Labels sit in the first row that is clear of the ones in it, judged by their text length, so close ones do not print over each other. */
+function stripLabels(marks: readonly StripMark[], medianAt: number) {
   const all = [
-    { key: 'median', label: 'Median', cls: 'median', at: 0.5 },
+    { key: 'median', label: 'Median', cls: 'median', at: medianAt },
     ...marks.map((m, i) => ({
       key: m.address,
       label: m.name,
@@ -357,53 +383,64 @@ function stripLabels(marks: readonly StripMark[]) {
       at: m.at,
     })),
   ].sort((a, b) => a.at - b.at);
-  const ends: number[] = [];
+  const rows: { at: number; length: number }[] = [];
   return all.map((t) => {
-    const free = ends.findIndex((end) => t.at - end >= 0.18);
-    const row = free === -1 ? ends.length : free;
-    ends[row] = t.at;
+    const length = Math.min(t.label.length, 12);
+    const free = rows.findIndex(
+      (r) => t.at - r.at >= ((length + r.length) / 2) * CHAR_FRACTION + 0.02,
+    );
+    const row = free === -1 ? rows.length : free;
+    rows[row] = { at: t.at, length };
     return { ...t, row };
   });
 }
 
-/** One mark per ranked pool, worst at the left and best at the right, with ours picked out, the median and the side-by-side peers labelled. */
+/** One mark per ranked peer on a value axis, lowest at the left and highest at the right, with ours picked out, the median and the side-by-side peers labelled. */
 function PoolStrip({
   rank,
+  own,
+  peerValues,
+  median,
   marks,
 }: {
   readonly rank: Figure;
+  readonly own: Figure;
+  readonly peerValues: readonly number[];
+  readonly median: Figure | undefined;
   readonly marks: readonly StripMark[];
 }) {
-  const { outOf } = rank;
-  if (outOf === undefined) return null;
-  const at = (position: number) =>
-    outOf > 1
-      ? STRIP_EDGE + (position / (outOf - 1)) * (STRIP_W - 2 * STRIP_EDGE)
-      : STRIP_W / 2;
+  const axis = stripAxis(
+    [...peerValues, own.value],
+    rank.id === 'cohort.priceChange24h.rank',
+  );
+  const at = (value: number) =>
+    STRIP_EDGE + axis(value) * (STRIP_W - 2 * STRIP_EDGE);
+  const labels = stripLabels(marks, median ? axis(median.value) : 0.5);
+  const rows = Math.max(3, ...labels.map((t) => t.row + 1));
   return (
-    <div class="strip-box">
+    <div
+      class="strip-box"
+      style={{ paddingBottom: `${String(rows * 0.95 + 0.2)}rem` }}
+    >
       <svg
         class="strip"
         viewBox={`0 0 ${String(STRIP_W)} 20`}
         role="img"
-        aria-label={`${rank.label}: rank ${String(rank.value)} of ${String(outOf)}`}
+        aria-label={`${rank.label}: rank ${String(rank.value)} of ${String(rank.outOf ?? peerValues.length + 1)}`}
       >
-        {Array.from({ length: outOf }, (_, i) => outOf - 1 - i).map(
-          (position) =>
-            outOf - position === rank.value ? null : (
-              <rect
-                key={position}
-                class="pool"
-                x={at(position) - 0.75}
-                y="5"
-                width="1.5"
-                height="10"
-              />
-            ),
-        )}
+        {peerValues.map((value, i) => (
+          <rect
+            key={i}
+            class="pool"
+            x={at(value) - 0.75}
+            y="5"
+            width="1.5"
+            height="10"
+          />
+        ))}
         <rect
           class="ours"
-          x={at(outOf - rank.value) - 2}
+          x={at(own.value) - 2}
           y="0"
           width="4"
           height="20"
@@ -411,7 +448,7 @@ function PoolStrip({
         />
       </svg>
       <span class="ticks" aria-hidden="true">
-        {stripLabels(marks).map((t) => (
+        {labels.map((t) => (
           <span
             key={t.key}
             class={`tick ${t.cls} row${String(t.row)}${t.at < 0.08 ? ' first' : t.at > 0.92 ? ' last' : ''}`}
@@ -425,10 +462,52 @@ function PoolStrip({
   );
 }
 
+const usd1k = (): string => `$${MIN_LIVE_VOLUME_USD.toLocaleString('en-US')}`;
+
+/** One compact card when too few peers traded, in place of the rank table and the side-by-side comparison. */
+function PeerNotice(props: {
+  readonly cohort: CohortResult;
+  readonly onWider?: ((halfMinutes: number) => void) | undefined;
+}) {
+  const { cohort, onWider } = props;
+  const { peers, launched, wider } = cohort;
+  const text = cohort.incomplete
+    ? 'The list of pools launched beside it was too long to read to the end, so ours was never reached and there is no rank.'
+    : launched.value === 0
+      ? 'No other pools were launched beside it.'
+      : peers.value === 0
+        ? `None of the ${String(launched.value)} ${launched.value === 1 ? 'pool' : 'pools'} launched beside it traded in the last day.`
+        : `Only ${String(peers.value)} of the ${String(launched.value)} pools launched beside it traded ${usd1k()} or more in the last day.`;
+  return (
+    <section class="card peer-notice" aria-labelledby="cohort-h">
+      <h2 id="cohort-h">Against its peers</h2>
+      <p class="notice">
+        {text} {!cohort.incomplete && 'Too few peers traded to rank.'}
+      </p>
+      <p class="muted caption">
+        Pools created {formatWindow(cohort.window.from, cohort.window.to)}. A
+        peer counts once it trades {usd1k()} or more in a day.
+      </p>
+      {wider && onWider && (
+        <button
+          type="button"
+          class="ghost"
+          onClick={() => {
+            onWider(wider.halfMinutes);
+          }}
+        >
+          Try pools launched within {wider.label} either side
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function CohortView(props: {
   readonly cohort: CohortResult;
   readonly figures: readonly Figure[];
   readonly compare?: CompareResult | null;
+  readonly onWider?: (halfMinutes: number) => void;
 }) {
   const cohort = ownFromMirror(props.cohort, props.figures);
   const compare = props.compare ?? null;
@@ -440,129 +519,124 @@ export function CohortView(props: {
     const median = cohort.medians[rank.id];
     return median !== undefined && isIdleMedian(median);
   });
+  if (cohort.status === 'too_small')
+    return <PeerNotice cohort={cohort} onWider={props.onWider} />;
   return (
     <section class="card" aria-labelledby="cohort-h">
       <h2 id="cohort-h">Against its peers</h2>
       <p>
-        {cohort.status === 'too_small' && cohort.incomplete
-          ? 'The list of pools launched beside ours was too long to read to the end, so ours was never reached.'
-          : cohort.status === 'too_small'
-            ? `Only ${String(peers.value)} of the ${String(launched.value)} pools launched beside ours traded in the last day.`
-            : `Ranked against ${String(peers.value)} ${brand(cohort.dex)} pools that traded in the last day, out of ${String(launched.value)} launched beside it.`}
+        {`Ranked against ${String(peers.value)} ${brand(cohort.dex)} pools that traded ${usd1k()} or more in the last day, out of ${String(launched.value)} launched beside it.`}
       </p>
       <p class="muted">
         {field !== undefined &&
           `Ranks are out of ${String(field)} pools, ours included. `}
         {idleCount > 0 &&
-          `${String(idleCount)} ${idleCount === 1 ? 'pool' : 'pools'} with no trades in the last day ${idleCount === 1 ? 'is' : 'are'} left out. `}
+          `${String(idleCount)} ${idleCount === 1 ? 'pool' : 'pools'} that traded less than ${usd1k()} in the last day ${idleCount === 1 ? 'is' : 'are'} left out. `}
         Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
-      {cohort.status === 'too_small' ? (
-        <p class="notice">
-          {cohort.incomplete
-            ? 'The read stopped before it reached our pool, so no rank or peer median is shown.'
-            : `Fewer than ${String(MIN_ACTIVE_PEERS)} peers traded, too few to rank this token fairly or give a peer median, so neither is shown and no rank is claimed.`}
-        </p>
-      ) : (
-        <>
-          <table class="bars">
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                <th scope="col">Ours</th>
-                <th scope="col">Peer median</th>
-                <th scope="col">Rank</th>
-                <th scope="col">
-                  {field === undefined
-                    ? 'Position among the pools'
-                    : `Where ours sits among ${String(field)} pools`}
-                  <span class="scale" aria-hidden="true">
-                    <span>Lowest</span>
-                    <span>Best</span>
-                  </span>
+      <table class="bars">
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col">Ours</th>
+            <th scope="col">Peer median</th>
+            <th scope="col">Rank</th>
+            <th scope="col">
+              {field === undefined
+                ? 'Position among the pools'
+                : `Where ours sits among ${String(field)} pools`}
+              <span class="scale" aria-hidden="true">
+                <span>Lowest</span>
+                <span>Highest</span>
+              </span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {cohort.ranks.map((rank) => {
+            const median = cohort.medians[rank.id];
+            const own = cohort.owns?.[rank.id];
+            const values = cohort.peerValues?.[rank.id];
+            return (
+              <tr key={rank.id}>
+                <th scope="row" title={`Source: ${sourceTitle(rank.source)}`}>
+                  {rank.label}
                 </th>
+                <td data-label="Ours">
+                  {own !== undefined && (
+                    <FigureValue
+                      figure={own}
+                      change={own.unit === '%'}
+                      mark={false}
+                    />
+                  )}
+                </td>
+                <td data-label="Peer median">
+                  {median !== undefined && (
+                    <FigureValue
+                      figure={median}
+                      change={median.unit === '%'}
+                      mark={false}
+                    />
+                  )}
+                </td>
+                <td>
+                  <span
+                    class="badge"
+                    aria-label={`Rank ${String(rank.value)}${rank.outOf === undefined ? '' : ` of ${String(rank.outOf)}`}`}
+                  >
+                    <strong>#{rank.value}</strong>
+                  </span>
+                </td>
+                <td>
+                  {own !== undefined && values !== undefined && (
+                    <PoolStrip
+                      rank={rank}
+                      own={own}
+                      peerValues={values}
+                      median={median}
+                      marks={
+                        compare
+                          ? stripMarks(compare, rank.id.split('.')[1] ?? '')
+                          : []
+                      }
+                    />
+                  )}
+                  <span class="scale phone-scale" aria-hidden="true">
+                    <span>Lowest</span>
+                    <span>Highest</span>
+                  </span>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {cohort.ranks.map((rank) => {
-                const median = cohort.medians[rank.id];
-                const own = cohort.owns?.[rank.id];
-                return (
-                  <tr key={rank.id}>
-                    <th
-                      scope="row"
-                      title={`Source: ${sourceTitle(rank.source)}`}
-                    >
-                      {rank.label}
-                    </th>
-                    <td data-label="Ours">
-                      {own !== undefined && (
-                        <FigureValue
-                          figure={own}
-                          change={own.unit === '%'}
-                          mark={false}
-                        />
-                      )}
-                    </td>
-                    <td data-label="Peer median">
-                      {median !== undefined && (
-                        <FigureValue
-                          figure={median}
-                          change={median.unit === '%'}
-                          mark={false}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        class="badge"
-                        aria-label={`Rank ${String(rank.value)}${rank.outOf === undefined ? '' : ` of ${String(rank.outOf)}`}`}
-                      >
-                        <strong>#{rank.value}</strong>
-                      </span>
-                    </td>
-                    <td>
-                      <PoolStrip
-                        rank={rank}
-                        marks={
-                          compare
-                            ? stripMarks(compare, rank.id.split('.')[1] ?? '')
-                            : []
-                        }
-                      />
-                      <span class="scale phone-scale" aria-hidden="true">
-                        <span>Lowest</span>
-                        <span>Best</span>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {weakest && (
-            <p class="muted">
-              Our lowest standing is {weakest.label.toLowerCase()}, at #
-              {weakest.value} of {String(weakest.outOf)}.
-            </p>
-          )}
-          <p class="muted caption source-row">
-            <span>{hasIdle ? `Peer median 0: ${IDLE_PEERS}.` : ''}</span>
-            <SourcesMark
-              line
-              ariaLabel="Sources of the peer comparison"
-              entries={[
-                { label: peers.label, source: peers.source },
-                ...cohort.ranks.flatMap((rank) =>
-                  [rank, cohort.owns?.[rank.id], cohort.medians[rank.id]]
-                    .filter((f): f is Figure => f !== undefined)
-                    .map((f) => ({ label: f.label, source: f.source })),
-                ),
-              ]}
-            />
-          </p>
-        </>
+            );
+          })}
+        </tbody>
+      </table>
+      {weakest && (
+        <p class="muted">
+          Our lowest standing is {weakest.label.toLowerCase()}, at #
+          {weakest.value} of {String(weakest.outOf)}.
+        </p>
       )}
+      <p class="muted caption source-row">
+        <span>
+          {hasIdle ? `Peer median 0: ${IDLE_PEERS}. ` : ''}
+          Each strip is drawn by value, on a log scale where every figure is
+          above zero, so a gap of 1,000 times shows as a gap.
+        </span>
+        <SourcesMark
+          line
+          ariaLabel="Sources of the peer comparison"
+          entries={[
+            { label: peers.label, source: peers.source },
+            ...cohort.ranks.flatMap((rank) =>
+              [rank, cohort.owns?.[rank.id], cohort.medians[rank.id]]
+                .filter((f): f is Figure => f !== undefined)
+                .map((f) => ({ label: f.label, source: f.source })),
+            ),
+          ]}
+        />
+      </p>
     </section>
   );
 }

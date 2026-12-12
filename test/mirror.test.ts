@@ -691,6 +691,38 @@ describe('GET /api/chart', () => {
     expect(asked.searchParams.get('limit')).toBe('180');
   });
 
+  it('serves the last hour as 1-minute and 6 hours as 5-minute candles', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    for (const [range, aggregate, limit] of [
+      ['1h', '1', '60'],
+      ['6h', '5', '72'],
+    ] as const) {
+      const fetchFn = vi.fn(() =>
+        Promise.resolve(
+          Response.json({
+            data: {
+              attributes: {
+                ohlcv_list: [
+                  [now - 120, 1, 1, 1, 2, 7],
+                  [now - 60, 2, 2, 2, 2, 0],
+                ],
+              },
+            },
+          }),
+        ),
+      );
+      const response = await ask(
+        `mint=${PUMP}&pool=${POOL}&range=${range}`,
+        asFetch(fetchFn),
+      );
+      expect(response.status).toBe(200);
+      const asked = new URL(String(fetchFn.mock.calls[0]));
+      expect(asked.pathname).toContain('/ohlcv/minute');
+      expect(asked.searchParams.get('aggregate')).toBe(aggregate);
+      expect(asked.searchParams.get('limit')).toBe(limit);
+    }
+  });
+
   it('asks CoinGecko once for the same week', async () => {
     const env = makeEnv();
     const fetchFn = vi.fn(() =>

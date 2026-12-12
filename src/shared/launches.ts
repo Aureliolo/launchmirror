@@ -8,6 +8,7 @@ export interface Launch {
   readonly dex: string;
   readonly createdAt: string | null;
   readonly liquidityUsd: number | null;
+  readonly marketCapUsd: number | null;
   readonly volume24hUsd: number | null;
   readonly changeH24Pct: number | null;
 }

@@ -15,30 +15,28 @@ export const baseOf = (values: readonly (number | undefined)[]) =>
   values.find((value) => value !== undefined);
 
 const MIN_SPAN = 10;
+const STEPS = [1, 2, 5, 10];
 
-/** Three round ticks that cover the axis, so labels read 7,000 and 7,500 and never 7,514. */
-export function niceAxis(
-  lo: number,
-  hi: number,
-): { lo: number; hi: number; step: number } {
-  const raw = Math.max((hi - lo) / 2, 1);
+/** An axis fitted to the data with round ticks, at most four steps. It stops at zero when the data starts there, and never forces zero in. */
+export function fittedAxis(values: readonly number[]): {
+  lo: number;
+  hi: number;
+  ticks: number[];
+} {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const grow = Math.max(0, MIN_SPAN - (max - min)) / 2;
+  const pad = (max - min) * 0.06;
+  const lo0 = min === 0 ? 0 : min - grow - pad;
+  const hi0 = max === 0 ? 0 : max + grow + pad;
+  const raw = Math.max(hi0 - lo0, MIN_SPAN) / 4;
   const base = 10 ** Math.floor(Math.log10(raw));
-  let step = base * ([1, 2, 2.5, 5, 10].find((n) => n * base >= raw) ?? 10);
-  let floor = Math.floor(lo / step) * step;
-  while (floor + 2 * step < hi) {
-    step *= 2;
-    floor = Math.floor(lo / step) * step;
-  }
-  return { lo: floor, hi: floor + 2 * step, step };
-}
-
-/** One axis for every series: it holds zero and spans at least ten points, so a small drift stays small. */
-export function percentAxis(changes: readonly number[]) {
-  const lo = Math.min(0, ...changes);
-  const hi = Math.max(0, ...changes);
-  const grow = Math.max(0, MIN_SPAN - (hi - lo)) / 2;
-  const pad = (hi - lo) * 0.08;
-  return niceAxis(lo - grow - pad, hi + grow + pad);
+  const step = base * (STEPS.find((n) => n * base >= raw) ?? 10);
+  const lo = Math.floor(lo0 / step) * step;
+  const hi = Math.max(Math.ceil(hi0 / step) * step, lo + step);
+  const ticks: number[] = [];
+  for (let tick = lo; tick <= hi + step / 2; tick += step) ticks.push(tick);
+  return { lo, hi, ticks };
 }
 
 /** Seeded points that no snapshot replaces, which are the ones the table shows as seeded. */

@@ -1,5 +1,5 @@
 import { poolPage } from '../shared/evidence';
-import { MIN_ACTIVE_PEERS, hasTraded } from '../shared/rank';
+import { MIN_ACTIVE_PEERS, isLivePeer } from '../shared/rank';
 import {
   MAX_COMPARED,
   defaultCandidates,
@@ -9,8 +9,13 @@ import {
 } from '../shared/compare';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError } from './coingecko';
-import { readPeerSet, type CohortEnv, type PoolMetrics } from './cohort';
-import { DAY_CANDLES, DAY_SECONDS, toChart } from './mirror';
+import {
+  parseHalf,
+  readPeerSet,
+  type CohortEnv,
+  type PoolMetrics,
+} from './cohort';
+import { DAY_CANDLES, DAY_SECONDS, dig, toChart } from './mirror';
 
 /** Candidates read for a chart while filling the default picks, so a run of peers without candles stays bounded. */
 const MAX_CHART_READS = 6;
@@ -30,6 +35,37 @@ const toRow = (pool: PoolMetrics, ours: boolean): ComparePool => ({
   priceChange24h: pool.values.priceChange24h ?? null,
 });
 
+/** The images of the compared peers' tokens in one call. A peer without one, or a failed call, simply has no image. */
+async function readImages(
+  env: CohortEnv,
+  mints: readonly string[],
+  fetchFn: typeof fetch,
+): Promise<Map<string, string>> {
+  if (mints.length === 0) return new Map();
+  const reply = await cachedGet(
+    env.WATCH,
+    env,
+    `/onchain/networks/solana/tokens/multi/${mints.join(',')}`,
+    {},
+    fetchFn,
+  ).catch((error: unknown) => {
+    if (error instanceof CoinGeckoError) return null;
+    throw error;
+  });
+  const rows = reply ? dig(reply.data, 'data') : null;
+  return new Map(
+    (Array.isArray(rows) ? (rows as unknown[]) : []).flatMap((row) => {
+      const address = dig(row, 'attributes', 'address');
+      const image = dig(row, 'attributes', 'image_url');
+      return typeof address === 'string' &&
+        typeof image === 'string' &&
+        image.startsWith('https://')
+        ? [[address, image] as const]
+        : [];
+    }),
+  );
+}
+
 /**
  * Reads the peer set the cohort already reads (cached) and one 24h chart for
  * ours and for each compared peer, at most MAX_COMPARED more calls. Without a
@@ -41,15 +77,16 @@ export async function buildCompare(
   requested: readonly string[] | null,
   fetchFn: typeof fetch = fetch,
   clock: () => Date = () => new Date(),
+  askedHalf?: number,
 ): Promise<CompareResult> {
-  const set = await readPeerSet(env, poolAddress, fetchFn, clock);
+  const set = await readPeerSet(env, poolAddress, fetchFn, clock, askedHalf);
   const peers = [...set.peers].sort(
     (a, b) => (b.values.volume24h ?? -1) - (a.values.volume24h ?? -1),
   );
   const pools = [toRow(set.own, true), ...peers.map((p) => toRow(p, false))];
   const usable =
     !set.missesToken &&
-    peers.filter((p) => hasTraded(p.values)).length >= MIN_ACTIVE_PEERS;
+    peers.filter((p) => isLivePeer(p.values)).length >= MIN_ACTIVE_PEERS;
   const known = new Set(peers.map((p) => p.address));
   const byAddress = new Map([set.own, ...peers].map((p) => [p.address, p]));
   const readChart = async (address: string): Promise<CompareSeries | null> => {
@@ -101,6 +138,11 @@ export async function buildCompare(
     series.push(...charts.flatMap((c) => c ?? []));
   }
   const own = await ownChart;
+  const images = await readImages(
+    env,
+    selected.flatMap((address) => byAddress.get(address)?.baseToken ?? []),
+    fetchFn,
+  );
   return {
     pool: poolAddress,
     window: {
@@ -108,7 +150,10 @@ export async function buildCompare(
       to: new Date(set.toMs).toISOString(),
     },
     truncated: set.truncated,
-    pools,
+    pools: pools.map((pool) => {
+      const image = pool.mint === null ? undefined : images.get(pool.mint);
+      return image === undefined || pool.ours ? pool : { ...pool, image };
+    }),
     selected,
     series: [...(own ? [own] : []), ...series],
     sources: {
@@ -136,11 +181,16 @@ export async function handleCompare(
   const requested = asked === null ? null : asked.split(',').filter(Boolean);
   if (requested?.some((address) => !ADDRESS.test(address)))
     return Response.json({ error: 'peers are not addresses' }, { status: 400 });
+  const half = parseHalf(params.get('half'));
+  if (half === null)
+    return Response.json({ error: 'half is not a window' }, { status: 400 });
   const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
   if (!withinRateLimit(ip))
     return Response.json({ error: 'rate limited' }, { status: 429 });
   try {
-    return Response.json(await buildCompare(env, pool, requested, fetchFn));
+    return Response.json(
+      await buildCompare(env, pool, requested, fetchFn, undefined, half),
+    );
   } catch (error) {
     if (error instanceof CoinGeckoError && error.status === 404)
       return Response.json({ error: 'pool not found' }, { status: 404 });

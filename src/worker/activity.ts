@@ -1,4 +1,8 @@
-import { mergeActivity, type ActivityRow } from '../shared/activity';
+import {
+  mergeActivity,
+  withStored,
+  type ActivityRow,
+} from '../shared/activity';
 import type { Env } from './index';
 
 // One small key holds the rolling log, since KV list calls have a tiny free quota.
@@ -20,6 +24,9 @@ export async function recordActivity(
   );
 }
 
-export async function handleActivity(env: ActivityEnv): Promise<Response> {
-  return Response.json({ rows: await read(env) });
+export async function handleActivity(
+  env: ActivityEnv,
+  stored: readonly ActivityRow[] = [],
+): Promise<Response> {
+  return Response.json({ rows: withStored(await read(env), stored) });
 }

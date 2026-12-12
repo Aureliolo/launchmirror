@@ -195,9 +195,13 @@ export const fullValue = (value: number, unit = 'USD'): string | undefined => {
 
 /** A percentage move with its sign, green or red. */
 export function Change({ value }: { readonly value: number }) {
-  const text = formatValue(value, '%');
+  const shown = formatValue(value, '%');
+  const zero = /^-0(\.0+)?%$/.test(shown);
+  const text = zero ? shown.slice(1) : shown;
   return (
-    <span class={`num ${value > 0 ? 'up' : value < 0 ? 'down' : 'flat'}`}>
+    <span
+      class={`num ${zero ? 'flat' : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'}`}
+    >
       {value > 0 ? `+${text}` : text}
     </span>
   );
@@ -221,5 +225,37 @@ export function FigureValue(props: {
       {change && figure.value > 0 ? `+${text}` : text}
       {mark && <SourceMark figure={figure} />}
     </span>
+  );
+}
+
+/** Renders its children once the box has come near the screen, so charts below the fold cost nothing at first paint. Without IntersectionObserver it renders at once. */
+export function WhenVisible(props: {
+  readonly height: number;
+  readonly children: ComponentChildren;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    const el = box.current;
+    if (seen || !el) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      },
+      { rootMargin: '600px 0px' },
+    );
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+    };
+  }, [seen]);
+  return seen ? (
+    <>{props.children}</>
+  ) : (
+    <div
+      ref={box}
+      style={{ minHeight: `${String(props.height)}px` }}
+      aria-hidden="true"
+    />
   );
 }

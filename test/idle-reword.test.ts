@@ -34,6 +34,6 @@ it('an LLM reply that keeps the idle line verbatim passes checkReply', () => {
   });
   const ledger = fixtureLedger();
   for (const f of [rank, median]) ledger.add(f);
-  const reply = ['Sailor leads its peers.', ...draft.lines.slice(1)].join('\n');
+  const reply = ['Sailor leads its peers.', ...draft.lines].join('\n');
   expect(checkReply(draft, ledger, reply, 'x').source).toBe('llm');
 });

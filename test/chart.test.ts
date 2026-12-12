@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitAxis, toSeries } from '../src/shared/chart';
+import { fitAxis, scaleSeries, supplyOf, toSeries } from '../src/shared/chart';
 import { ownFromMirror } from '../src/shared/cohort-align';
 import type { Figure } from '../src/shared/evidence';
 
@@ -32,16 +32,56 @@ describe('toSeries', () => {
   });
 });
 
+describe('market cap view', () => {
+  it('takes supply from a value and its price', () => {
+    expect(supplyOf(8730, 0.00000873)).toBeCloseTo(1e9, -3);
+    expect(supplyOf(undefined, 1)).toBeNull();
+    expect(supplyOf(5, 0)).toBeNull();
+  });
+
+  it('scales every price and keeps volume and timing', () => {
+    const s = toSeries(
+      { points: [[900, 2]], volumes: [4], ohlc: [[1, 3, 1]] },
+      900,
+      900,
+    );
+    const cap = scaleSeries(s, 10);
+    expect(cap.points).toEqual([[900, 20]]);
+    expect(cap.ohlc).toEqual([[10, 30, 10]]);
+    expect(cap.volumes).toEqual([4]);
+    expect(cap.lastTrade).toBe(s.lastTrade);
+  });
+});
+
 describe('fitAxis', () => {
   it('hugs the data with round ticks inside it', () => {
     const axis = fitAxis(1, 2);
     expect(axis.bottom).toBeGreaterThan(0.9);
     expect(axis.top).toBeLessThan(2.1);
-    expect(axis.ticks).toEqual([1, 1.5, 2]);
+    expect(axis.ticks).toEqual([1, 1.2, 1.4, 1.6, 1.8, 2]);
     expect(axis.ticks.length).toBeGreaterThanOrEqual(3);
     expect(axis.ticks.every((t) => t >= axis.bottom && t <= axis.top)).toBe(
       true,
     );
+  });
+
+  it('gives 4 to 6 ticks for ranges from a few percent to many times', () => {
+    for (const [low, high] of [
+      [8.6e-6, 8.8e-6],
+      [0.001, 0.0015],
+      [1, 2],
+      [3, 3.2],
+      [0.5, 90],
+      [100, 101.3],
+      [12_000, 53_000],
+    ] as const) {
+      const { ticks } = fitAxis(low, high);
+      expect(
+        ticks.length,
+        `${String(low)} to ${String(high)}`,
+      ).toBeGreaterThanOrEqual(4);
+      expect(ticks.length).toBeLessThanOrEqual(6);
+    }
   });
 
   it('copes with a flat series', () => {

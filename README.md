@@ -65,7 +65,7 @@ The devnet example is signed for a test token I created, so it shows the mechani
 
 ## AI rewrite
 
-Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the update. The browser rejects the rewrite if it changes any other line or adds a number.
+Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the update, written above the draft. The browser rejects the rewrite if it changes any draft line or adds a number.
 
 ## Setup
 
@@ -78,7 +78,7 @@ npm ci
 npm run dev:mock
 ```
 
-Open http://localhost:8787 and use the mints `D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump` (pump.fun) or `2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY` (Meteora DBC). The AI rewrite is stubbed there and returns the update unchanged.
+Open http://localhost:8787, click one of the two examples on the home page, or use the mints `3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump` (Heartbeat, pump.fun) or `7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump` (TwoStrangers, Meteora DBC). The AI rewrite is stubbed there and returns the update unchanged.
 
 **Run it on live data.** This needs a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com`, so a Demo key will not work.
 

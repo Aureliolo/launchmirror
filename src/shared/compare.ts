@@ -1,5 +1,5 @@
 import type { Source } from './evidence';
-import { hasTraded } from './rank';
+import { isLivePeer, stripAxis } from './rank';
 
 export const MAX_COMPARED = 3;
 
@@ -16,6 +16,8 @@ export interface ComparePool {
   readonly transactions24h: number | null;
   readonly uniqueTraders24h: number | null;
   readonly priceChange24h: number | null;
+  /** CoinGecko's image of the base token, set for the peers set side by side. */
+  readonly image?: string | null;
 }
 
 /** A pool's last 24 hours as 15-minute closes, oldest first: Unix seconds and USD. */
@@ -43,7 +45,7 @@ export interface CompareResult {
 export interface StripMark {
   readonly address: string;
   readonly name: string;
-  /** 0 is the weakest pool of the set on the metric and 1 the best. */
+  /** 0 is the lowest value of the set on the metric and 1 the highest, on the strip's value axis. */
   readonly at: number;
 }
 
@@ -64,19 +66,19 @@ export function stripMarks(
   ).find((k) => k === metric);
   if (key === undefined) return [];
   const values = data.pools
-    .filter((p) => p.ours || hasTraded(p))
+    .filter((p) => p.ours || isLivePeer(p))
     .flatMap((p) => p[key] ?? []);
   if (values.length < 2) return [];
+  const axis = stripAxis(values, key === 'priceChange24h');
   return data.selected.flatMap((address) => {
     const pool = data.pools.find((p) => p.address === address);
     const value = pool?.[key];
     if (!pool || value === null || value === undefined) return [];
-    const below = values.filter((v) => v < value).length;
     return [
       {
         address,
         name: pool.name.split(' / ')[0] ?? pool.name,
-        at: below / (values.length - 1),
+        at: axis(value),
       },
     ];
   });
@@ -94,7 +96,7 @@ export const fdvBelowLiquidity = (pool: ComparePool): boolean =>
 export function defaultCandidates(pools: readonly ComparePool[]): string[] {
   const own = pools.find((p) => p.ours);
   const peers = pools
-    .filter((p) => !p.ours && hasTraded(p) && !fdvBelowLiquidity(p))
+    .filter((p) => !p.ours && isLivePeer(p) && !fdvBelowLiquidity(p))
     .sort((a, b) => a.address.localeCompare(b.address));
   const reference = own?.liquidity ?? null;
   if (reference === null || reference <= 0)
@@ -139,4 +141,101 @@ export function percentSeries(
   const start = points[0]?.[1];
   if (start === undefined || start <= 0) return [];
   return points.map(([time, close]) => [time, (close / start - 1) * 100]);
+}
+
+const HOUR_SECONDS = 3600;
+
+/** Round-hour times in [from, to], on the smallest whole-hour step that gives at most max ticks. */
+export function hourTicks(from: number, to: number, max: number): number[] {
+  const step =
+    ([1, 2, 3, 4, 6, 12, 24].find(
+      (hours) =>
+        Math.floor(to / (hours * HOUR_SECONDS)) -
+          Math.ceil(from / (hours * HOUR_SECONDS)) +
+          1 <=
+        max,
+    ) ?? 24) * HOUR_SECONDS;
+  const ticks: number[] = [];
+  for (let t = Math.ceil(from / step) * step; t <= to; t += step) ticks.push(t);
+  return ticks;
+}
+
+export interface LabelBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface Label {
+  readonly text: string;
+  /** The dot the label belongs to. */
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  /** Characters are about this fraction of the font size wide. */
+  readonly size: number;
+}
+
+export interface PlacedLabel {
+  readonly x: number;
+  readonly y: number;
+  readonly anchor: 'start' | 'end' | 'middle';
+}
+
+const overlaps = (a: LabelBox, b: LabelBox): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Puts each label beside its dot in the first of several spots that is clear
+ * of the dots, the obstacles, the labels already placed and the plot edge.
+ * One that fits nowhere keeps the first spot.
+ */
+export function placeLabels(
+  labels: readonly Label[],
+  dots: readonly LabelBox[],
+  obstacles: readonly LabelBox[],
+  bounds: { readonly w: number; readonly h: number },
+): PlacedLabel[] {
+  const placed: LabelBox[] = [];
+  return labels.map((label) => {
+    const width = label.text.length * label.size * 0.6;
+    const height = label.size + 2;
+    const gap = label.radius + 3;
+    const spots: PlacedLabel[] = [
+      { x: label.x + gap, y: label.y - gap, anchor: 'start' },
+      { x: label.x + gap, y: label.y + gap + height - 2, anchor: 'start' },
+      { x: label.x - gap, y: label.y - gap, anchor: 'end' },
+      { x: label.x - gap, y: label.y + gap + height - 2, anchor: 'end' },
+      { x: label.x, y: label.y - gap - 2, anchor: 'middle' },
+      { x: label.x, y: label.y + gap + height, anchor: 'middle' },
+    ];
+    const boxOf = (spot: PlacedLabel): LabelBox => ({
+      x:
+        spot.anchor === 'start'
+          ? spot.x
+          : spot.anchor === 'end'
+            ? spot.x - width
+            : spot.x - width / 2,
+      y: spot.y - height + 3,
+      w: width,
+      h: height,
+    });
+    const clear = (spot: PlacedLabel): boolean => {
+      const box = boxOf(spot);
+      return (
+        box.x >= 0 &&
+        box.y >= 0 &&
+        box.x + box.w <= bounds.w &&
+        box.y + box.h <= bounds.h &&
+        ![...dots, ...obstacles, ...placed].some((other) =>
+          overlaps(box, other),
+        )
+      );
+    };
+    const chosen = spots.find(clear) ?? spots[0];
+    if (chosen === undefined) throw new Error('no label spot');
+    placed.push(boxOf(chosen));
+    return chosen;
+  });
 }

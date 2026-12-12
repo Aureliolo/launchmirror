@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import devnet from '../../deployments/devnet.json';
-import { draftFromTemplate, render, type RenderedDraft } from '../shared/draft';
-import { EvidenceLedger, type Figure } from '../shared/evidence';
+import type { RenderedDraft } from '../shared/draft';
 import type { Alert } from '../shared/watch-diff';
 import {
   rewriteDraft,
@@ -16,25 +15,9 @@ import {
   SIGNER_ROLE,
   type MintInspection,
 } from '../shared/verify';
-import { ownFromMirror } from '../shared/cohort-align';
 import { Async, message, useRemote, type Remote } from './ui';
+import { buildUpdate } from './update-draft';
 import { SIGNER } from './verify-view';
-
-const PREFERRED = ['liquidity_usd', 'holders_count', 'fdv_usd'];
-const CONCENTRATION = 'top10_holder_share_pct';
-
-function pickMirror(figures: readonly Figure[]): Figure[] {
-  const rest = figures.filter((f) => f.id !== CONCENTRATION);
-  const first = PREFERRED.flatMap((id) => rest.find((f) => f.id === id) ?? []);
-  return [...first, ...rest.filter((f) => !first.includes(f))].slice(0, 3);
-}
-
-function concentrationOf(figures: readonly Figure[]): {
-  concentration?: Figure;
-} {
-  const concentration = figures.find((f) => f.id === CONCENTRATION);
-  return concentration ? { concentration } : {};
-}
 
 const URL_IN_NOTE = /(https:\/\/\S+)/;
 
@@ -70,12 +53,6 @@ function UpdateText({ rendered }: { readonly rendered: RenderedDraft }) {
   );
 }
 
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
-
-/** The peer group is the dex the cohort was built on, which can differ from the launchpad. */
-const peerDex = (dex: string | null) =>
-  dex === null ? {} : { launchpad: dex };
-
 export function UpdateView(props: {
   readonly mirror: Mirror;
   readonly cohort: CohortResult | null;
@@ -95,41 +72,15 @@ export function UpdateView(props: {
   const [busy, setBusy] = useState(false);
   const [rewrite, setRewrite] = useState<RewriteResult | null>(null);
   const [useAi, setUseAi] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
 
-  const base = useMemo(() => {
-    if (mirror.figures.length === 0) return null;
-    const cohort = props.cohort && ownFromMirror(props.cohort, mirror.figures);
-    const alertFigures = alerts.map((a) => a.after);
-    const ledger = new EvidenceLedger();
-    const ranks = cohort?.ranks ?? [];
-    for (const f of [
-      ...mirror.figures,
-      ...(cohort ? [cohort.peers, cohort.launched] : []),
-      ...ranks,
-      ...Object.values(cohort?.medians ?? {}),
-      ...Object.values(cohort?.owns ?? {}),
-      ...alerts.flatMap((a) => [a.before, a.after]),
-    ])
-      ledger.add(f);
-    const draft = draftFromTemplate({
-      name: mirror.name ?? mirror.symbol ?? 'Our token',
-      ...peerDex(cohort?.dex ?? mirror.launchpad.dexId),
-      mirror: pickMirror(mirror.figures),
-      ...concentrationOf(mirror.figures),
-      cohort: ranks,
-      ...(cohort ? { medians: cohort.medians, owns: cohort.owns ?? {} } : {}),
-      ...(cohort
-        ? {
-            peers: cohort.peers,
-            launched: cohort.launched,
-            window: cohort.window,
-            ...(cohort.incomplete ? { incomplete: true } : {}),
-          }
-        : {}),
-      alerts: alertFigures,
-    });
-    return { draft, ledger, rendered: render(draft, ledger) };
-  }, [mirror, props.cohort, alerts]);
+  const base = useMemo(
+    () =>
+      mirror.figures.length === 0
+        ? null
+        : buildUpdate(mirror, props.cohort, alerts),
+    [mirror, props.cohort, alerts],
+  );
 
   const draftText = base?.draft.lines.join('\n');
   useEffect(() => {
@@ -160,11 +111,7 @@ export function UpdateView(props: {
       </section>
     );
 
-  const aiVersion =
-    rewrite?.source === 'llm' &&
-    squash(rewrite.rendered.text) !== squash(base.rendered.text)
-      ? rewrite
-      : null;
+  const aiVersion = rewrite?.source === 'llm' ? rewrite : null;
   const shown =
     aiVersion !== null && useAi ? aiVersion.rendered : base.rendered;
   const reword = (work: Promise<RewriteResult>) => {
@@ -196,13 +143,19 @@ export function UpdateView(props: {
           )}
           <div class="ai-row">
             <p class="muted version" role="status">
-              Showing the{' '}
-              <strong>
-                {aiVersion !== null && useAi ? 'AI version' : 'original draft'}
-              </strong>
-              .
-              {aiVersion !== null &&
-                ` Reworded by ${aiVersion.by}. Every number checked against CoinGecko.`}
+              {aiVersion === null ? (
+                'Showing the draft as written.'
+              ) : useAi ? (
+                <>
+                  Showing the <strong>AI version</strong>. Reworded by{' '}
+                  {aiVersion.by}. Every number checked against CoinGecko.
+                </>
+              ) : (
+                <>
+                  Showing the <strong>original draft</strong>. AI rewrite
+                  available, by {aiVersion.by}.
+                </>
+              )}
             </p>
             {aiVersion !== null && (
               <button
@@ -215,6 +168,16 @@ export function UpdateView(props: {
                 {useAi ? 'Use the original draft' : 'Use the AI version'}
               </button>
             )}
+            <button
+              type="button"
+              class="secondary"
+              aria-expanded={keyOpen}
+              onClick={() => {
+                setKeyOpen(!keyOpen);
+              }}
+            >
+              Use your own AI key
+            </button>
           </div>
           {rewrite?.source === 'template' && rewrite.reason !== '' && (
             <div class="notice" role="status">
@@ -241,57 +204,58 @@ export function UpdateView(props: {
           fetchFn={fetchFn}
         />
       </div>
-      <details class="byo">
-        <summary>Reword with your own Anthropic or OpenAI key</summary>
-        <div class="row">
-          <label>
-            Provider
-            <select
-              value={provider}
-              onChange={(e) => {
-                setProvider(
-                  e.currentTarget.value === 'openai' ? 'openai' : 'anthropic',
+      {keyOpen && (
+        <div class="byo">
+          <div class="row">
+            <label>
+              Provider
+              <select
+                value={provider}
+                onChange={(e) => {
+                  setProvider(
+                    e.currentTarget.value === 'openai' ? 'openai' : 'anthropic',
+                  );
+                }}
+              >
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+              </select>
+            </label>
+            <label>
+              API key
+              <input
+                type="password"
+                autocomplete="off"
+                value={apiKey}
+                onInput={(e) => {
+                  setApiKey(e.currentTarget.value);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              class="secondary"
+              disabled={busy || apiKey === ''}
+              onClick={() => {
+                reword(
+                  rewriteDraft({
+                    provider,
+                    apiKey,
+                    draft: base.draft,
+                    ledger: base.ledger,
+                    fetchFn,
+                  }),
                 );
               }}
             >
-              <option value="anthropic">Anthropic</option>
-              <option value="openai">OpenAI</option>
-            </select>
-          </label>
-          <label>
-            API key
-            <input
-              type="password"
-              autocomplete="off"
-              value={apiKey}
-              onInput={(e) => {
-                setApiKey(e.currentTarget.value);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            class="secondary"
-            disabled={busy || apiKey === ''}
-            onClick={() => {
-              reword(
-                rewriteDraft({
-                  provider,
-                  apiKey,
-                  draft: base.draft,
-                  ledger: base.ledger,
-                  fetchFn,
-                }),
-              );
-            }}
-          >
-            {busy ? 'Rewording...' : 'Reword'}
-          </button>
+              {busy ? 'Rewording...' : 'Reword'}
+            </button>
+          </div>
+          <p class="muted">
+            Your key stays in this browser tab and goes only to that provider.
+          </p>
         </div>
-        <p class="muted">
-          Your key stays in this browser tab and goes only to that provider.
-        </p>
-      </details>
+      )}
     </section>
   );
 }

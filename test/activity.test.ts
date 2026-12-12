@@ -115,6 +115,57 @@ describe('the activity log', () => {
     expect(await rows(env)).toEqual([]);
   });
 
+  it('rebuilds the runs and alerts of watched tokens from the watch store', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    const real = await fetchSnapshot(env, PUMP, fixtureFetch());
+    const day = new Date().toISOString().slice(0, 10);
+    const at = new Date().toISOString();
+    const stamp = { ...real.sources.info, fetchedAt: at };
+    await env.WATCH.put(
+      `snap:${PUMP}:${day}`,
+      JSON.stringify({
+        ...real,
+        day,
+        sources: { ...real.sources, info: stamp },
+      }),
+    );
+    await env.WATCH.put(
+      `alerts:${PUMP}:${day}`,
+      JSON.stringify([
+        {
+          kind: 'holders-down',
+          before: {
+            ...stamp,
+            id: 'a',
+            value: 2,
+            label: 'Holders',
+            unit: 'count',
+          },
+          after: {
+            ...stamp,
+            id: 'b',
+            value: 1,
+            label: 'Holders',
+            unit: 'count',
+          },
+        },
+      ]),
+    );
+    const log = await rows(env);
+    expect(log.map((row) => [row.mint, row.at, row.text, row.name])).toEqual([
+      [PUMP, at, 'Holders fell', 'Sailor'],
+      [PUMP, at, 'Snapshot taken', 'Sailor'],
+    ]);
+  });
+
+  it('lists a run once when both the log and the store have it', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    await runAll(env, fixtureFetch());
+    expect(await rows(env)).toHaveLength(1);
+  });
+
   it('serves the log through the activity handler', async () => {
     const env = makeEnv();
     expect(await (await handleActivity(env)).json()).toEqual({ rows: [] });

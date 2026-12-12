@@ -11,7 +11,8 @@ import {
   type Mirror,
   type TradeList,
 } from './api';
-import { Async, SourcesMark, formatValue, useRemote, type Remote } from './ui';
+import type { Figure } from '../shared/evidence';
+import { Async, FigureValue, SourcesMark, useRemote, type Remote } from './ui';
 
 const DASH = '-';
 const SOLSCAN = 'https://solscan.io';
@@ -22,6 +23,7 @@ function Wallet({ address }: { readonly address: string }) {
       href={`${SOLSCAN}/account/${address}`}
       target="_blank"
       rel="noreferrer"
+      class="plain"
       title={address}
     >
       <code>{shortMint(address)}</code>
@@ -32,21 +34,68 @@ function Wallet({ address }: { readonly address: string }) {
 /** Time of day in UTC, with seconds so trades in one minute stay apart. */
 const clock = (iso: string): string => iso.slice(11, 19);
 
-const money = (value: number | null, unit: string): string =>
-  value === null ? DASH : formatValue(value, unit);
+/** The clock time, with the day in front when the trade is not from the day of `now`. */
+export const tradeTime = (iso: string, now: string): string =>
+  iso.slice(0, 10) === now.slice(0, 10)
+    ? clock(iso)
+    : `${new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} ${clock(iso)}`;
+
+/** How long before `now` a trade was, as one unit. */
+export function formatAgo(iso: string, now: string): string {
+  const seconds = Math.max(
+    0,
+    Math.floor((Date.parse(now) - Date.parse(iso)) / 1000),
+  );
+  if (seconds < 60) return `${String(seconds)}s ago`;
+  if (seconds < 3600) return `${String(Math.floor(seconds / 60))}m ago`;
+  if (seconds < 86400) return `${String(Math.floor(seconds / 3600))}h ago`;
+  return `${String(Math.floor(seconds / 86400))}d ago`;
+}
+
+const SUBSCRIPTS = '₀₁₂₃₄₅₆₇₈₉';
+
+const fixed = (value: number, places: number): string =>
+  value.toLocaleString('en-US', {
+    minimumFractionDigits: places,
+    maximumFractionDigits: places,
+  });
+
+/** Four significant digits, zeros included, so a column of prices lines up. Long zero runs become a subscript count. */
+export function tradePrice(value: number): string {
+  if (value === 0) return '$0';
+  if (value >= 1) return `$${fixed(value, 4)}`;
+  const [mantissa = '', exponent = '0'] = value.toExponential(3).split('e');
+  const zeros = -Number(exponent) - 1;
+  if (zeros < 4) return `$${value.toFixed(zeros + 4)}`;
+  const marks = Array.from(String(zeros), (d) => SUBSCRIPTS[Number(d)]);
+  return `$0.0${marks.join('')}${mantissa.replace('.', '')}`;
+}
+
+/** Trades shown before the table scrolls. */
+const TRADES_VISIBLE = 10;
 
 function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
   return (
     <Async remote={props.remote} what="recent trades">
-      {({ trades, source }) =>
-        trades.length === 0 ? (
+      {({ trades, source }) => {
+        const places = trades.every((t) => (t.tokens ?? 1000) >= 1000) ? 0 : 2;
+        return trades.length === 0 ? (
           <p class="muted">CoinGecko lists no recent trades for this pool.</p>
         ) : (
           <>
-            <div class="table-scroll">
+            <div
+              class={
+                trades.length > TRADES_VISIBLE
+                  ? 'table-scroll more'
+                  : 'table-scroll'
+              }
+            >
               <table class="data">
                 <thead>
                   <tr>
+                    <th scope="col" class="n">
+                      Age
+                    </th>
                     <th scope="col">Time</th>
                     <th scope="col">Side</th>
                     <th scope="col" class="n">
@@ -64,16 +113,20 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                 <tbody>
                   {trades.map((trade) => (
                     <tr key={trade.tx ?? trade.time + trade.wallet}>
+                      <td class="n muted">
+                        {formatAgo(trade.time, source.fetchedAt)}
+                      </td>
                       <td title={formatUtc(trade.time)}>
                         {trade.tx === null ? (
-                          clock(trade.time)
+                          tradeTime(trade.time, source.fetchedAt)
                         ) : (
                           <a
+                            class="plain"
                             href={`${SOLSCAN}/tx/${trade.tx}`}
                             target="_blank"
                             rel="noreferrer"
                           >
-                            {clock(trade.time)}
+                            {tradeTime(trade.time, source.fetchedAt)}
                           </a>
                         )}
                       </td>
@@ -82,9 +135,19 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                       >
                         {trade.side === 'buy' ? 'Buy' : 'Sell'}
                       </td>
-                      <td class="n">{money(trade.usd, 'USD')}</td>
-                      <td class="n">{money(trade.tokens, 'tokens')}</td>
-                      <td class="n">{money(trade.priceUsd, 'USD')}</td>
+                      <td class="n">
+                        {trade.usd === null ? DASH : `$${fixed(trade.usd, 2)}`}
+                      </td>
+                      <td class="n">
+                        {trade.tokens === null
+                          ? DASH
+                          : fixed(trade.tokens, places)}
+                      </td>
+                      <td class="n">
+                        {trade.priceUsd === null
+                          ? DASH
+                          : tradePrice(trade.priceUsd)}
+                      </td>
                       <td>
                         <Wallet address={trade.wallet} />
                       </td>
@@ -94,7 +157,11 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
               </table>
             </div>
             <p class="muted caption source-row">
-              <span>The latest {trades.length} trades in the main pool.</span>
+              <span>
+                The latest {trades.length} trades in the main pool.
+                {trades.length > TRADES_VISIBLE &&
+                  ' Scroll the table for older ones.'}
+              </span>
               <SourcesMark
                 line
                 ariaLabel="Source of the trades"
@@ -102,8 +169,8 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
               />
             </p>
           </>
-        )
-      }
+        );
+      }}
     </Async>
   );
 }
@@ -275,6 +342,44 @@ export function DetailTabs(props: {
   );
 }
 
+/** Top 10 wallets above this share of supply get a plain warning. */
+const HIGH_TOP10_PCT = 50;
+const HIGH_RULE = `High means the top 10 wallets hold more than ${String(HIGH_TOP10_PCT)}% of supply. Pool wallets are left out.`;
+
+/** GeckoTerminal does not publish its score bands, so these are ours. */
+const trustBand = (
+  score: number,
+): readonly [string, 'good' | 'warn' | 'bad'] =>
+  score >= 70
+    ? ['High', 'good']
+    : score >= 40
+      ? ['Medium', 'warn']
+      : ['Low', 'bad'];
+
+/** The ids the Safety card reads from the figures. */
+export const SAFETY_FIGURE_IDS = ['top10_holder_share_pct', 'gt_score'];
+
+/** What on the page deserves a second look, in plain words. */
+export function safetyFlags(mirror: Mirror): string[] {
+  const top10 = mirror.figures.find((f) => f.id === 'top10_holder_share_pct');
+  const gt = mirror.figures.find((f) => f.id === 'gt_score');
+  const { safety } = mirror;
+  return [
+    ...(top10 !== undefined && top10.value > HIGH_TOP10_PCT
+      ? [`The top 10 wallets hold ${top10.value.toFixed(1)}% of supply`]
+      : []),
+    ...(gt !== undefined && trustBand(gt.value)[0] === 'Low'
+      ? ['The trust score is low']
+      : []),
+    ...(safety?.mintAuthority.state === 'present'
+      ? ['The mint authority is still present']
+      : []),
+    ...(safety?.freezeAuthority.state === 'present'
+      ? ['The freeze authority is still present']
+      : []),
+  ];
+}
+
 function AuthorityState({ authority }: { readonly authority: Authority }) {
   if (authority.state === 'unknown')
     return <span class="muted">Not reported</span>;
@@ -288,32 +393,111 @@ function AuthorityState({ authority }: { readonly authority: Authority }) {
   );
 }
 
+function SafetyFigure({ figure }: { readonly figure: Figure }) {
+  const [band, tone] = trustBand(figure.value);
+  return (
+    <div class="cell" data-figure={figure.id}>
+      <dt
+        class={figure.id === 'gt_score' ? 'hint' : undefined}
+        title={
+          figure.id === 'gt_score'
+            ? "GeckoTerminal's trust score for the token, out of 100."
+            : undefined
+        }
+      >
+        {figure.id === 'gt_score'
+          ? 'GeckoTerminal trust score'
+          : 'Top 10 holder share'}
+      </dt>
+      <dd>
+        {figure.id === 'gt_score' ? (
+          <>
+            <span class="num">
+              {Math.round(figure.value)}
+              <span class="muted"> / 100</span>
+            </span>
+            <span class={`flag ${tone}`}>{band}</span>
+          </>
+        ) : (
+          <>
+            <FigureValue figure={figure} mark={false} />
+            {figure.value > HIGH_TOP10_PCT && (
+              <span class="flag bad" title={HIGH_RULE}>
+                High
+              </span>
+            )}
+          </>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 export function SafetyCard({ mirror }: { readonly mirror: Mirror }) {
   const { safety } = mirror;
-  if (safety === undefined) return null;
+  const figures = mirror.figures.filter((f) =>
+    SAFETY_FIGURE_IDS.includes(f.id),
+  );
+  if (safety === undefined && figures.length === 0) return null;
+  const neither =
+    safety?.mintAuthority.state === 'unknown' &&
+    safety.freezeAuthority.state === 'unknown';
+  const flags = safetyFlags(mirror);
+  const authoritiesKnown = safety !== undefined && !neither;
+  const known = figures.length > 0 || authoritiesKnown;
   return (
     <section class="card safety-card" aria-labelledby="safety-h">
       <h2 id="safety-h">Safety</h2>
+      {known && (
+        <p class="safety-read">
+          {flags.length === 0 ? (
+            authoritiesKnown && <span class="chip good">No flags</span>
+          ) : (
+            <span class="chip warn">
+              {flags.length} {flags.length === 1 ? 'flag' : 'flags'}
+            </span>
+          )}
+          {flags.length > 0 && <span>{flags.join('. ')}.</span>}
+        </p>
+      )}
       <dl class="pool-facts">
-        <div class="cell">
-          <dt>Mint authority</dt>
-          <dd>
-            <AuthorityState authority={safety.mintAuthority} />
-          </dd>
-        </div>
-        <div class="cell">
-          <dt>Freeze authority</dt>
-          <dd>
-            <AuthorityState authority={safety.freezeAuthority} />
-          </dd>
-        </div>
+        {figures.map((figure) => (
+          <SafetyFigure key={figure.id} figure={figure} />
+        ))}
+        {safety !== undefined && !neither && (
+          <>
+            <div class="cell">
+              <dt>Mint authority</dt>
+              <dd>
+                <AuthorityState authority={safety.mintAuthority} />
+              </dd>
+            </div>
+            <div class="cell">
+              <dt>Freeze authority</dt>
+              <dd>
+                <AuthorityState authority={safety.freezeAuthority} />
+              </dd>
+            </div>
+          </>
+        )}
       </dl>
+      {neither && (
+        <p class="muted">
+          CoinGecko does not say whether this token has a mint or freeze
+          authority.
+        </p>
+      )}
       <p class="muted caption source-row">
         <span>As reported by CoinGecko. Revoked means no one can use it.</span>
         <SourcesMark
           line
           ariaLabel="Source of the safety facts"
-          entries={[{ label: 'Safety', source: safety.source }]}
+          entries={[
+            ...(safety === undefined
+              ? []
+              : [{ label: 'Safety', source: safety.source }]),
+            ...figures.map((f) => ({ label: f.label, source: f.source })),
+          ]}
         />
       </p>
     </section>

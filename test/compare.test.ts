@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import mega from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
-import { hasTraded } from '../src/shared/rank';
+import { isLivePeer } from '../src/shared/rank';
 import { tradedRecording } from './traded';
 import poolFixture from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
 import {
   fdvBelowLiquidity,
+  hourTicks,
   niceTicks,
+  placeLabels,
   pickDefaults,
   percentSeries,
   type ComparePool,
@@ -88,7 +90,7 @@ describe('buildCompare', () => {
       result.pools.find((p) => p.address === a),
     );
     expect(
-      picked.every((p) => p && hasTraded(p) && !fdvBelowLiquidity(p)),
+      picked.every((p) => p && isLivePeer(p) && !fdvBelowLiquidity(p)),
     ).toBe(true);
     expect(charts.sort()).toEqual([OWN, ...result.selected].sort());
     expect(result.series.map((s) => s.address).sort()).toEqual(
@@ -183,7 +185,7 @@ const row = (
   createdAt: new Date(Date.UTC(2026, 0, 1)).toISOString(),
   ours: false,
   liquidity,
-  volume24h: 10,
+  volume24h: 5000,
   fdv: null,
   transactions24h: 5,
   uniqueTraders24h: null,
@@ -215,9 +217,13 @@ describe('pickDefaults', () => {
     expect(pickDefaults(pools)).toEqual(['good']);
   });
 
-  it('counts a pool with trades but no volume figure as active', () => {
-    const pools = [own, row('busy', 800, { volume24h: null })];
-    expect(pickDefaults(pools)).toEqual(['busy']);
+  it('leaves out a pool with no volume figure or under the floor', () => {
+    const pools = [
+      own,
+      row('blank', 800, { volume24h: null }),
+      row('dust', 900, { volume24h: 999 }),
+    ];
+    expect(pickDefaults(pools)).toEqual([]);
   });
 
   it('fills the rest by closeness when all sit on one side', () => {
@@ -228,8 +234,8 @@ describe('pickDefaults', () => {
   it('falls back to volume when ours has no liquidity', () => {
     const pools = [
       row('own', null, { ours: true }),
-      row('small', 5, { volume24h: 1 }),
-      row('big', 5, { volume24h: 99 }),
+      row('small', 5, { volume24h: 1500 }),
+      row('big', 5, { volume24h: 99_000 }),
     ];
     expect(pickDefaults(pools)).toEqual(['big', 'small']);
   });
@@ -279,5 +285,36 @@ describe('niceTicks', () => {
   it('still gives ticks when the range is a single value', () => {
     const ticks = niceTicks(0, 0);
     expect(ticks.length).toBeGreaterThan(1);
+  });
+});
+
+describe('hourTicks', () => {
+  const H = 3600;
+  it('lands on round hours and keeps to the maximum', () => {
+    const from = 10 * H + 900;
+    const ticks = hourTicks(from, from + 24 * H, 5);
+    expect(ticks.length).toBeLessThanOrEqual(5);
+    expect(ticks.every((t) => t % H === 0 && t >= from)).toBe(true);
+    expect((ticks[1] ?? 0) - (ticks[0] ?? 0)).toBe(6 * H);
+  });
+});
+
+describe('placeLabels', () => {
+  const box = { w: 300, h: 200 };
+  it('keeps labels off every dot and off each other', () => {
+    const dots = [
+      { x: 100, y: 100, w: 12, h: 12 },
+      { x: 110, y: 100, w: 12, h: 12 },
+    ];
+    const labels = dots.map((d) => ({
+      text: 'Peer',
+      x: d.x + 6,
+      y: d.y + 6,
+      radius: 6,
+      size: 11,
+    }));
+    const placed = placeLabels(labels, dots, [], box);
+    expect(placed).toHaveLength(2);
+    expect(placed[0]).not.toEqual(placed[1]);
   });
 });

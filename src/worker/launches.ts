@@ -33,6 +33,11 @@ export function toLaunches(body: unknown): Launch[] {
           dex,
           createdAt: str(dig(pool, 'attributes', 'pool_created_at')),
           liquidityUsd: num(dig(pool, 'attributes', 'reserve_in_usd')) ?? null,
+          // Launchpad tokens have one fixed supply, so FDV is their market cap while CoinGecko has none.
+          marketCapUsd:
+            num(dig(pool, 'attributes', 'market_cap_usd')) ??
+            num(dig(pool, 'attributes', 'fdv_usd')) ??
+            null,
           volume24hUsd:
             num(dig(pool, 'attributes', 'volume_usd', 'h24')) ?? null,
           changeH24Pct:

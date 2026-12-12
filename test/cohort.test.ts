@@ -14,7 +14,12 @@ import {
   type Row,
 } from './traded';
 import { RATE_LIMIT } from '../src/worker/cache';
-import { buildCohort, handleCohort, windowName } from '../src/worker/cohort';
+import {
+  buildCohort,
+  handleCohort,
+  parseHalf,
+  windowName,
+} from '../src/worker/cohort';
 import {
   halfWindowFor,
   HOUR_MS,
@@ -226,7 +231,7 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     );
     const active = inWindow.filter(attributesTraded);
     expect(active.length).toBeLessThan(inWindow.length);
-    const cohort = `${String(active.length)} ${dexName(token.dex)} pools that traded in the last day, launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
+    const cohort = `${String(active.length)} ${dexName(token.dex)} pools that traded at least $1,000 in the last day, launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
     expect(result.peers.value).toBe(active.length);
     expect(result.launched.value).toBe(inWindow.length);
@@ -547,5 +552,23 @@ describe('handleCohort', () => {
     expect(
       (await handleCohort(new Request(url), freshEnv(), fail)).status,
     ).toBe(502);
+  });
+});
+
+describe('parseHalf', () => {
+  it('reads whole minutes and refuses anything else', () => {
+    expect(parseHalf(null)).toBeUndefined();
+    expect(parseHalf('60')).toBe(60);
+    expect(parseHalf('0')).toBeNull();
+    expect(parseHalf('1.5')).toBeNull();
+    expect(parseHalf('99999')).toBeNull();
+    expect(parseHalf('abc')).toBeNull();
+  });
+  it('answers 400 to a bad half window', async () => {
+    const response = await handleCohort(
+      new Request(`https://x.test/api/cohort?pool=${'A'.repeat(44)}&half=-3`),
+      {} as never,
+    );
+    expect(response.status).toBe(400);
   });
 });

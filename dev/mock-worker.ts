@@ -10,30 +10,63 @@ import {
 } from '../src/shared/watch-diff';
 import { handleChart, handleMirror } from '../src/worker/mirror';
 import { handleLaunches } from '../src/worker/launches';
+import { handleSearch } from '../src/worker/search';
 import { handleHolderTrend, handleTrades } from '../src/worker/panels';
 import { handleReword } from '../src/worker/reword';
 import { handleWatch } from '../src/worker/watch';
 import { fetchSnapshot, type SeededPoint } from '../src/worker/watch-snapshot';
 import newPools from '../test/fixtures/new_pools.json';
+import searchPools from '../test/fixtures/search_pools.json';
 import { tradedRecording } from '../test/traded';
-import pumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
-import pumpInfo from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json';
-import pumpPools from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools.json';
-import pumpTrades from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/trades.json';
-import pumpTop from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders.json';
-import pumpMega from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
-import pumpPool from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
+import rawPumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
+import rawPumpInfo from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json';
+import rawPumpPools from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools.json';
+import rawPumpTrades from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/trades.json';
+import rawPumpTop from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders.json';
+import rawPumpMega from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
+import rawPumpPool from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
 import dbcInfo from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info.json';
 import dbcMega from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/megafilter.json';
 import dbcPool from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pool.json';
 import dbcPools from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools.json';
 import dbcTop from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders.json';
 
+const EXAMPLE_MINT = '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump';
+const TWO_STRANGERS_MINT = '7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump';
+
+/** Gives a recorded token the name and mint of a home example, so the preview never shows the fixture's own. */
+const rename = <T>(fixture: T, swaps: [string, string][]): T =>
+  JSON.parse(
+    swaps.reduce(
+      (text, [from, to]) => text.replaceAll(from, to),
+      JSON.stringify(fixture),
+    ),
+  ) as T;
+const heartbeat = <T>(fixture: T) =>
+  rename(fixture, [
+    ['Sailor', 'Heartbeat'],
+    ['SAILOR', 'HEARTBEAT'],
+    ['D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump', EXAMPLE_MINT],
+  ]);
+const twoStrangers = <T>(fixture: T) =>
+  rename(fixture, [
+    ['Kosmo the Corgi', 'TwoStrangers'],
+    ['KOSMO', 'TWOSTRANGERS'],
+    ['2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY', TWO_STRANGERS_MINT],
+  ]);
+const pumpHolders = heartbeat(rawPumpHolders);
+const pumpInfo = heartbeat(rawPumpInfo);
+const pumpPools = heartbeat(rawPumpPools);
+const pumpTrades = heartbeat(rawPumpTrades);
+const pumpTop = heartbeat(rawPumpTop);
+const pumpMega = heartbeat(rawPumpMega);
+const pumpPool = heartbeat(rawPumpPool);
+
 const FIXTURES: Record<string, { data: unknown }> = {
-  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info': pumpInfo,
-  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools': pumpPools,
-  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders': pumpTop,
-  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart': pumpHolders,
+  [`${EXAMPLE_MINT}/info`]: pumpInfo,
+  [`${EXAMPLE_MINT}/pools`]: pumpPools,
+  [`${EXAMPLE_MINT}/top_holders`]: pumpTop,
+  [`${EXAMPLE_MINT}/holders_chart`]: pumpHolders,
   '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy/trades': pumpTrades,
   // No recorded trades for this pool, so the Trades tab shows its empty state.
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj/trades': { data: { data: [] } },
@@ -41,7 +74,15 @@ const FIXTURES: Record<string, { data: unknown }> = {
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools': dbcPools,
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders': dbcTop,
   'solana/new_pools': newPools,
+  'search/pools': searchPools,
 };
+
+for (const part of ['info', 'pools', 'top_holders'])
+  FIXTURES[`${TWO_STRANGERS_MINT}/${part}`] = twoStrangers(
+    FIXTURES[`2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/${part}`] ?? {
+      data: {},
+    },
+  );
 
 /** A seeded random walk, newest candle first like CoinGecko, so charts have something to draw. */
 function mockCandles(url: URL): unknown {
@@ -165,15 +206,15 @@ const COHORTS: Record<
 };
 
 const MOCK_TOKENS: Record<string, { name: string; image?: string }> = {
-  D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump: {
-    name: 'Sailor',
+  [EXAMPLE_MINT]: {
+    name: 'Heartbeat',
     image: pumpInfo.data.data.attributes.image_url,
   },
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY': { name: 'Kosmo the Corgi' },
 };
 
 const MOCK_MINTS = [
-  'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
+  EXAMPLE_MINT,
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY',
 ] as const;
 
@@ -309,6 +350,8 @@ export default {
     if (pathname === '/api/holders-trend')
       return handleHolderTrend(request, env, fixtureFetch);
     if (pathname === '/api/launches') return handleLaunches(env, fixtureFetch);
+    if (pathname === '/api/search')
+      return handleSearch(request, env, fixtureFetch);
     if (pathname === '/api/activity')
       return Response.json({ rows: mockActivity() });
     if (pathname === '/api/cohort') {

@@ -3,6 +3,7 @@ import type { ActivityRow } from '../shared/activity';
 import type { Alert, Snapshot } from '../shared/watch-diff';
 import type { CompareResult } from '../shared/compare';
 import type { LaunchList } from '../shared/launches';
+import type { SearchList } from '../shared/search';
 
 export type Cluster = 'mainnet-beta' | 'devnet';
 
@@ -131,6 +132,11 @@ export interface CohortResult {
   readonly launched: Figure;
   readonly capped: boolean;
   readonly incomplete?: boolean;
+  /** The next wider half window that can be read in full, absent or null when there is none. */
+  readonly wider?: {
+    readonly halfMinutes: number;
+    readonly label: string;
+  } | null;
   readonly ranks: readonly Figure[];
   readonly medians: Readonly<Record<string, Figure>>;
   readonly owns?: Readonly<Record<string, Figure>>;
@@ -184,9 +190,11 @@ export class ApiError extends Error {
   }
 }
 
+export const NOT_FOUND = 'CoinGecko has no data for that token.';
+
 function plain(status: number): string {
   if (status === 400) return 'That request was not valid. Check the address.';
-  if (status === 404) return 'CoinGecko has no data for that token.';
+  if (status === 404) return NOT_FOUND;
   if (status === 429 || status === 503)
     return 'Too many requests right now. Wait a minute and try again.';
   return 'CoinGecko or the network did not answer. Try again in a moment.';
@@ -229,12 +237,12 @@ const q = (params: Record<string, string>): string =>
 export const getMirror = (fetchFn: typeof fetch, mint: string) =>
   request<Mirror>(fetchFn, `/api/mirror?${q({ mint })}`);
 
-/** The main pool's last 7 days as hourly candles or 30 days as 4-hour ones, null when the pool has too few candles. */
+/** The main pool's last hour or 6 hours as minute candles, 7 days as hourly or 30 days as 4-hour ones, null when the pool has too few candles. */
 export const getChart = (
   fetchFn: typeof fetch,
   mint: string,
   pool: string,
-  range: '7d' | '30d',
+  range: '1h' | '6h' | '7d' | '30d',
 ) => request<Chart | null>(fetchFn, `/api/chart?${q({ mint, pool, range })}`);
 
 export const getTrades = (fetchFn: typeof fetch, mint: string, pool: string) =>
@@ -248,10 +256,11 @@ export const getHolderTrend = (fetchFn: typeof fetch, mint: string) =>
 export const getCohort = (
   fetchFn: typeof fetch,
   pool: NonNullable<Mirror['mainPool']>,
+  half: number | null = null,
 ): Promise<CohortResult | null> =>
   request<CohortResult | null>(
     fetchFn,
-    `/api/cohort?${q({ dex: pool.dex ?? '', created: pool.createdAt ?? '', pool: pool.address })}`,
+    `/api/cohort?${q({ dex: pool.dex ?? '', created: pool.createdAt ?? '', pool: pool.address, ...(half === null ? {} : { half: String(half) }) })}`,
   ).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
@@ -262,10 +271,11 @@ export const getCompare = (
   fetchFn: typeof fetch,
   pool: string,
   peers: readonly string[] | null,
+  half: number | null = null,
 ) =>
   request<CompareResult>(
     fetchFn,
-    `/api/compare?${q(peers === null ? { pool } : { pool, peers: peers.join(',') })}`,
+    `/api/compare?${q({ pool, ...(peers === null ? {} : { peers: peers.join(',') }), ...(half === null ? {} : { half: String(half) }) })}`,
   );
 
 /** Resolves null when the mint is not on the watch list. */
@@ -280,6 +290,10 @@ export async function getWatch(
     throw error;
   }
 }
+
+/** Name or ticker search on Solana, one call per submit. */
+export const getSearch = (fetchFn: typeof fetch, query: string) =>
+  request<SearchList>(fetchFn, `/api/search?${q({ q: query })}`);
 
 export const getLaunches = (fetchFn: typeof fetch) =>
   request<LaunchList>(fetchFn, '/api/launches');

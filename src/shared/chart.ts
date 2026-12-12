@@ -44,9 +44,27 @@ export function toSeries(chart: Candles, nowSeconds: number, step: number) {
   } satisfies Series;
 }
 
-const STEP_FACTORS = [1, 2, 2.5, 5, 10];
-const AXIS_INTERVALS = 4;
+const STEP_FACTORS = [1, 2, 2.5, 5];
+const MAX_TICKS = 6;
 const AXIS_PAD = 0.06;
+
+/** Tokens in circulation, from a value figure (market cap or FDV) and the price it was struck at. */
+export const supplyOf = (
+  value: number | undefined,
+  price: number | undefined,
+) =>
+  value === undefined || price === undefined || !(price > 0) || !(value > 0)
+    ? null
+    : value / price;
+
+/** The series with every price multiplied by one factor, as market cap is price times supply. */
+export function scaleSeries(series: Series, factor: number): Series {
+  return {
+    ...series,
+    points: series.points.map(([time, close]) => [time, close * factor]),
+    ohlc: series.ohlc.map(([o, h, l]) => [o * factor, h * factor, l * factor]),
+  };
+}
 
 /** An axis that hugs the data, with round tick values inside it. */
 export function fitAxis(low: number, high: number) {
@@ -54,12 +72,18 @@ export function fitAxis(low: number, high: number) {
   const floor = low - span * AXIS_PAD;
   const bottom = low >= 0 ? Math.max(0, floor) : floor;
   const top = high + span * AXIS_PAD;
-  const raw = (top - bottom) / AXIS_INTERVALS;
-  const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step =
-    (STEP_FACTORS.find((f) => f * magnitude >= raw) ?? 10) * magnitude;
-  const ticks: number[] = [];
-  for (let k = Math.ceil(bottom / step); k * step <= top; k += 1)
-    ticks.push(k * step);
-  return { bottom, top, ticks };
+  const magnitude = 10 ** Math.floor(Math.log10((top - bottom) / MAX_TICKS));
+  const ticksAt = (step: number) => {
+    const ticks: number[] = [];
+    for (let k = Math.ceil(bottom / step); k * step <= top; k += 1)
+      ticks.push(Number((k * step).toPrecision(12)));
+    return ticks;
+  };
+  for (const scale of [magnitude, magnitude * 10]) {
+    for (const factor of STEP_FACTORS) {
+      const ticks = ticksAt(factor * scale);
+      if (ticks.length <= MAX_TICKS) return { bottom, top, ticks };
+    }
+  }
+  return { bottom, top, ticks: ticksAt((top - bottom) / 2) };
 }

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Figure, Source } from '../shared/evidence';
 import { ALERT_TEXT } from '../shared/activity';
 import { formatDate, formatUtc } from '../shared/cohort-wording';
@@ -19,7 +19,7 @@ import {
   alertDay,
   baseOf,
   lastFired,
-  percentAxis,
+  fittedAxis,
   percentFrom,
   visibleSeeded,
 } from '../shared/watch-series';
@@ -38,6 +38,11 @@ interface HistoryPoint {
 }
 
 const SHOWN_DAYS = 30;
+
+const shortDate = (iso: string) => formatDate(iso).replace(/ \d{4}$/, '');
+
+const SCHEDULE =
+  'The agent checks hourly and takes one snapshot per token per UTC day.';
 const COOLDOWN_MS = 3_600_000;
 
 const utcTime = (ms: number): string =>
@@ -126,27 +131,6 @@ function lastDays(points: readonly HistoryPoint[]): {
   return { rows, cut: points.some((p) => p.day < (rows[0]?.day ?? '')) };
 }
 
-function SourceLine({ source }: { readonly source: Source }) {
-  return (
-    <span class="source-line">
-      Source: CoinGecko{' '}
-      {source.page === undefined ? (
-        <code class="api">{source.endpoint}</code>
-      ) : (
-        <>
-          (
-          <a href={source.page} target="_blank" rel="noreferrer">
-            {source.page.includes('/pools/')
-              ? 'GeckoTerminal pool page'
-              : 'GeckoTerminal token page'}
-          </a>
-          )
-        </>
-      )}
-    </span>
-  );
-}
-
 const pct = (fraction: number) => `${String(Math.round(fraction * 100))}%`;
 
 const RULE_TEXT: Readonly<Record<AlertKind, string>> = {
@@ -158,7 +142,7 @@ const RULE_TEXT: Readonly<Record<AlertKind, string>> = {
 
 const RULE_KINDS = Object.keys(RULE_TEXT) as AlertKind[];
 
-/** One fired rule: what fired, the values either side of the rule, when and where from. */
+/** One fired rule: what fired, the values either side of the rule and when. Its source sits behind the watch's Sources. */
 function AlertCard(props: {
   readonly alert: Alert;
   readonly when: string;
@@ -186,7 +170,6 @@ function AlertCard(props: {
       <p class="alert-meta">
         <span>Rule: {RULE_TEXT[alert.kind]}</span>
         <span>{when}</span>
-        <SourceLine source={alert.after.source} />
       </p>
     </li>
   );
@@ -216,9 +199,17 @@ const movedPct = (drop: number): string =>
 const movedPoints = (rise: number): string =>
   direction(rise, `${Math.abs(Math.round(rise * 10) / 10).toFixed(1)} pts`);
 
+/** The day a move is measured against, in words. */
+function basisLabel(before: string, day: string): string {
+  const gap = (Date.parse(day) - Date.parse(before)) / 86_400_000;
+  return gap === 1 ? 'vs yesterday' : `vs ${shortDate(before)}`;
+}
+
 interface Standing {
   readonly measures: Partial<Measures>;
   readonly basis: string;
+  /** The same wording the chips and the read-out use for the move. */
+  readonly against: string;
 }
 
 /** What the rules measure now: the two newest snapshots, else the two newest holder counts. */
@@ -231,6 +222,7 @@ function standing(
     return {
       measures: measure(prev, next),
       basis: `Snapshot of ${formatDate(next.day)} against ${formatDate(prev.day)}`,
+      against: basisLabel(prev.day, next.day),
     };
   const [before, after] = points.slice(-2);
   if (before === undefined || after === undefined || before.holders.value <= 0)
@@ -241,6 +233,7 @@ function standing(
         (before.holders.value - after.holders.value) / before.holders.value,
     },
     basis: `Holder counts of ${formatDate(after.day)} against ${formatDate(before.day)}. Liquidity and wallets need two snapshots`,
+    against: basisLabel(before.day, after.day),
   };
 }
 
@@ -330,7 +323,7 @@ function Rules(props: {
                     Needs two snapshots to measure
                   </>
                 ) : (
-                  `${rule.show(value)}. Fires on ${rule.limit}`
+                  `${rule.show(value)} ${now?.against ?? ''}. Fires on ${rule.limit}`
                 )}
               </span>
               <span class={`meter ${level}`} aria-hidden="true">
@@ -383,20 +376,19 @@ function AlertList(props: {
 
 const CHART = {
   w: 800,
-  h: 340,
-  left: 68,
   right: 16,
   top: 16,
   bottom: 40,
 };
 
-const changeSuffix = (change: number | undefined) =>
-  change === undefined ? '' : ` (${signedPct(change / 100)} from first)`;
+/** Narrow cards get a shorter axis margin and a squarer plot, and the chart is drawn at its real width so its text stays readable. */
+const chartBox = (w: number) => ({
+  left: w < 520 ? 52 : 68,
+  h: Math.max(220, Math.round(w * 0.425)),
+});
 
 const percentLabel = (value: number) =>
   `${value > 0 ? '+' : ''}${String(Math.round(value))}%`;
-
-const shortDate = (iso: string) => formatDate(iso).replace(/ \d{4}$/, '');
 
 const figureOf = (row: Row, key: SeriesKey): Figure | undefined =>
   'missing' in row ? undefined : row[key];
@@ -441,13 +433,14 @@ function seriesChanges(
 /** Holders, liquidity and top 10 share as percent change from their first value on one shared axis, with alerts marked on their day. */
 function HistoryChart(props: {
   readonly rows: readonly Row[];
+  readonly w: number;
   readonly flagged: ReadonlySet<string>;
   readonly marks: readonly Mark[];
   readonly shown: readonly SeriesKey[];
   readonly active: number | null;
   readonly onActive: (index: number | null) => void;
 }) {
-  const { rows, flagged, marks, shown, active, onActive } = props;
+  const { rows, w, flagged, marks, shown, active, onActive } = props;
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   if (known.length === 0)
     return (
@@ -455,11 +448,15 @@ function HistoryChart(props: {
         No holder counts yet. The first daily snapshot draws the chart.
       </p>
     );
-  const { w, h, left, top, bottom } = CHART;
-  const drawn = shown.slice(0, 3);
-  const right = CHART.right;
+  const { top, bottom, right } = CHART;
+  const { left, h } = chartBox(w);
+  const lines = shown.filter(
+    (key) => rows.filter((row) => figureOf(row, key) !== undefined).length > 1,
+  );
+  // A series with one reading has no line to draw, so its value is shown in its chip.
+  const drawn = (lines.length > 0 ? lines : shown).slice(0, 3);
   const changes = new Map(drawn.map((key) => [key, seriesChanges(rows, key)]));
-  const scale = percentAxis(
+  const scale = fittedAxis(
     [...changes.values()].flatMap((list) => list.flatMap((n) => n ?? [])),
   );
   const plotH = h - top - bottom;
@@ -481,10 +478,11 @@ function HistoryChart(props: {
     const last = run.at(-1)?.split(',')[0] ?? '0';
     return `${run.join(' ')} ${last},${String(h - bottom)} ${first},${String(h - bottom)}`;
   };
-  const ticks = [scale.hi, (scale.hi + scale.lo) / 2, scale.lo];
   const lastKnown = known.at(-1);
   const holdersOn = drawn.includes('holders');
-  const every = Math.ceil(rows.length / 8);
+  const every = Math.ceil(
+    rows.length / Math.max(2, Math.floor((w - left - right) / 80)),
+  );
   const dated = rows.flatMap((row, i) =>
     (rows.length - 1 - i) % every === 0 ? [{ day: row.day, i }] : [],
   );
@@ -541,14 +539,14 @@ function HistoryChart(props: {
           height={plotH}
         />
       )}
-      {[0, 0.5, 1].map((t) => (
+      {scale.ticks.map((tick) => (
         <line
-          key={t}
+          key={tick}
           class="grid-line"
           x1={left}
           x2={w - right}
-          y1={top + t * plotH}
-          y2={top + t * plotH}
+          y1={yOf(tick)}
+          y2={yOf(tick)}
         />
       ))}
       {scale.lo < 0 && scale.hi > 0 && (
@@ -560,12 +558,12 @@ function HistoryChart(props: {
           y2={yOf(0)}
         />
       )}
-      {ticks.map((tick, t) => (
+      {scale.ticks.map((tick) => (
         <text
           key={tick}
           class="axis axis-y"
           x={left - 8}
-          y={top + (t / 2) * plotH + 4}
+          y={yOf(tick) + 4}
           text-anchor="end"
         >
           {percentLabel(tick)}
@@ -627,7 +625,7 @@ function HistoryChart(props: {
             >
               <title>
                 {formatDate(row.day)}: {formatFigure(figure)}
-                {changeSuffix(changes.get(key)?.[i])}
+                {sinceSuffix(known, key, row.day)}
               </title>
             </circle>
           );
@@ -694,13 +692,16 @@ function Legend(props: {
     ['seeded', "Seeded day, from CoinGecko's holders chart"],
     ['flagged', 'Day a rule would have fired'],
     ['live', 'Alert that fired on a live snapshot'],
+    ['replayed', 'Replay: a rule would have fired on this day'],
   ];
   const present = (kind: string) =>
     kind === 'flagged'
       ? known.some((row) => flagged.has(row.day))
       : kind === 'live'
         ? marks.some((mark) => mark.kind === 'live')
-        : known.some((row) => (kind === 'seeded') === row.seeded);
+        : kind === 'replayed'
+          ? marks.some((mark) => mark.kind === 'replay')
+          : known.some((row) => (kind === 'seeded') === row.seeded);
   return (
     <ul class="legend">
       {items
@@ -722,7 +723,39 @@ const changeText = (key: SeriesKey, now: number, before: number): string =>
       ? ''
       : signedPct((now - before) / before);
 
-/** One toggle per series that carries its latest value and its move since the previous point. */
+/** A point's own reading time, so a snapshot is not mistaken for the live figures beside the chart. */
+const takenAt = (point: HistoryPoint): string =>
+  point.seeded
+    ? `${shortDate(point.day)}, daily chart`
+    : `${shortDate(point.day)} at ${point.holders.source.fetchedAt.slice(11, 16)} UTC`;
+
+/** The move of a series on a day since its previous reading, with the day it is measured against. */
+function sinceText(
+  points: readonly HistoryPoint[],
+  key: SeriesKey,
+  day: string,
+): string {
+  const own = points.filter((point) => point[key] !== undefined);
+  const at = own.findIndex((point) => point.day === day);
+  const previous = own[at - 1];
+  const now = own[at]?.[key]?.value;
+  const before = previous?.[key]?.value;
+  if (previous === undefined || now === undefined || before === undefined)
+    return '';
+  const change = changeText(key, now, before);
+  return change === '' ? '' : `${change} ${basisLabel(previous.day, day)}`;
+}
+
+const sinceSuffix = (
+  points: readonly HistoryPoint[],
+  key: SeriesKey,
+  day: string,
+): string => {
+  const text = sinceText(points, key, day);
+  return text === '' ? '' : ` (${text})`;
+};
+
+/** One toggle per series that carries its latest value, when it was read and its move since the previous reading. */
 function SeriesChips(props: {
   readonly known: readonly HistoryPoint[];
   readonly shown: readonly SeriesKey[];
@@ -732,11 +765,11 @@ function SeriesChips(props: {
   return (
     <div class="series-chips" role="group" aria-label="Series on the chart">
       {SERIES.flatMap(({ key, label }) => {
-        const values = known.flatMap((point) => point[key] ?? []);
-        const latest = values.at(-1);
-        if (latest === undefined) return [];
+        const own = known.filter((point) => point[key] !== undefined);
+        const point = own.at(-1);
+        const latest = point?.[key];
+        if (point === undefined || latest === undefined) return [];
         const on = shown.includes(key);
-        const previous = values.at(-2);
         return (
           <button
             key={key}
@@ -751,11 +784,12 @@ function SeriesChips(props: {
             <span class={`swatch-line ${key}`} aria-hidden="true" />
             <span class="s-label">{label}</span>
             <span class="s-value">{formatFigure(latest)}</span>
-            {previous !== undefined && (
-              <span class="s-change">
-                {changeText(key, latest.value, previous.value)}
-              </span>
-            )}
+            <span class="s-at">{takenAt(point)}</span>
+            <span class="s-change">
+              {own.length > 1
+                ? sinceText(known, key, point.day)
+                : 'first reading, no line yet'}
+            </span>
           </button>
         );
       })}
@@ -768,9 +802,9 @@ function Readout(props: {
   readonly row: Row | undefined;
   readonly marks: readonly Mark[];
   readonly hovered: boolean;
-  readonly change: (key: SeriesKey, figure: Figure) => number | undefined;
+  readonly points: readonly HistoryPoint[];
 }) {
-  const { row, marks, hovered, change } = props;
+  const { row, marks, hovered, points } = props;
   if (row === undefined) return <div id="history-readout" class="readout" />;
   return (
     <div id="history-readout" class="readout" aria-live="polite">
@@ -789,12 +823,16 @@ function Readout(props: {
                     <span class={`swatch-line ${key}`} aria-hidden="true" />
                     {label} <FigureValue figure={figure} />
                     <span class="muted small">
-                      {changeSuffix(change(key, figure))}
+                      {sinceText(points, key, row.day)}
                     </span>
                   </span>,
                 ];
           })}
-          {row.seeded && <span class="tag">seeded day</span>}
+          <span class="tag">
+            {row.seeded
+              ? 'seeded day, daily chart'
+              : `snapshot at ${row.holders.source.fetchedAt.slice(11, 16)} UTC`}
+          </span>
         </>
       )}
       {marks
@@ -823,6 +861,22 @@ function HolderHistory({
   const { rows, cut } = lastDays(points);
   const [hidden, setHidden] = useState<readonly SeriesKey[]>([]);
   const [hover, setHover] = useState<number | null>(null);
+  const [width, setWidth] = useState(CHART.w);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const read = () => {
+      if (el.clientWidth > 0)
+        setWidth(Math.min(CHART.w, Math.max(280, Math.round(el.clientWidth))));
+    };
+    read();
+    const watcher = new ResizeObserver(read);
+    watcher.observe(el);
+    return () => {
+      watcher.disconnect();
+    };
+  }, []);
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   const present = SERIES.filter(({ key }) =>
     known.some((point) => point[key] !== undefined),
@@ -834,8 +888,9 @@ function HolderHistory({
     <>
       <h3>History by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
       <p class="muted small">
-        Each line shows the percent change from its first value on one shared
-        axis. The values behind it are in the read-out and the table.
+        Each line is drawn as percent change from its first value, on one axis
+        fitted to the data. Every figure is a snapshot with its time. The
+        read-out and the table hold the values.
       </p>
       <SeriesChips
         known={known}
@@ -846,9 +901,10 @@ function HolderHistory({
           );
         }}
       />
-      <div class="chart-scroll">
+      <div class="chart-scroll" ref={box}>
         <HistoryChart
           rows={rows}
+          w={width}
           flagged={flagged}
           marks={marks}
           shown={shown}
@@ -860,12 +916,7 @@ function HolderHistory({
         row={rows[index]}
         marks={marks}
         hovered={hover !== null}
-        change={(key, figure) =>
-          percentFrom(
-            baseOf(rows.map((row) => figureOf(row, key)?.value)),
-            figure.value,
-          )
-        }
+        points={known}
       />
       <Legend rows={rows} flagged={flagged} marks={marks} />
       {rows.some((row) => 'seeded' in row && row.seeded) && (
@@ -898,9 +949,20 @@ function HolderHistory({
               <li key={row.day} class={row.seeded ? 'seeded' : ''}>
                 <span class="day">{formatDate(row.day)}</span>
                 <span class="values">
-                  <FigureValue figure={row.holders} />
-                  {row.liquidity && <FigureValue figure={row.liquidity} />}
-                  {row.top10 && <FigureValue figure={row.top10} />}
+                  {SERIES.filter(({ key }) => present.includes(key)).map(
+                    ({ key, label }) => {
+                      const figure = row[key];
+                      return (
+                        <span key={key} class="cell" data-label={label}>
+                          {figure === undefined ? (
+                            <span class="muted">seeded day, holders only</span>
+                          ) : (
+                            <FigureValue figure={figure} />
+                          )}
+                        </span>
+                      );
+                    },
+                  )}
                 </span>
                 <span class="tag">
                   {row.seeded
@@ -928,6 +990,14 @@ function watchSources(data: WatchData): { label: string; source: Source }[] {
         ]
       : []),
     ...(seed ? [{ label: 'Seeded holders', source: seed.holders.source }] : []),
+    ...data.alerts.map((alert) => ({
+      label: `Alert, ${ALERT_TEXT[alert.kind]}`,
+      source: alert.after.source,
+    })),
+    ...replays(data).map(({ alert }) => ({
+      label: `Replay, ${ALERT_TEXT[alert.kind]}`,
+      source: alert.after.source,
+    })),
   ];
 }
 
@@ -980,7 +1050,7 @@ function AgentStrip(props: {
           ] as [string, string],
         ]
       : []),
-    ['Next run', nextRun(last?.day, new Date())],
+    ['Next snapshot', nextRun(last?.day, new Date())],
   ];
   return (
     <div class="agent-strip">
@@ -1067,8 +1137,8 @@ export function WatchView(props: {
           data === null ? (
             <>
               <p>
-                The agent takes one snapshot a day and raises an alert when
-                liquidity, holders or the biggest wallets move sharply.
+                The agent raises an alert when liquidity, holders or the biggest
+                wallets move sharply.
               </p>
               <button
                 type="button"
@@ -1083,8 +1153,8 @@ export function WatchView(props: {
               <details class="note">
                 <summary>How the watch works</summary>
                 <p>
-                  Each snapshot is compared with the latest stored one. Check
-                  now runs at most once an hour per token.
+                  {SCHEDULE} Each snapshot is compared with the latest stored
+                  one. Check now runs at most once an hour per token.
                 </p>
               </details>
             </>
@@ -1132,8 +1202,7 @@ export function WatchView(props: {
                   <details class="note">
                     <summary>How the watch works</summary>
                     <p>
-                      The watch takes one snapshot a day. Check now runs at most
-                      once an hour per token.
+                      {SCHEDULE} Check now runs at most once an hour per token.
                     </p>
                     <p>
                       Alerts also appear in the agent activity list on the home

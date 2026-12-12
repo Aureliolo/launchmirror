@@ -29,6 +29,9 @@ describe('launches', () => {
       name: expect.any(String) as string,
       dex: 'pump-fun',
     });
+    expect(launches.every((l) => typeof l.marketCapUsd === 'number')).toBe(
+      true,
+    );
     const times = launches.map((l) => l.createdAt ?? '');
     expect(times).toEqual([...times].sort().reverse());
   });

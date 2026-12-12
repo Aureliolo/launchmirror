@@ -129,6 +129,34 @@ export async function runAll(
   return { ok, failed };
 }
 
+const HOME_MINTS = 5;
+const HOME_DAYS = 3;
+
+/** The latest runs and alerts of the newest watched tokens, read from the keys the token watch panel reads. */
+export async function storedActivity(env: WatchEnv): Promise<ActivityRow[]> {
+  const mints = (await readList(env)).slice(-HOME_MINTS);
+  const days = recentDays().slice(-HOME_DAYS);
+  const runs = await Promise.all(
+    mints.flatMap((mint) =>
+      days.map(async (day) => {
+        const [snapshot, alerts] = await Promise.all([
+          env.WATCH.get<Snapshot>(snapKey(mint, day), 'json'),
+          env.WATCH.get<Alert[]>(alertsKey(mint, day), 'json'),
+        ]);
+        return snapshot === null
+          ? []
+          : activityRows(
+              mint,
+              snapshot.sources.info.fetchedAt,
+              alerts ?? [],
+              snapshot,
+            ).toReversed();
+      }),
+    ),
+  );
+  return runs.flat();
+}
+
 const error = (message: string, status: number): Response =>
   Response.json({ error: message }, { status });
 

@@ -7,14 +7,31 @@ export function medianOf(values: readonly number[]): number | null {
   return sorted.length % 2 === 1 ? hi : ((sorted[mid - 1] ?? 0) + hi) / 2;
 }
 
-/** Whether a pool had any trade in the last day, the test for a peer worth ranking against. */
-/** Fewest active peers a rank or a side-by-side comparison needs. */
+/** Fewest live peers a rank or a side-by-side comparison needs. */
 export const MIN_ACTIVE_PEERS = 3;
 
-export const hasTraded = (pool: {
-  readonly transactions24h?: number | null | undefined;
+/** A pool trading less than this in a day is dust, and a rank against it says nothing. */
+export const MIN_LIVE_VOLUME_USD = 1000;
+
+/** Whether a pool is live enough to rank against. */
+export const isLivePeer = (pool: {
   readonly volume24h?: number | null | undefined;
-}): boolean => (pool.transactions24h ?? 0) > 0 || (pool.volume24h ?? 0) > 0;
+}): boolean => (pool.volume24h ?? 0) >= MIN_LIVE_VOLUME_USD;
+
+/** Where a value sits on a strip from 0 (lowest) to 1 (highest), on a log axis when every value is positive and the metric is not a signed change. */
+export function stripAxis(
+  values: readonly number[],
+  signed: boolean,
+): (value: number) => number {
+  const log = !signed && values.every((v) => v > 0);
+  const scale = (v: number) => (log ? Math.log10(v) : v);
+  const [lo, hi] = [
+    Math.min(...values.map(scale)),
+    Math.max(...values.map(scale)),
+  ];
+  return (value) =>
+    hi === lo ? 0.5 : Math.min(1, Math.max(0, (scale(value) - lo) / (hi - lo)));
+}
 
 /**
  * Position of value among peers, 1 being the highest, and the field size

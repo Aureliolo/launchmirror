@@ -138,25 +138,18 @@ export async function rewriteOnSite(
     const body = (await response.json().catch(() => null)) as {
       reply?: unknown;
       model?: unknown;
-      error?: unknown;
     } | null;
     if (
       !response.ok ||
       typeof body?.reply !== 'string' ||
       typeof body.model !== 'string'
     ) {
-      const why = typeof body?.error === 'string' ? body.error : 'unavailable';
-      return templateResult(draft, ledger, `The site's AI is ${why}.`);
+      return templateResult(draft, ledger, '');
     }
-    const checked = checkReply(
-      draft,
-      ledger,
-      body.reply,
-      `${body.model} on Cloudflare Workers AI`,
-    );
-    // A rejected reply of the site's own model is not the visitor's concern, so it carries no reason to show.
+    const checked = checkReply(draft, ledger, body.reply, body.model);
+    // The site's own model failing is not the visitor's concern, so no failure of it carries a reason to show.
     return checked.source === 'llm' ? checked : { ...checked, reason: '' };
   } catch {
-    return templateResult(draft, ledger, "The site's AI did not answer.");
+    return templateResult(draft, ledger, '');
   }
 }

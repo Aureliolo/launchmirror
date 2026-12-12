@@ -38,8 +38,7 @@ const request = (fetchFn: ReturnType<typeof vi.fn>) => ({
 });
 
 const opening = 'Sailor is steady. Liquidity sits at {fig:liquidity_usd}.';
-const withOpening = (line: string) =>
-  [line, ...draft.lines.slice(1)].join('\n');
+const withOpening = (line: string) => [line, ...draft.lines].join('\n');
 const good = withOpening(opening);
 
 describe('rewriteDraft', () => {
@@ -66,7 +65,7 @@ describe('rewriteDraft', () => {
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') {
-      expect(result.reason).toContain('after the opening');
+      expect(result.reason).toContain('every draft line');
     }
   });
 

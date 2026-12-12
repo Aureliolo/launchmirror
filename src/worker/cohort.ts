@@ -2,7 +2,8 @@ import { poolPage, type Figure, type Source } from '../shared/evidence';
 import { dexName } from '../shared/format';
 import {
   MIN_ACTIVE_PEERS,
-  hasTraded,
+  MIN_LIVE_VOLUME_USD,
+  isLivePeer,
   medianOf,
   rankAmong,
 } from '../shared/rank';
@@ -42,6 +43,13 @@ export interface CohortResult {
   readonly incomplete: boolean;
   /** Where the token's own values came from. Each rank figure's source is the peer list. */
   readonly ownSource: Source;
+  /** The half window, in minutes, the peers were read from. */
+  readonly halfMinutes: number;
+  /** The next wider half window that can still be read in full, or null when there is none. */
+  readonly wider: {
+    readonly halfMinutes: number;
+    readonly label: string;
+  } | null;
   /** Empty when the cohort is too small to rank. */
   readonly ranks: readonly Figure[];
   /** The peers' median for each rank, keyed by the rank figure id. */
@@ -120,10 +128,20 @@ function describe(
   halfMinutes: number,
   truncated: boolean,
 ): string {
-  const what = `${dexName(dex)} pools that traded in the last day, launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  const what = `${dexName(dex)} pools that traded at least $${MIN_LIVE_VOLUME_USD.toLocaleString('en-US')} in the last day, launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
   return truncated
     ? `the newest ${String(count)} of the ${what}`
     : `${String(count)} ${what}`;
+}
+
+const WIDER_HALF_WINDOWS = [10, 60, 240, MAX_HALF_WINDOW_MINUTES] as const;
+
+/** The next half window up the ladder, or null when the read already hit its page cap or the ladder's end. */
+function widerWindow(half: number, capped: boolean): CohortResult['wider'] {
+  const next = WIDER_HALF_WINDOWS.find((minutes) => minutes > half);
+  return capped || next === undefined
+    ? null
+    : { halfMinutes: next, label: windowName(next) };
 }
 
 export interface PeerSet {
@@ -145,7 +163,7 @@ export interface PeerSet {
  * Peers are pools on the token's own dex created within a window either side
  * of the token's pool with at least $1,000 liquidity. The window starts at 12
  * hours and narrows to what the page cap can read in full, down to 1 minute.
- * The dex and creation time come from the pool, not the caller. The API
+ * A caller can name a wider half window, which is read as it is. The dex and creation time come from the pool, not the caller. The API
  * measures the window from its own now, so each page reads the clock again to
  * keep the same absolute window while paging.
  */
@@ -154,6 +172,7 @@ export async function readPeerSet(
   poolAddress: string,
   fetchFn: typeof fetch = fetch,
   clock: () => Date = () => new Date(),
+  askedHalf?: number,
 ): Promise<PeerSet> {
   if (!ADDRESS.test(poolAddress))
     throw new RangeError('pool is not a Solana address');
@@ -188,8 +207,12 @@ export async function readPeerSet(
   };
 
   // The widest window's newest page is far from the token, so the density is re-read near it.
-  let half = MAX_HALF_WINDOW_MINUTES;
-  for (let refine = 0; refine < MAX_REFINES; refine += 1) {
+  let half = askedHalf ?? MAX_HALF_WINDOW_MINUTES;
+  for (
+    let refine = 0;
+    askedHalf === undefined && refine < MAX_REFINES;
+    refine += 1
+  ) {
     const first = await readPage(half, 1);
     if (first.length < PAGE_SIZE) break;
     const next = halfWindowFor(first.map((p) => p.createdAtMs));
@@ -247,8 +270,9 @@ export async function buildCohort(
   poolAddress: string,
   fetchFn: typeof fetch = fetch,
   clock: () => Date = () => new Date(),
+  askedHalf?: number,
 ): Promise<CohortResult> {
-  const set = await readPeerSet(env, poolAddress, fetchFn, clock);
+  const set = await readPeerSet(env, poolAddress, fetchFn, clock, askedHalf);
   const {
     own: ownPool,
     dex,
@@ -260,7 +284,7 @@ export async function buildCohort(
   } = set;
   const half = set.halfMinutes;
   const launchedList = set.peers;
-  const peerList = launchedList.filter((p) => hasTraded(p.values));
+  const peerList = launchedList.filter((p) => isLivePeer(p.values));
   const own = { endpoint: set.ownEndpoint, fetchedAt: set.ownFetchedAt };
   const ranks: Figure[] = [];
   const medians: Record<string, Figure> = {};
@@ -332,6 +356,8 @@ export async function buildCohort(
       fetchedAt: own.fetchedAt,
       page: source.page,
     },
+    halfMinutes: half,
+    wider: widerWindow(half, truncated || missesToken),
     ranks,
     medians,
     owns,
@@ -340,19 +366,36 @@ export async function buildCohort(
   };
 }
 
+/** A caller's half window in whole minutes: undefined when none is asked for, null when it is not a usable one. */
+export function parseHalf(text: string | null): number | undefined | null {
+  if (text === null) return undefined;
+  const minutes = Number(text);
+  return Number.isInteger(minutes) &&
+    minutes >= 1 &&
+    minutes <= MAX_HALF_WINDOW_MINUTES
+    ? minutes
+    : null;
+}
+
 export async function handleCohort(
   request: Request,
   env: CohortEnv,
   fetchFn: typeof fetch = fetch,
 ): Promise<Response> {
-  const pool = new URL(request.url).searchParams.get('pool');
+  const params = new URL(request.url).searchParams;
+  const pool = params.get('pool');
   if (!pool || !ADDRESS.test(pool))
     return Response.json({ error: 'pool is required' }, { status: 400 });
+  const half = parseHalf(params.get('half'));
+  if (half === null)
+    return Response.json({ error: 'half is not a window' }, { status: 400 });
   const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
   if (!withinRateLimit(ip))
     return Response.json({ error: 'rate limited' }, { status: 429 });
   try {
-    return Response.json(await buildCohort(env, pool, fetchFn));
+    return Response.json(
+      await buildCohort(env, pool, fetchFn, undefined, half),
+    );
   } catch (error) {
     if (error instanceof CoinGeckoError && error.status === 404)
       return Response.json({ error: 'pool not found' }, { status: 404 });

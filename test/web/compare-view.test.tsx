@@ -6,6 +6,8 @@ import type { ComparePool, CompareResult } from '../../src/shared/compare';
 import type { Mirror } from '../../src/web/api';
 import { CompareView } from '../../src/web/compare-view';
 
+vi.stubGlobal('IntersectionObserver', undefined);
+
 const POOL = 'OurPool11111111111111111111111111111111111';
 const mirror = {
   mint: 'OurMint',
@@ -57,12 +59,12 @@ const seriesOf = (address: string, end: number) => ({
 });
 
 const pools = [
-  pool(POOL, 'Sailor / SOL', 900, 4000, true),
+  pool(POOL, 'Sailor / SOL', 1900, 4000, true),
   pool('PeerBig', 'Big / SOL', 5000, 20000),
-  pool('PeerMid', 'Mid / SOL', 400, 3000),
+  pool('PeerMid', 'Mid / SOL', 1400, 3000),
   pool('PeerLow', 'Low / SOL', 50, 1500),
   pool('PeerIdle', 'Idle / SOL', 0, 1200),
-  pool('PeerFresh', 'Fresh / SOL', 700, 2200),
+  pool('PeerFresh', 'Fresh / SOL', 1700, 2200),
 ];
 
 const result = (selected: string[]): CompareResult => ({
@@ -164,7 +166,7 @@ describe('the side-by-side table', () => {
       [...(volume?.querySelectorAll('td') ?? [])]
         .slice(0, 4)
         .map((c) => text(c.querySelector('.num'))),
-    ).toEqual(['$900', '$5k', '$700', '$400']);
+    ).toEqual(['$1.9k', '$5k', '$1.7k', '$1.4k']);
     expect(volume?.querySelectorAll('.fill')).toHaveLength(4);
   });
 
@@ -173,9 +175,9 @@ describe('the side-by-side table', () => {
     const volume = el.querySelectorAll('.cmp-table tbody tr')[1];
     const cells = [...(volume?.querySelectorAll('td') ?? [])];
     expect(text(cells[1])).toContain('Best of these');
-    expect(text(cells[1])).toContain('#1 of 6');
+    expect(text(cells[1])).toContain('#1 of 4');
     expect(text(cells[0])).not.toContain('Best of these');
-    expect(text(cells[0])).toContain('#2 of 6');
+    expect(text(cells[0])).toContain('#2 of 4');
     const same = el.querySelectorAll('.cmp-table tbody tr')[2];
     expect(text(same)).not.toContain('Best of these');
   });
@@ -213,7 +215,7 @@ describe('swapping peers', () => {
     const { fetchFn, asked } = live();
     const el = await open(fetchFn);
     await click(
-      el.querySelector('button[aria-label="Swap Fresh for another peer"]'),
+      el.querySelector('button[aria-label="Change Fresh for another peer"]'),
     );
     const search = el.querySelector<HTMLInputElement>('input[type=search]');
     if (!search) throw new Error('missing search field');
@@ -259,7 +261,7 @@ describe('swapping peers', () => {
     const { fetchFn, asked } = live();
     const el = await open(fetchFn);
     await click(
-      el.querySelector('button[aria-label="Swap Big for another peer"]'),
+      el.querySelector('button[aria-label="Change Big for another peer"]'),
     );
     expect(el.querySelector('.swapper')).not.toBeNull();
     await click(
@@ -272,6 +274,25 @@ describe('swapping peers', () => {
   });
 });
 
+describe('peer images', () => {
+  it('shows the CoinGecko image for a peer and an initial when there is none', async () => {
+    const withImage = (p: ComparePool) =>
+      p.address === 'PeerBig' ? { ...p, image: 'https://img.test/big.png' } : p;
+    const { fetchFn } = server((peers) => ({
+      ...result(peers ?? defaults),
+      pools: pools.map(withImage),
+    }));
+    const el = await open(fetchFn);
+    const heads = [...el.querySelectorAll('.cmp-table thead th')];
+    const big = heads.find((h) => text(h).includes('Big'));
+    const fresh = heads.find((h) => text(h).includes('Fresh'));
+    expect(big?.querySelector('img.avatar')?.getAttribute('src')).toBe(
+      'https://img.test/big.png',
+    );
+    expect(fresh?.querySelector('img.avatar')).toBeNull();
+  });
+});
+
 describe('the overlaid chart', () => {
   it('draws one line per compared pool with a legend of the same names', async () => {
     const el = await open(live().fetchFn);
@@ -279,13 +300,13 @@ describe('the overlaid chart', () => {
     expect(chart?.querySelectorAll('path.line')).toHaveLength(4);
     expect(chart?.querySelectorAll('path.line.ours')).toHaveLength(1);
     const legend = [...el.querySelectorAll('.legend li')].map(text);
-    expect(legend.map((l) => l.replace(/[+-][\d.]+% over 24h$/, ''))).toEqual([
+    expect(legend.map((l) => l.replace(/[+-][\d.]+% 24h$/, ''))).toEqual([
       'Sailor',
       'Big',
       'Fresh',
       'Mid',
     ]);
-    expect(legend[1]).toContain('-60.0% over 24h');
+    expect(legend[1]).toContain('-2.5% 24h');
     expect(chart?.querySelectorAll('text.axis').length).toBeGreaterThan(5);
   });
 
@@ -333,7 +354,7 @@ describe('the peer scatter', () => {
       '1 pool has no 24h volume and sit on the marked row',
     );
     expect(scatter?.getAttribute('aria-label')).toContain(
-      'Ours: $4k liquidity, $900 volume',
+      'Ours: $4k liquidity, $1.9k volume',
     );
   });
 
@@ -391,7 +412,7 @@ describe('the swap list', () => {
     }));
     const el = await open(fetchFn);
     await click(
-      el.querySelector('button[aria-label="Swap Fresh for another peer"]'),
+      el.querySelector('button[aria-label="Change Fresh for another peer"]'),
     );
     const rows = [...el.querySelectorAll('.swap-list button')];
     const flagged = rows.filter((b) => text(b).includes('FDV below liquidity'));
@@ -422,7 +443,7 @@ describe('the table details', () => {
 });
 
 describe('a set too small to compare', () => {
-  it('shows a notice and no table', async () => {
+  it('shows nothing, since the cohort notice covers it', async () => {
     const { fetchFn } = server(() => ({
       ...result([]),
       status: 'too_small',
@@ -434,7 +455,9 @@ describe('a set too small to compare', () => {
     await act(() => {
       render(<CompareView mirror={mirror} fetchFn={fetchFn} />, el);
     });
-    await until(() => el.querySelector('.notice') !== null);
+    await until(() => vi.mocked(fetchFn).mock.calls.length > 0);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(el.querySelector('table')).toBeNull();
+    expect(el.querySelector('.compare-card')).toBeNull();
   });
 });

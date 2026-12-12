@@ -1,12 +1,38 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { formatUtc } from '../shared/cohort-wording';
-import { fitAxis, toSeries, type Series } from '../shared/chart';
+import {
+  fitAxis,
+  scaleSeries,
+  supplyOf,
+  toSeries,
+  type Series,
+} from '../shared/chart';
 import { getChart, type Mirror } from './api';
 import { Change, formatValue, fullValue, SourcesMark, useRemote } from './ui';
 
-type Range = '24h' | '7d' | '30d';
+type Range = '1h' | '6h' | '24h' | '7d' | '30d';
+type Remote = Exclude<Range, '24h'>;
 type Mode = 'line' | 'candles';
+type Metric = 'price' | 'cap';
+
+const METRICS: Readonly<Record<Metric, string>> = {
+  price: 'Price',
+  cap: 'Market cap',
+};
+
+const WEEK_SECONDS = 7 * 86_400;
+
+/** Minute candles only help a token young enough to have a short history. */
+export function rangesFor(
+  createdAt: string | null | undefined,
+  nowSeconds: number,
+): readonly Range[] {
+  const born = createdAt ? Date.parse(createdAt) / 1000 : Number.NaN;
+  return nowSeconds - born < WEEK_SECONDS
+    ? ['1h', '6h', '24h', '7d', '30d']
+    : ['24h', '7d', '30d'];
+}
 
 const RANGES: Readonly<
   Record<
@@ -21,6 +47,22 @@ const RANGES: Readonly<
     }
   >
 > = {
+  '1h': {
+    name: '1 hour',
+    candle: '1-minute',
+    words: 'the last hour',
+    interval: '1m',
+    caption: '1-minute candles from the main pool, times in UTC.',
+    step: 60,
+  },
+  '6h': {
+    name: '6 hour',
+    candle: '5-minute',
+    words: 'the last 6 hours',
+    interval: '5m',
+    caption: '5-minute candles from the main pool, times in UTC.',
+    step: 300,
+  },
   '24h': {
     name: '24 hour',
     candle: '15-minute',
@@ -53,12 +95,14 @@ const MODES: Readonly<Record<Mode, string>> = {
 };
 
 const TIME_STEPS = [
-  3600, 7200, 10_800, 14_400, 21_600, 43_200, 86_400, 172_800, 345_600,
+  300, 600, 900, 1800, 3600, 7200, 10_800, 14_400, 21_600, 43_200, 86_400,
+  172_800, 345_600,
 ];
 const MIN_TICK_GAP = 96;
 const FALLBACK_WIDTH = 720;
 const PAD = { top: 12, left: 8, axis: 40, gap: 12 };
-const VOLUME_HEIGHT = 72;
+const VOLUME_HEIGHT = 110;
+const VOLUME_LABEL = 18;
 const MIN_PLOT = 160;
 const TIP = { width: 196, height: 84 };
 const LABEL_CHAR = 7.6;
@@ -122,10 +166,11 @@ function PriceChart(props: {
   readonly series: Series;
   readonly range: Range;
   readonly mode: Mode;
+  readonly metric: Metric;
   readonly width: number;
   readonly height: number;
 }) {
-  const { series, range, mode, width: W, height: boxHeight } = props;
+  const { series, range, mode, metric, width: W, height: boxHeight } = props;
   const { points, volumes, ohlc, real } = series;
   const [hover, setHover] = useState<number | null>(null);
   const [first, last] = [points[0], points[points.length - 1]];
@@ -137,14 +182,19 @@ function PriceChart(props: {
     ),
     Math.max(...(candles ? ohlc.map(([, h]) => h) : points.map(([, c]) => c))),
   ];
-  const { bottom, top, ticks } = fitAxis(low, high);
+  const fitted = fitAxis(low, high);
+  const { bottom, top } = fitted;
+  const ticks = fitted.ticks.filter(
+    (value, i, all) => i === 0 || usd(value) !== usd(all[i - 1] ?? value),
+  );
   const labelWidth =
     Math.max(...ticks.map((value) => usd(value).length)) * LABEL_CHAR + 14;
   const topVolume = Math.max(0, ...volumes);
   const volumeHeight = topVolume > 0 ? VOLUME_HEIGHT : 0;
-  const priceHeight = plotHeight(W, boxHeight, volumeHeight);
+  const volumeRow = volumeHeight > 0 ? VOLUME_LABEL : 0;
+  const priceHeight = plotHeight(W, boxHeight, volumeHeight + volumeRow);
   const priceBottom = PAD.top + priceHeight;
-  const volumeTop = priceBottom + PAD.gap;
+  const volumeTop = priceBottom + PAD.gap + volumeRow;
   const H = volumeTop + volumeHeight + PAD.axis;
   const plotW = W - PAD.left - labelWidth;
   const x = (time: number) =>
@@ -161,10 +211,9 @@ function PriceChart(props: {
   const traded = points.slice(0, real);
   const line = path(traded);
   const carried = real < points.length ? path(points.slice(real - 1)) : null;
-  const area = `${path(points)} L${x(last[0]).toFixed(1)} ${String(priceBottom)} L${x(first[0]).toFixed(1)} ${String(priceBottom)} Z`;
   const direction = last[1] >= first[1] ? 'up' : 'down';
   const slot = plotW / points.length;
-  const barWidth = Math.max(1, slot * 0.7);
+  const barWidth = Math.min(16, Math.max(1, slot * 0.7));
   const marks = timeTicks(first[0], last[0], plotW);
   const at = hover === null ? undefined : points[hover];
   const move = (clientX: number, svg: SVGSVGElement) => {
@@ -189,7 +238,7 @@ function PriceChart(props: {
       viewBox={`0 0 ${String(W)} ${String(H)}`}
       role="img"
       tabIndex={0}
-      aria-label={`Price over ${RANGES[range].words}, from ${usd(first[1])} to ${usd(last[1])}, low ${usd(low)}, high ${usd(high)}`}
+      aria-label={`${METRICS[metric]} over ${RANGES[range].words}, from ${usd(first[1])} to ${usd(last[1])}, low ${usd(low)}, high ${usd(high)}`}
       onPointerMove={(e) => {
         move(e.clientX, e.currentTarget);
       }}
@@ -212,12 +261,6 @@ function PriceChart(props: {
         );
       }}
     >
-      <defs>
-        <linearGradient id="price-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="currentColor" stop-opacity="0.32" />
-          <stop offset="1" stop-color="currentColor" stop-opacity="0" />
-        </linearGradient>
-      </defs>
       {ticks.map((value) => (
         <g key={value}>
           <line
@@ -297,16 +340,13 @@ function PriceChart(props: {
           })}
         </g>
       ) : (
-        <>
-          <path class="area" d={area} fill="url(#price-fill)" />
-          <path class="trace" d={line} />
-        </>
+        <path class="trace" d={line} />
       )}
       {carried !== null && <path class="trace carried" d={carried} />}
       <circle class="end" cx={x(last[0])} cy={y(last[1])} r="4" />
       {volumeHeight > 0 && (
         <g>
-          <text class="axis" x={PAD.left + 2} y={volumeTop + 12}>
+          <text class="axis" x={PAD.left + 2} y={volumeTop - 6}>
             Volume, top {usd(topVolume)}
           </text>
           {points.slice(0, real).map(([time, close], i) => {
@@ -375,21 +415,28 @@ function PriceChart(props: {
   );
 }
 
-/** The chart's own first-to-last move, which differs from the pool's 24h change in the header. */
-function RangeStats({ series }: { readonly series: Series }) {
+/** A move shown only for the other windows, since the header already holds the one 24h change. */
+function RangeStats(props: { readonly series: Series; readonly range: Range }) {
+  const { series, range } = props;
   const closes = series.points.map(([, close]) => close);
   const [first = 0, last = 0] = [closes[0], closes.at(-1)];
   const volume = series.volumes.reduce((sum, v) => sum + v, 0);
   return (
     <dl class="range-stats">
-      <div>
-        <dt title="First to last point drawn below. The header's 24h change comes from the pool's own snapshot.">
-          Chart change
-        </dt>
-        <dd>
-          {first > 0 ? <Change value={((last - first) / first) * 100} /> : '-'}
-        </dd>
-      </div>
+      {range !== '24h' && (
+        <div>
+          <dt title="First to last point drawn below.">
+            Since {stamp(series.points[0]?.[0] ?? 0)} UTC
+          </dt>
+          <dd>
+            {first > 0 ? (
+              <Change value={((last - first) / first) * 100} />
+            ) : (
+              '-'
+            )}
+          </dd>
+        </div>
+      )}
       <div>
         <dt>Low</dt>
         <dd class="num" title={fullValue(Math.min(...closes))}>
@@ -412,15 +459,19 @@ function RangeStats({ series }: { readonly series: Series }) {
   );
 }
 
-function Legend(props: { readonly mode: Mode; readonly series: Series }) {
-  const { mode, series } = props;
+function Legend(props: {
+  readonly mode: Mode;
+  readonly metric: Metric;
+  readonly series: Series;
+}) {
+  const { mode, metric, series } = props;
   const volume = series.volumes.some((v) => v > 0);
   return (
     <ul class="legend">
       {mode === 'line' ? (
         <li>
           <span class="swatch line" />
-          Price (close), USD
+          {METRICS[metric]} (close), USD
         </li>
       ) : (
         <>
@@ -463,29 +514,58 @@ export function PriceCard(props: {
   readonly price: Figure | undefined;
   readonly change: Figure | undefined;
   readonly headline: readonly Figure[];
+  /** Unix seconds of the latest trade's own timestamp, when known. */
+  readonly lastTradeAt?: number | null;
 }) {
-  const { mirror, fetchFn, price, change, headline } = props;
+  const {
+    mirror,
+    fetchFn,
+    price,
+    change,
+    headline,
+    lastTradeAt = null,
+  } = props;
   const [range, setRange] = useState<Range>('24h');
   const [mode, setMode] = useState<Mode>('line');
+  const [metric, setMetric] = useState<Metric>('price');
   const [asked, setAsked] = useState<ReadonlySet<Range>>(new Set());
   const pool = mirror.mainPool?.address ?? null;
-  const longer = (r: '7d' | '30d') =>
+  const longer = (r: Remote) =>
     useRemote(asked.has(r) && pool !== null ? pool : null, () =>
       pool === null
         ? Promise.reject(new Error('no pool'))
         : getChart(fetchFn, mirror.mint, pool, r),
     )[0];
-  const [week, month] = [longer('7d'), longer('30d')];
+  const remotes: Record<Remote, ReturnType<typeof longer>> = {
+    '1h': longer('1h'),
+    '6h': longer('6h'),
+    '7d': longer('7d'),
+    '30d': longer('30d'),
+  };
   const [ref, { width, height }] = useSize();
   const day = mirror.chart ?? null;
-  const remote = range === '7d' ? week : month;
+  const remote = range === '24h' ? remotes['7d'] : remotes[range];
   const longChart = remote.status === 'ok' ? remote.data : null;
   const shown = range === '24h' ? day : longChart;
   const { step } = RANGES[range];
-  const series =
+  const priceSeries =
     shown === null
       ? null
       : toSeries(shown, Date.parse(shown.source.fetchedAt) / 1000, step);
+  const byId = new Map(mirror.figures.map((fig) => [fig.id, fig.value]));
+  const supply = supplyOf(
+    byId.get('market_cap_usd') ?? byId.get('fdv_usd'),
+    byId.get('price_usd'),
+  );
+  const asCap = metric === 'cap' && supply !== null;
+  const series =
+    priceSeries !== null && asCap
+      ? scaleSeries(priceSeries, supply)
+      : priceSeries;
+  const ranges = rangesFor(
+    mirror.mainPool?.createdAt,
+    Date.parse(day?.source.fetchedAt ?? '') / 1000,
+  );
   const text =
     price === undefined ? undefined : formatValue(price.value, 'USD');
   const gap =
@@ -511,7 +591,7 @@ export function PriceCard(props: {
         {day !== null && pool !== null && (
           <div class="chart-controls">
             <div class="seg" role="group" aria-label="Chart range">
-              {(Object.keys(RANGES) as Range[]).map((r) => (
+              {ranges.map((r) => (
                 <button
                   key={r}
                   type="button"
@@ -527,6 +607,23 @@ export function PriceCard(props: {
                 </button>
               ))}
             </div>
+            {supply !== null && (
+              <div class="seg" role="group" aria-label="Chart value">
+                {(Object.keys(METRICS) as Metric[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    class={m === metric ? 'on' : ''}
+                    aria-pressed={m === metric}
+                    onClick={() => {
+                      setMetric(m);
+                    }}
+                  >
+                    {METRICS[m]}
+                  </button>
+                ))}
+              </div>
+            )}
             <div class="seg" role="group" aria-label="Chart type">
               {(Object.keys(MODES) as Mode[]).map((m) => (
                 <button
@@ -564,21 +661,27 @@ export function PriceCard(props: {
         )}
         {series !== null && (
           <>
-            <RangeStats series={series} />
+            <RangeStats series={series} range={range} />
             <div class="chart-box" ref={ref}>
               <PriceChart
                 series={series}
                 range={range}
                 mode={mode}
+                metric={asCap ? 'cap' : 'price'}
                 width={width}
                 height={height}
               />
             </div>
-            <Legend mode={mode} series={series} />
-            {gap?.lastTrade != null && (
+            <Legend
+              mode={mode}
+              metric={asCap ? 'cap' : 'price'}
+              series={series}
+            />
+            {gap !== null && (
               <p class="muted chart-note">
-                No trades since {stamp(gap.lastTrade).slice(-5)} UTC. The line
-                carries the last price forward to now.
+                {lastTradeAt !== null &&
+                  `No trades since ${stamp(lastTradeAt)} UTC. `}
+                The line carries the last price forward to now.
               </p>
             )}
           </>
@@ -592,12 +695,17 @@ export function PriceCard(props: {
           entries={[
             ...headline.map((f) => ({ label: f.label, source: f.source })),
             ...(day ? [{ label: 'Price chart', source: day.source }] : []),
-            ...(week.status === 'ok' && week.data
-              ? [{ label: '7 day price chart', source: week.data.source }]
-              : []),
-            ...(month.status === 'ok' && month.data
-              ? [{ label: '30 day price chart', source: month.data.source }]
-              : []),
+            ...(Object.keys(remotes) as Remote[]).flatMap((r) => {
+              const got = remotes[r];
+              return got.status === 'ok' && got.data
+                ? [
+                    {
+                      label: `${RANGES[r].name} price chart`,
+                      source: got.data.source,
+                    },
+                  ]
+                : [];
+            }),
           ]}
         />
       </p>

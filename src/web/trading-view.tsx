@@ -68,7 +68,7 @@ export function TradingCard({
   lastTradeAt = null,
 }: {
   readonly activity: NonNullable<Mirror['activity']>;
-  /** Unix seconds of the last trade in the 24h chart, when known. */
+  /** Unix seconds of the latest trade's own timestamp, when known. */
   readonly lastTradeAt?: number | null;
 }) {
   const quiet = quietRecent(activity.windows);
@@ -306,7 +306,7 @@ function PoolLine(props: {
         {main && <span class="flag good">Main</span>}
         {reversed && (
           <span
-            class="flag"
+            class="flag neutral"
             title="Our token is the quote here, so the change is the other token's move."
           >
             reversed
@@ -360,7 +360,6 @@ export function MainPoolCard(props: {
   const { list, mainPool, mint, figures } = props;
   const pool = list.pools.find((p) => p.address === mainPool);
   if (pool === undefined) return null;
-  const fetched = list.source.fetchedAt;
   return (
     <section class="card pool-card" aria-labelledby="main-pool-h">
       <h2 id="main-pool-h">Main pool</h2>
@@ -379,16 +378,10 @@ export function MainPoolCard(props: {
           <dd>{pool.dex === null ? DASH : dexName(pool.dex)}</dd>
         </div>
         {pool.createdAt !== null && (
-          <>
-            <div class="cell">
-              <dt>Created</dt>
-              <dd>{formatUtc(pool.createdAt)}</dd>
-            </div>
-            <div class="cell">
-              <dt>Age</dt>
-              <dd>{formatAge(pool.createdAt, fetched)}</dd>
-            </div>
-          </>
+          <div class="cell">
+            <dt>Created</dt>
+            <dd>{formatUtc(pool.createdAt)}</dd>
+          </div>
         )}
         {POOL_LABELS.map(([id, label]) => {
           const figure = figures.find((f) => f.id === id);
@@ -416,11 +409,12 @@ export function MainPoolCard(props: {
           </dd>
         </div>
       </dl>
+      {quoteNote(pool, mint) !== undefined && (
+        <p class="muted pool-note">
+          <span class="note-mark">*</span> {quoteNote(pool, mint)}
+        </p>
+      )}
       <p class="muted caption source-row">
-        <span>
-          Age is counted to the time CoinGecko was read,{' '}
-          {formatFetched(fetched)}.
-        </span>
         <SourcesMark
           line
           ariaLabel="Sources of the main pool"

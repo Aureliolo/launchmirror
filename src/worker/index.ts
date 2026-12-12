@@ -1,10 +1,11 @@
 import { handleActivity } from './activity';
-import { handleWatch, runAll } from './watch';
+import { handleWatch, runAll, storedActivity } from './watch';
 import { handleChart, handleMirror } from './mirror';
 import { handleHolderTrend, handleTrades } from './panels';
 import { handleCohort } from './cohort';
 import { handleCompare } from './compare';
 import { handleLaunches } from './launches';
+import { handleSearch } from './search';
 import { MISSING_KEY_MESSAGE } from './missing-key';
 import { handleReword, type TextModel } from './reword';
 
@@ -22,6 +23,7 @@ const NEEDS_KEY = [
   '/api/cohort',
   '/api/compare',
   '/api/launches',
+  '/api/search',
   '/api/watch',
 ];
 
@@ -36,7 +38,7 @@ export default {
     if (request.method === 'GET' && pathname === '/api/health')
       return Response.json({ ok: true });
     if (request.method === 'GET' && pathname === '/api/activity')
-      return handleActivity(env);
+      return handleActivity(env, await storedActivity(env));
     const watch = await handleWatch(request, env);
     if (watch) return watch;
     if (request.method === 'GET' && pathname === '/api/mirror')
@@ -53,6 +55,8 @@ export default {
       return handleCompare(request, env);
     if (request.method === 'GET' && pathname === '/api/launches')
       return handleLaunches(env);
+    if (request.method === 'GET' && pathname === '/api/search')
+      return handleSearch(request, env);
     if (request.method === 'POST' && pathname === '/api/reword')
       return handleReword(request, env);
     return Response.json({ error: 'not found' }, { status: 404 });

@@ -139,7 +139,22 @@ const MONTH_CANDLES: Candles = {
   query: { aggregate: 4, limit: 180, include_empty_intervals: 'true' },
   seconds: 30 * DAY_SECONDS,
 };
-export const CHART_RANGES = { '7d': WEEK_CANDLES, '30d': MONTH_CANDLES };
+const HOUR_CANDLES: Candles = {
+  timeframe: 'minute',
+  query: { aggregate: 1, limit: 60, include_empty_intervals: 'true' },
+  seconds: 3600,
+};
+const SIX_HOUR_CANDLES: Candles = {
+  timeframe: 'minute',
+  query: { aggregate: 5, limit: 72, include_empty_intervals: 'true' },
+  seconds: 6 * 3600,
+};
+export const CHART_RANGES = {
+  '1h': HOUR_CANDLES,
+  '6h': SIX_HOUR_CANDLES,
+  '7d': WEEK_CANDLES,
+  '30d': MONTH_CANDLES,
+};
 /** CoinGecko lists a token's pools twenty to a page, and the first page is read. */
 const POOLS_PAGE = 20;
 const MIN_CHART_POINTS = 2;
@@ -573,7 +588,7 @@ export function toChart(
   };
 }
 
-/** The main pool's last 7 days as hourly candles or 30 days as 4-hour candles, fetched only when the page asks. */
+/** The main pool's last hour or 6 hours as minute candles, 7 days as hourly or 30 days as 4-hour candles, fetched only when the page asks. */
 export async function handleChart(
   request: Request,
   env: MirrorEnv,

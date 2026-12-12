@@ -1,4 +1,4 @@
-import { hasTraded } from '../src/shared/rank';
+import { isLivePeer } from '../src/shared/rank';
 
 export interface Attributes {
   address: string;
@@ -60,10 +60,7 @@ export const idle = (row: Row): Row => ({
   },
 });
 export const attributesTraded = (a: Attributes): boolean =>
-  hasTraded({
-    transactions24h: a.transactions.h24.buys + a.transactions.h24.sells,
-    volume24h: Number(a.volume_usd.h24),
-  });
+  isLivePeer({ volume24h: Number(a.volume_usd.h24) });
 export const tradedRecording = (recording: Recording): Recording => ({
   ...recording,
   calls: recording.calls.map((call) => ({
@@ -77,7 +74,7 @@ export const busy = (row: Row, address: string): Row => ({
   attributes: {
     ...row.attributes,
     address,
-    volume_usd: { h24: '50' },
+    volume_usd: { h24: '5000' },
     transactions: {
       h24: {
         ...row.attributes.transactions.h24,

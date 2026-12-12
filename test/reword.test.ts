@@ -8,6 +8,9 @@ import {
   systemWith,
 } from '../src/shared/reword';
 import { rewriteOnSite } from '../src/web/llm';
+import { buildUpdate } from '../src/web/update-draft';
+import sailorFixture from './fixtures/drafts/sailor.json';
+import strangersFixture from './fixtures/drafts/twostrangers.json';
 import {
   REWORD_MODEL_NAME,
   REWORDS_PER_DAY,
@@ -31,13 +34,13 @@ const draft = draftFromTemplate({
 const ledger = fixtureLedger();
 const opening =
   'Sailor is holding steady, and the figures below show where holders stand.';
-const good = [opening, ...draft.lines.slice(1)].join('\n');
+const good = [opening, ...draft.lines].join('\n');
 
 const answer = (_model: string, input: unknown) => {
   const { messages } = input as { messages: { content: string }[] };
   const text = messages[1]?.content ?? '';
   return Promise.resolve({
-    response: [opening, ...text.split('\n').slice(1)].join('\n'),
+    response: [opening, ...text.split('\n')].join('\n'),
   });
 };
 
@@ -71,7 +74,7 @@ function setup(response: unknown = good) {
 
 describe('checkReply opening figures', () => {
   const run = (head: string) =>
-    checkReply(draft, ledger, [head, ...draft.lines.slice(1)].join('\n'), 'x');
+    checkReply(draft, ledger, [head, ...draft.lines].join('\n'), 'x');
   it('falls back when the opening cites a figure the draft does not show', () => {
     expect(draft.lines.join(' ')).not.toContain('fdv_usd');
     expect(run('Fully diluted value is {fig:fdv_usd}.').source).toBe(
@@ -433,11 +436,10 @@ describe('rewriteOnSite', () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it('labels a checked rewrite with the model and Workers AI', async () => {
+  it('names the model that wrote a checked rewrite', async () => {
     const result = await rewriteOnSite(draft, ledger, site(good));
     expect(result.source).toBe('llm');
-    if (result.source === 'llm')
-      expect(result.by).toBe(`${REWORD_MODEL_NAME} on Cloudflare Workers AI`);
+    if (result.source === 'llm') expect(result.by).toBe(REWORD_MODEL_NAME);
   });
 
   it('shows the template when the reply writes a number of its own', async () => {
@@ -450,24 +452,82 @@ describe('rewriteOnSite', () => {
     if (result.source === 'template') expect(result.blocked.length).toBe(1);
   });
 
-  it('shows the template with a reason when the site is busy', async () => {
+  it('shows the template with no reason to print when the site is busy', async () => {
     const result = await rewriteOnSite(
       draft,
       ledger,
       site('busy for today', 429),
     );
     expect(result.source).toBe('template');
-    if (result.source === 'template')
-      expect(result.reason).toContain('busy for today');
+    if (result.source === 'template') expect(result.reason).toBe('');
   });
 });
 
 describe('the rewrite prompt', () => {
-  it('asks for a new opening and every other line verbatim', () => {
+  it('asks for a new opening above every draft line verbatim', () => {
     expect(SYSTEM).toContain('calm, factual tone');
     for (const hype of ['excited', 'thrilled', 'journey'])
       expect(SYSTEM).toContain(hype);
-    expect(SYSTEM).toContain('Replace only its first line');
-    expect(SYSTEM).toContain('copy every other line word for word');
+    expect(SYSTEM).toContain('to put above it');
+    expect(SYSTEM).toContain('copy every line of the update word for word');
+  });
+});
+
+describe('the real example drafts', () => {
+  const examples = [
+    ['TwoStrangers', strangersFixture],
+    ['Sailor', sailorFixture],
+  ] as const;
+  for (const [name, fixture] of examples) {
+    it(`${name} is accepted by the endpoint and rewritten`, async () => {
+      const { draft, ledger, rendered } = buildUpdate(
+        fixture.mirror as never,
+        fixture.cohort as never,
+        fixture.alerts,
+      );
+      const opening = `${name} is holding up well.`;
+      const answer = (_model: string, input: unknown) => {
+        const { messages } = input as { messages: { content: string }[] };
+        return Promise.resolve({
+          response: `${opening}\n${messages[1]?.content ?? ''}`,
+        });
+      };
+      const run = vi.fn(answer);
+      const env = { WATCH: fakeKv(), AI: { run } };
+      const site: typeof fetch = (_url, init) =>
+        handleReword(new Request('https://x/api/reword', init), env);
+      const result = await rewriteOnSite(draft, ledger, site);
+      expect(result.source).toBe('llm');
+      expect(draft.lines.every((l) => l.length < 400)).toBe(true);
+      if (result.source === 'llm')
+        expect(result.rendered.text).toContain(opening);
+      expect(rendered.text).not.toContain(opening);
+    });
+  }
+
+  it('Sailor, where no peer traded, leaves ranking out', () => {
+    const { rendered } = buildUpdate(
+      sailorFixture.mirror as never,
+      sailorFixture.cohort as never,
+      sailorFixture.alerts,
+    );
+    expect(rendered.body).not.toMatch(/Only|rank|#\d/);
+  });
+
+  it('shows no internal message when the site refuses', async () => {
+    const { draft, ledger } = buildUpdate(
+      strangersFixture.mirror as never,
+      strangersFixture.cohort as never,
+      strangersFixture.alerts,
+    );
+    const refuse: typeof fetch = () =>
+      Promise.resolve(
+        Response.json(
+          { error: 'lines must be 1 to 12 short strings' },
+          { status: 400 },
+        ),
+      );
+    const result = await rewriteOnSite(draft, ledger, refuse);
+    expect(result).toMatchObject({ source: 'template', reason: '' });
   });
 });

@@ -21,14 +21,14 @@ export type RewriteResult =
     };
 
 export const SYSTEM =
-  'You get a community update, one line per line. Replace only its first line with one or two plain sentences ' +
+  'You get a community update, one line per line. Write one or two plain sentences to put above it ' +
   'that say what the figures mean for a token holder, in a calm, factual tone. ' +
   'Use no hype words such as excited, thrilled or journey, and no advice to buy or sell. ' +
   'You are also given the value behind each {fig:...} token, for your reading only. Use them to judge what the figures mean, for example whether the token leads or trails its peers. ' +
   'Say what that means in words such as leads, trails, ahead of or most peers. ' +
-  'Do not repeat any figure the "Right now" line already shows. ' +
+  'Do not repeat any figure the update already shows. ' +
   'If you use a number or rank, write it as a {fig:...} token exactly as written, never as digits. ' +
-  'Then copy every other line word for word, in the same order. Reply with the update only, no title.';
+  'Then copy every line of the update word for word, in the same order. Reply with the update only, no title.';
 
 /** The shown value of each figure the draft cites, keyed by figure id. */
 export function figureValues(
@@ -53,12 +53,12 @@ export function systemWith(values: Readonly<Record<string, string>>): string {
 
 const MAX_OPENING_LINES = 2;
 
-/** True when the reply is one or two new opening lines followed by every other draft line, unchanged. */
+/** True when the reply is one or two new opening lines followed by every draft line, unchanged. */
 export function keepsTail(
   draftLines: readonly string[],
   replyLines: readonly string[],
 ): boolean {
-  const tail = draftLines.slice(1);
+  const tail = draftLines;
   const extra = replyLines.length - tail.length;
   return (
     extra >= 1 &&
@@ -95,13 +95,11 @@ export function checkReply(
     .map((l) => l.trim())
     .filter((l) => l !== '');
   if (!keepsTail(draft.lines, lines)) {
-    return fallback(
-      'The rewrite did not keep every line after the opening word for word.',
-    );
+    return fallback('The rewrite did not keep every draft line word for word.');
   }
   const known = new Set(tokenIds(draft.lines.join('\n')));
   const extra = tokenIds(
-    lines.slice(0, lines.length - draft.lines.length + 1).join('\n'),
+    lines.slice(0, lines.length - draft.lines.length).join('\n'),
   ).filter((id) => !known.has(id));
   if (extra.length > 0) {
     return fallback(

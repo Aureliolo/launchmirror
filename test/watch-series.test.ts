@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ageText } from '../src/shared/launches';
 import {
   lastFired,
-  niceAxis,
-  percentAxis,
+  fittedAxis,
   percentFrom,
   visibleSeeded,
 } from '../src/shared/watch-series';
@@ -30,19 +29,34 @@ describe('percentFrom', () => {
   });
 });
 
-describe('percentAxis', () => {
-  it('holds zero and spans at least ten points for a small drift', () => {
-    const axis = percentAxis([-4, -2]);
+describe('fittedAxis', () => {
+  it('spans at least ten points around a small drift', () => {
+    const axis = fittedAxis([-4, -2]);
     expect(axis.lo).toBeLessThanOrEqual(-4);
     expect(axis.hi).toBeGreaterThanOrEqual(0);
     expect(axis.hi - axis.lo).toBeGreaterThanOrEqual(10);
   });
 
-  it('covers a large move with round ticks', () => {
-    const axis = percentAxis([3753]);
-    expect(axis.hi).toBeGreaterThanOrEqual(3753);
-    expect(axis.lo).toBeLessThanOrEqual(0);
-    expect(niceAxis(0, 7514).step % 500).toBe(0);
+  it('starts at zero for a series that only rises, instead of mirroring it below', () => {
+    const axis = fittedAxis([0, 1260]);
+    expect(axis.lo).toBe(0);
+    expect(axis.hi).toBeGreaterThanOrEqual(1260);
+    expect(axis.hi).toBeLessThanOrEqual(1500);
+    expect(axis.ticks).toEqual([0, 500, 1000, 1500]);
+  });
+
+  it('keeps zero out when every value sits well above it', () => {
+    const axis = fittedAxis([40, 60]);
+    expect(axis.lo).toBeGreaterThan(0);
+    expect(axis.lo).toBeLessThanOrEqual(40);
+    expect(axis.hi).toBeGreaterThanOrEqual(60);
+  });
+
+  it('gives a mixed series round ticks with no more than four steps', () => {
+    const axis = fittedAxis([-71, 0, 31]);
+    expect(axis.lo).toBe(-100);
+    expect(axis.hi).toBe(50);
+    expect(axis.ticks).toEqual([-100, -50, 0, 50]);
   });
 });
 

@@ -1,0 +1,691 @@
+{
+ "mirror": {
+  "mint": "7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump",
+  "name": "TwoStrangers",
+  "symbol": "TWO",
+  "image": "https://coin-images.coingecko.com/coins/images/102180636/large/sje2wjw2pf30losm0bzis3h7mwup.?1796870949",
+  "launchpad": {
+   "dexId": "pump-fun",
+   "graduated": true,
+   "graduationPct": 100
+  },
+  "links": {
+   "websites": [
+    "https://twostrangers.pages.dev"
+   ],
+   "twitter": "https://x.com/imadvay",
+   "telegram": "https://t.me/TwoStrangers_Updates",
+   "discord": null
+  },
+  "safety": {
+   "mintAuthority": {
+    "state": "revoked",
+    "address": null
+   },
+   "freezeAuthority": {
+    "state": "revoked",
+    "address": null
+   },
+   "source": {
+    "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/info",
+    "fetchedAt": "2026-12-12T17:26:21.480Z",
+    "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+   }
+  },
+  "holders": {
+   "rows": [
+    {
+     "rank": 1,
+     "address": "HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "label": "LP",
+     "sharePct": 4.0101
+    },
+    {
+     "rank": 2,
+     "address": "6K6BvEW131wbkhvssFp8PsMXVXUEw8JiCDn9sGLqmePL",
+     "label": null,
+     "sharePct": 2.7308
+    },
+    {
+     "rank": 3,
+     "address": "5hvWbBdyAwiuNUy7Ts6huS1KW2ijiHMZqku2LBM4ncTZ",
+     "label": null,
+     "sharePct": 1.9078
+    },
+    {
+     "rank": 4,
+     "address": "FLjKtyJ4YhAkbVmq83wueBiaaTESTF6V8nV9Vx4TSRfy",
+     "label": null,
+     "sharePct": 1.5819
+    },
+    {
+     "rank": 5,
+     "address": "BiNNj1wQzJPHMMmzSJees3K2fPwjSZCAcwXyGyW6c9Cj",
+     "label": null,
+     "sharePct": 1.46
+    },
+    {
+     "rank": 6,
+     "address": "HSC43Vm4pA7CH6V3S6pSufcgythu19aKtaUqkAAtETMw",
+     "label": null,
+     "sharePct": 1.4492
+    },
+    {
+     "rank": 7,
+     "address": "ARL8jqAyxKQaa79c2wikahmzfNNURRQTebiQXtXsX6QR",
+     "label": null,
+     "sharePct": 1.2986
+    },
+    {
+     "rank": 8,
+     "address": "cC5kYKLWpD1nmCwvb8YGtZjqNuyAbe58b8HeuZiAuJV",
+     "label": "LP",
+     "sharePct": 1.1112
+    },
+    {
+     "rank": 9,
+     "address": "ASTyfSima4LLAdDgoFGkgqoKowG1LZFDr9fAQrg7iaJZ",
+     "label": "1",
+     "sharePct": 1.076
+    },
+    {
+     "rank": 10,
+     "address": "3RxNK9n4LbFiybaSzpHpmaTkxiFCgTNKVRRhTHD1Vhdy",
+     "label": null,
+     "sharePct": 1.0424
+    }
+   ],
+   "source": {
+    "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/top_holders",
+    "fetchedAt": "2026-12-12T17:26:21.790Z",
+    "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+   }
+  },
+  "mainPool": {
+   "address": "HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+   "dex": "pumpswap",
+   "createdAt": "2026-12-09T12:10:13Z"
+  },
+  "figures": [
+   {
+    "id": "price_usd",
+    "value": 0.00128407712,
+    "label": "Price",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "fdv_usd",
+    "value": 1231366.88651265,
+    "label": "Fully diluted value",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "market_cap_usd",
+    "value": 1231366.88651267,
+    "label": "Market cap",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "price_sol",
+    "value": 0.00002220068692101,
+    "label": "Price in SOL",
+    "unit": "SOL",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "liquidity_usd",
+    "value": 94618.2395,
+    "label": "Main pool liquidity",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "volume_24h_usd",
+    "value": 1402792.81848611,
+    "label": "Main pool volume 24h",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "price_change_24h_pct",
+    "value": 50.4,
+    "label": "Price change 24h",
+    "unit": "%",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "buys_24h",
+    "value": 9710,
+    "label": "Buys 24h",
+    "unit": "trades",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "sells_24h",
+    "value": 9329,
+    "label": "Sells 24h",
+    "unit": "trades",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "unique_traders_24h",
+    "value": 4048,
+    "label": "Unique traders 24h",
+    "unit": "wallets",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "holders_count",
+    "value": 7160,
+    "label": "Holders",
+    "unit": "wallets",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/info",
+     "fetchedAt": "2026-12-12T17:26:21.480Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "top10_holder_share_pct",
+    "value": 11.4707,
+    "label": "Top 10 holder share",
+    "unit": "%",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/top_holders",
+     "fetchedAt": "2026-12-12T17:26:21.790Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "gt_score",
+    "value": 81.81818181818183,
+    "label": "GT Score",
+    "unit": "points",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/info",
+     "fetchedAt": "2026-12-12T17:26:21.480Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "total_liquidity_usd",
+    "value": 218188.49820000003,
+    "label": "Liquidity, top 20 pools",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "total_volume_24h_usd",
+    "value": 1960788.2077343678,
+    "label": "Volume 24h, top 20 pools",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/tokens/7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump/pools",
+     "fetchedAt": "2026-12-12T17:26:21.878Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   }
+  ],
+  "skipped": []
+ },
+ "cohort": {
+  "pool": "HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+  "dex": "pumpswap",
+  "window": {
+   "from": "2026-12-09T09:41:13.000Z",
+   "to": "2026-12-09T14:39:13.000Z"
+  },
+  "peers": {
+   "id": "cohort.peers",
+   "value": 25,
+   "label": "25 PumpSwap pools that traded in the last day, launched within 2 hours 29 minutes either side of yours, each with at least $1,000 liquidity",
+   "unit": "pools",
+   "source": {
+    "endpoint": "/onchain/pools/megafilter",
+    "fetchedAt": "2026-12-12T17:26:24.518Z",
+    "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+   }
+  },
+  "launched": {
+   "id": "cohort.launched",
+   "value": 63,
+   "label": "PumpSwap pools launched beside yours",
+   "unit": "pools",
+   "source": {
+    "endpoint": "/onchain/pools/megafilter",
+    "fetchedAt": "2026-12-12T17:26:24.518Z",
+    "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+   }
+  },
+  "truncated": false,
+  "incomplete": false,
+  "ownSource": {
+   "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+   "fetchedAt": "2026-12-12T17:26:23.817Z",
+   "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+  },
+  "ranks": [
+   {
+    "id": "cohort.liquidity.rank",
+    "value": 2,
+    "outOf": 26,
+    "label": "Liquidity",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "cohort.volume24h.rank",
+    "value": 1,
+    "outOf": 26,
+    "label": "24h volume",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "cohort.fdv.rank",
+    "value": 2,
+    "outOf": 26,
+    "label": "Fully diluted value",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "cohort.transactions24h.rank",
+    "value": 1,
+    "outOf": 26,
+    "label": "24h transaction count",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "cohort.uniqueTraders24h.rank",
+    "value": 1,
+    "outOf": 26,
+    "label": "24h trader count",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   {
+    "id": "cohort.priceChange24h.rank",
+    "value": 1,
+    "outOf": 26,
+    "label": "24h price change",
+    "unit": "rank",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   }
+  ],
+  "medians": {
+   "cohort.liquidity.rank": {
+    "id": "cohort.liquidity.median",
+    "value": 1350.8114,
+    "label": "Peer median Liquidity",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.volume24h.rank": {
+    "id": "cohort.volume24h.median",
+    "value": 71.9066291431,
+    "label": "Peer median 24h volume",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.fdv.rank": {
+    "id": "cohort.fdv.median",
+    "value": 1237.2491073938,
+    "label": "Peer median Fully diluted value",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.transactions24h.rank": {
+    "id": "cohort.transactions24h.median",
+    "value": 4,
+    "label": "Peer median 24h transaction count",
+    "unit": "trades",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.uniqueTraders24h.rank": {
+    "id": "cohort.uniqueTraders24h.median",
+    "value": 3,
+    "label": "Peer median 24h trader count",
+    "unit": "wallets",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.priceChange24h.rank": {
+    "id": "cohort.priceChange24h.median",
+    "value": 0,
+    "label": "Peer median 24h price change",
+    "unit": "%",
+    "source": {
+     "endpoint": "/onchain/pools/megafilter",
+     "fetchedAt": "2026-12-12T17:26:24.518Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   }
+  },
+  "owns": {
+   "cohort.liquidity.rank": {
+    "id": "cohort.liquidity.own",
+    "value": 94618.2395,
+    "label": "Our Liquidity",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.volume24h.rank": {
+    "id": "cohort.volume24h.own",
+    "value": 1402792.81848611,
+    "label": "Our 24h volume",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.fdv.rank": {
+    "id": "cohort.fdv.own",
+    "value": 1231366.88651265,
+    "label": "Our Fully diluted value",
+    "unit": "USD",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.transactions24h.rank": {
+    "id": "cohort.transactions24h.own",
+    "value": 19039,
+    "label": "Our 24h transaction count",
+    "unit": "trades",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.uniqueTraders24h.rank": {
+    "id": "cohort.uniqueTraders24h.own",
+    "value": 4048,
+    "label": "Our 24h trader count",
+    "unit": "wallets",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   },
+   "cohort.priceChange24h.rank": {
+    "id": "cohort.priceChange24h.own",
+    "value": 50.402,
+    "label": "Our 24h price change",
+    "unit": "%",
+    "source": {
+     "endpoint": "/onchain/networks/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+     "fetchedAt": "2026-12-12T17:26:23.817Z",
+     "page": "https://www.geckoterminal.com/solana/pools/HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo"
+    }
+   }
+  },
+  "peerValues": {
+   "cohort.liquidity.rank": [
+    1350.8114,
+    1467.1284,
+    1298.9811,
+    1252.8307,
+    1123.3593,
+    1353.1331,
+    1133.3061,
+    1146.4548,
+    262559.3291,
+    1282.586,
+    1385.7875,
+    1715.0364,
+    1045.4536,
+    11223.4699,
+    1038.7993,
+    2026.3531,
+    1407.7309,
+    1430.0853,
+    1069.3578,
+    1080.9143,
+    1162.1856,
+    1484.9607,
+    5179.3446,
+    1347.7254,
+    1638.9927
+   ],
+   "cohort.volume24h.rank": [
+    31.7663755076,
+    32.1668653772,
+    4.7251444332,
+    0.1030825321,
+    112.477032375,
+    83.5547199048,
+    3.8632267856,
+    51404.7213000702,
+    115941.352908887,
+    165865.589609319,
+    0.3501451126,
+    20.0420489617,
+    94.2528623412,
+    44608.4231943915,
+    71.9066291431,
+    127.7770431764,
+    0.232621129,
+    0.7265579997,
+    0.02261303463,
+    52.0494800026,
+    12.6702930547,
+    1080.3504666261,
+    12929.2217428243,
+    186.9198444091,
+    163.9644970176
+   ],
+   "cohort.fdv.rank": [
+    1299.5869620403,
+    1364.4289366321,
+    1237.2491073938,
+    1131.8955259342,
+    1094.8434304814,
+    1283.487129943,
+    1077.0934595686,
+    1214.822871822,
+    16868912.6577725,
+    1232.8174808744,
+    1240.9679803079,
+    1764.9913009888,
+    1037.2993543193,
+    32633.7663686387,
+    1044.7802134276,
+    1729.701498882,
+    1206.0961103846,
+    1353.379907147,
+    1020.6729415924,
+    1130.885291183,
+    1131.2895743159,
+    1439.7168255444,
+    7551.3807001177,
+    1157.0523378668,
+    1629.6982930661
+   ],
+   "cohort.transactions24h.rank": [
+    4,
+    8,
+    4,
+    1,
+    4,
+    3,
+    2,
+    2695,
+    6970,
+    3193,
+    1,
+    10,
+    89,
+    1373,
+    5,
+    24,
+    1,
+    2,
+    1,
+    2,
+    1,
+    36,
+    739,
+    3,
+    5
+   ],
+   "cohort.uniqueTraders24h.rank": [
+    3,
+    8,
+    3,
+    1,
+    4,
+    3,
+    1,
+    896,
+    18,
+    1024,
+    1,
+    6,
+    33,
+    345,
+    5,
+    15,
+    1,
+    2,
+    1,
+    2,
+    1,
+    26,
+    242,
+    3,
+    3
+   ],
+   "cohort.priceChange24h.rank": [
+    4.12,
+    1.87,
+    1.19,
+    0,
+    -14.44,
+    9.51,
+    -1.28,
+    -99.84,
+    39.42,
+    -100,
+    0,
+    4.72,
+    -11.24,
+    21.36,
+    -7.12,
+    1.91,
+    0,
+    -0.97,
+    0,
+    6.1,
+    0,
+    -45.52,
+    -28.17,
+    -18.27,
+    17.31
+   ]
+  },
+  "status": "ranked"
+ },
+ "alerts": []
+}

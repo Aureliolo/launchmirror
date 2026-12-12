@@ -1,24 +1,28 @@
 import { isAddress } from '@solana/kit';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import devnet from '../../deployments/devnet.json';
 import {
   getActivity,
   getCohort,
   getLaunches,
   getMirror,
+  getSearch,
   getWatch,
+  NOT_FOUND,
   type Cluster,
   type MemoSigner,
 } from './api';
 import { shortMint } from '../shared/activity';
 import { HERO_LINE, TAGLINE } from '../shared/claim';
 import { formatFigure } from '../shared/format';
+import { looksLikeAddress } from '../shared/search';
 import { ActivityView } from './activity-view';
 import type { CompareResult } from '../shared/compare';
 import { CompareView } from './compare-view';
 import { LaunchesView } from './launches-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
-import { Async, FigureValue, useRemote } from './ui';
+import { SearchView, type Lookup } from './search-view';
+import { Async, FigureValue, message, useRemote } from './ui';
 import { UpdateView } from './update-view';
 import { VerifyStart, VerifyView } from './verify-view';
 import { walletSigner } from './wallet-signer';
@@ -26,8 +30,8 @@ import { WatchView } from './watch-view';
 
 export const EXAMPLES = [
   {
-    name: 'Sailor, a new pump.fun token',
-    mint: 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
+    name: 'Heartbeat, a pump.fun token ranked against live peers',
+    mint: '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump',
   },
   {
     name: 'TwoStrangers, a pump.fun token now on PumpSwap',
@@ -37,7 +41,8 @@ export const EXAMPLES = [
 
 export const EXAMPLE_VERIFY = devnet.update.verify;
 
-const NOT_A_MINT = 'That is not a Solana mint address.';
+const NOT_A_MINT =
+  'That is not a valid Solana mint address. A mint is 32 to 44 letters and digits, without 0, O, I or l.';
 
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
@@ -88,11 +93,24 @@ function Mirrored(props: {
   const cohortKey =
     launchpad && pool?.dex && pool.createdAt ? pool.address : null;
   const [compared, setCompared] = useState<CompareResult | null>(null);
-  const [cohort] = useRemote(cohortKey, () =>
-    pool ? getCohort(fetchFn, pool) : Promise.reject(new Error('no pool')),
+  const [half, setHalf] = useState<number | null>(null);
+  const [cohort] = useRemote(
+    cohortKey === null ? null : `${cohortKey}|${String(half)}`,
+    () =>
+      pool
+        ? getCohort(fetchFn, pool, half)
+        : Promise.reject(new Error('no pool')),
   );
   const [watch, reloadWatch] = useRemote(mint, () => getWatch(fetchFn, mint));
 
+  if (mirror.status === 'error' && mirror.message.startsWith(NOT_FOUND))
+    return (
+      <p class="error" role="alert">
+        CoinGecko has no record of this token yet. It may be too new or not on
+        Solana. Check the address, or pick a token from{' '}
+        <a href="/#launches">New on Solana</a>.
+      </p>
+    );
   return (
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
@@ -115,13 +133,19 @@ function Mirrored(props: {
                       cohort={c}
                       figures={data.figures}
                       compare={compared}
+                      onWider={setHalf}
                     />
                   )
                 }
               </Async>
             )}
           </div>
-          <CompareView mirror={data} fetchFn={fetchFn} onData={setCompared} />
+          <CompareView
+            mirror={data}
+            fetchFn={fetchFn}
+            half={half}
+            onData={setCompared}
+          />
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
@@ -215,18 +239,49 @@ export function App(props: AppProps) {
   const [mint, setMint] = useState<string | null>(
     linked !== null && isAddress(linked) ? linked : null,
   );
-  const [editing, setEditing] = useState(false);
+  const [lookup, setLookup] = useState<Lookup>({ status: 'idle' });
+  const searched = useRef(new Map<string, Lookup>());
+  const latest = useRef('');
   const [problem, setProblem] = useState<string | null>(
     linked !== null && !isAddress(linked) ? NOT_A_MINT : null,
   );
 
+  const search = (query: string) => {
+    const key = query.toLowerCase();
+    latest.current = key;
+    setProblem(null);
+    const known = searched.current.get(key);
+    if (known) {
+      setLookup(known);
+      return;
+    }
+    setLookup({ status: 'searching', query });
+    getSearch(fetchFn, query).then(
+      (list) => {
+        const done: Lookup = { status: 'done', query, list };
+        searched.current.set(key, done);
+        if (latest.current === key) setLookup(done);
+      },
+      (error: unknown) => {
+        if (latest.current === key)
+          setLookup({ status: 'error', message: message(error) });
+      },
+    );
+  };
+
   const show = (value: string, push: boolean) => {
     const next = value.trim();
     setDraft(next);
+    latest.current = '';
+    setLookup({ status: 'idle' });
+    if (push && next !== '' && !isAddress(next) && !looksLikeAddress(next)) {
+      search(next);
+      return;
+    }
     setProblem(
       next === ''
         ? push
-          ? 'Paste a mint address first, or try a live example.'
+          ? 'Type a token name, ticker or mint address first, or try a live example.'
           : null
         : isAddress(next)
           ? null
@@ -270,19 +325,11 @@ export function App(props: AppProps) {
     >
       <label>
         <span class={compact ? 'sr-only' : undefined}>
-          Your token's mint address
+          Your token's name, ticker or mint address
         </span>
         <input
-          value={
-            compact && !editing && draft === mint ? shortMint(draft) : draft
-          }
-          onFocus={() => {
-            setEditing(true);
-          }}
-          onBlur={() => {
-            setEditing(false);
-          }}
-          placeholder="Paste a Solana mint address"
+          value={draft}
+          placeholder="Search a name, ticker or mint address"
           spellcheck={false}
           onInput={(e) => {
             setDraft(e.currentTarget.value);
@@ -320,6 +367,14 @@ export function App(props: AppProps) {
         {problem}
       </p>
     );
+  const found = (
+    <SearchView
+      lookup={lookup}
+      onPick={(picked) => {
+        show(picked, true);
+      }}
+    />
+  );
 
   return (
     <>
@@ -380,6 +435,7 @@ export function App(props: AppProps) {
                   <p class="headline">{HERO_LINE}</p>
                   {finder(false)}
                   {alertText}
+                  {found}
                 </div>
                 <div class="home-examples">
                   <p class="muted try">Try a live example</p>
@@ -415,8 +471,14 @@ export function App(props: AppProps) {
               </div>
             )}
             {mint !== null && alertText}
+            {mint !== null && found}
             {mint !== null && (
-              <Mirrored mint={mint} fetchFn={fetchFn} signer={signer} />
+              <Mirrored
+                key={mint}
+                mint={mint}
+                fetchFn={fetchFn}
+                signer={signer}
+              />
             )}
           </>
         )}

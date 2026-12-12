@@ -6,6 +6,9 @@ import {
   windowPhrase,
 } from './cohort-wording';
 import { dexName, formatFigure } from './format';
+import { MIN_LIVE_VOLUME_USD } from './rank';
+
+const LIVE_FLOOR = `at least $${MIN_LIVE_VOLUME_USD.toLocaleString('en-US')}`;
 
 export interface DraftInput {
   /** Token name or symbol as the community knows it. */
@@ -18,13 +21,9 @@ export interface DraftInput {
   readonly medians?: Readonly<Record<string, Figure>>;
   /** Our own value per rank, keyed by the rank figure id, stated beside the peer median. */
   readonly owns?: Readonly<Record<string, Figure>>;
-  /** The peers that traded in the last day, and the window they launched in, named once in the cohort line. */
+  /** The peers that traded in the last day, and the window they launched in. A zero count leaves ranking out. */
   readonly peers?: Figure;
-  /** Every peer launched in the window, idle ones included. */
-  readonly launched?: Figure;
   readonly window?: { readonly from: string; readonly to: string };
-  /** The peer read stopped before it reached our pool, so the cause of no rank is the read, not thin trading. */
-  readonly incomplete?: boolean;
   readonly alerts: readonly Figure[];
   /** Top 10 holder share, always stated when known. */
   readonly concentration?: Figure;
@@ -80,19 +79,12 @@ function group(prefix: string, figures: readonly Figure[]): string[] {
 const lowerFirst = (text: string): string =>
   text.charAt(0).toLowerCase() + text.slice(1);
 
-const upperFirst = (text: string): string =>
-  text.charAt(0).toUpperCase() + text.slice(1);
-
-const source = (f: Figure): string => token(f).replace('fig:', 'src:');
-
-const sentence = (text: string): string => `${upperFirst(text)}.`;
-
 /** Lower position over field size is better. */
 const standing = (f: Figure): number => f.value / (f.outOf ?? f.value);
 
 const TOP_TENTH = 0.1;
 
-/** The rank the draft calls weakest: the lowest standing, first on a tie, never a #1, and none when it still sits in the top tenth. */
+/** The rank the page calls weakest: the lowest standing, first on a tie, never a #1, and none when it still sits in the top tenth. */
 export function weakestRank(figures: readonly Figure[]): Figure | undefined {
   if (figures.length < 2) return undefined;
   const behind = figures.filter((f) => f.value !== 1);
@@ -103,112 +95,44 @@ export function weakestRank(figures: readonly Figure[]): Figure | undefined {
   return weakest && standing(weakest) > TOP_TENTH ? weakest : undefined;
 }
 
-/** Best first. */
-function byStanding(figures: readonly Figure[]): Figure[] {
-  return [...figures].sort((a, b) => standing(a) - standing(b));
+const TOP_HALF = 0.5;
+const MAX_COMPARISONS = 2;
+
+/** How far ahead of the peer median a rank is, so a tie in rank goes to the bigger gap. */
+function lead(f: Figure, input: DraftInput): number {
+  const own = input.owns?.[f.id]?.value ?? 0;
+  const median = input.medians?.[f.id]?.value ?? 0;
+  return median > 0 ? own / median : own > 0 ? Infinity : 0;
 }
 
-function rankItem(
-  f: Figure,
-  median: Figure | undefined,
-  own: Figure | undefined,
-): string {
-  const idle = median !== undefined && isIdleMedian(median);
-  const ours = own ? `${token(own)} vs ` : '';
-  const against = !median
+/** The ranks worth posting: top half of the field only, best first, the biggest lead first among equals. */
+function strongest(input: DraftInput): Figure[] {
+  return input.cohort
+    .filter((f) => standing(f) <= TOP_HALF)
+    .sort(
+      (a, b) => standing(a) - standing(b) || lead(b, input) - lead(a, input),
+    )
+    .slice(0, MAX_COMPARISONS);
+}
+
+function comparison(f: Figure, input: DraftInput, peerName: string): string {
+  const { window } = input;
+  const basis = `among ${peerName} pools${window ? ` launched ${windowPhrase(window.from, window.to)} ours` : ''} that traded ${LIVE_FLOOR} in the last day`;
+  const own = input.owns?.[f.id];
+  const median = input.medians?.[f.id];
+  const detail = !own
     ? ''
-    : idle
-      ? ` (${own ? `ours ${token(own)}, ` : ''}${IDLE_PEERS})`
-      : ` (${ours}peer median ${token(median)})`;
-  return `our ${lowerFirst(f.label)} ranks ${token(f)}${against}`;
+    : !median
+      ? `: ${token(own)}`
+      : isIdleMedian(median)
+        ? `: ${token(own)}, while ${IDLE_PEERS}`
+        : `: ${token(own)}, against a peer median of ${token(median)}`;
+  return `We rank ${token(f)} for ${lowerFirst(f.label)} ${basis}${detail}.`;
 }
 
-/** "24h volume, 24h transactions and liquidity", the first label carrying no marker of its own because its figure does. */
-function listed(items: readonly string[]): string {
-  const last = items.at(-1);
-  return items.length < 2 || last === undefined
-    ? items.join('')
-    : `${items.slice(0, -1).join(', ')} and ${last}`;
-}
-
-/** Medians of the ranks we lead, which are not idle, stated once beside our own value when we have it. */
-function medianSentence(
-  input: DraftInput,
-  firsts: readonly Figure[],
-): string[] {
-  const items = firsts.flatMap((f) => {
-    const median = input.medians?.[f.id];
-    if (!median || isIdleMedian(median)) return [];
-    const own = input.owns?.[f.id];
-    return [
-      `${lowerFirst(f.label)} ${own ? `${token(own)} vs ` : ''}${token(median)}`,
-    ];
-  });
-  if (items.length === 0) return [];
-  const ours = firsts.some((f) => input.owns?.[f.id]);
-  return [
-    sentence(
-      `${ours ? 'Ours against the peer median' : 'Peer median'}: ${items.join(', ')}`,
-    ),
-  ];
-}
-
-function cohortLines(
-  input: DraftInput,
-  peerName: string,
-  firsts: readonly Figure[],
-  middle: readonly Figure[],
-  weakest: Figure | undefined,
-): string[] {
-  const { peers, launched, window } = input;
-  if (firsts.length + middle.length === 0 && weakest === undefined) {
-    if (input.incomplete && window)
-      return [
-        `The list of ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours was too long to read to the end, so we claim no rank.`,
-      ];
-    return peers && launched && window
-      ? [
-          `Only {fig:${peers.id}} of the {fig:${launched.id}} ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours traded in the last day, so we claim no rank.`,
-        ]
-      : [];
-  }
-  const lead =
-    peers && window
-      ? `Against {fig:${peers.id}} other ${peerName} pools that traded in the last day${launched ? `, out of {fig:${launched.id}} launched ${windowPhrase(window.from, window.to)} ours` : ` and launched ${windowPhrase(window.from, window.to)} ours`}`
-      : `Against other ${peerName} pools`;
-  const [head, ...others] = firsts;
-  const lead1 = head
-    ? `${lead}, we are ${token(head)} for ${listed([
-        lowerFirst(head.label),
-        ...others.map((f) => `${lowerFirst(f.label)}${source(f)}`),
-      ])}.`
-    : `${lead}.`;
-  const idle = firsts.some((f) => {
-    const median = input.medians?.[f.id];
-    return median !== undefined && isIdleMedian(median);
-  });
-  return [
-    [
-      lead1,
-      ...medianSentence(input, firsts),
-      ...(idle ? [sentence(IDLE_PEERS)] : []),
-    ].join(' '),
-    ...(middle.length > 0
-      ? [
-          middle
-            .slice(0, MAX_PER_GROUP)
-            .map((f) =>
-              sentence(rankItem(f, input.medians?.[f.id], input.owns?.[f.id])),
-            )
-            .join(' '),
-        ]
-      : []),
-    ...(weakest
-      ? [
-          `Our weakest rank: ${rankItem(weakest, input.medians?.[weakest.id], input.owns?.[weakest.id])}.`,
-        ]
-      : []),
-  ];
+function cohortLines(input: DraftInput, peerName: string): string[] {
+  if (!input.peers || input.peers.value === 0) return [];
+  return strongest(input).map((f) => comparison(f, input, peerName));
 }
 
 export function draftFromTemplate(input: DraftInput): Draft {
@@ -219,17 +143,13 @@ export function draftFromTemplate(input: DraftInput): Draft {
   const provider = input.provider ?? 'CoinGecko';
   const concentration = input.concentration ? [input.concentration] : [];
   const concentrationLine = concentration.map(
-    (f) => `Concentration: ${f.label} ${token(f)}, not counting pool wallets.`,
+    (f) => `${f.label} ${token(f)}, not counting pool wallets.`,
   );
-  const sorted = byStanding(input.cohort);
-  const firsts = sorted.filter((f) => f.value === 1);
-  const weakest = weakestRank(input.cohort);
-  const middle = sorted.filter((f) => f.value !== 1 && f !== weakest);
+  const [first = '', ...rest] = group('Right now:', input.mirror);
   const lines = [
-    `${input.name} update: here is how traders see us right now.`,
-    ...group('Right now:', input.mirror),
-    ...concentrationLine,
-    ...cohortLines(input, peers, firsts, middle, weakest),
+    [first, ...concentrationLine].join(' '),
+    ...rest,
+    ...cohortLines(input, peers),
     ...group('Watch:', input.alerts),
   ];
   const all = [
@@ -245,10 +165,19 @@ export function draftFromTemplate(input: DraftInput): Draft {
     literals: [
       input.name,
       peers,
+      LIVE_FLOOR,
       ...all.map((f) => f.label),
       ...input.cohort.map((f) => lowerFirst(f.label)),
     ],
   };
+}
+
+/** A change in percent always carries its sign. */
+function shown(f: Figure): string {
+  const text = formatFigure(f);
+  return f.unit === '%' && /change/i.test(f.label) && f.value > 0
+    ? `+${text}`
+    : text;
 }
 
 const nameOf = (f: Figure): string =>
@@ -272,12 +201,12 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
     text.replace(TOKEN, (_, kind: string, id: string) => {
       const figure = ledger.get(id);
       if (!figure) throw new Error(`No figure ${id} in the ledger`);
-      const shown = kind === 'fig' ? formatFigure(figure) : '';
+      const text = kind === 'fig' ? shown(figure) : '';
       // The peer count is the field size of every rank less our own place, so the rank footnotes source it.
-      if (figure.unit === 'pools') return shown;
+      if (figure.unit === 'pools') return text;
       const key = keyOf(figure);
       if (!numbered.has(key)) numbered.set(key, order.push(figure));
-      return shown;
+      return text;
     });
   const title = replace(draft.title);
   const lines = draft.lines.map(replace);
@@ -290,7 +219,7 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const footnotes = [
     ...order.map(
       (f) =>
-        `${nameOf(f)} ${formatFigure(f)}, ${draft.provider}, ${formatUtc(f.source.fetchedAt)}`,
+        `${nameOf(f)} ${shown(f)}, ${draft.provider}, ${formatUtc(f.source.fetchedAt)}`,
     ),
     ...(pages.length > 0 ? [`Sources: ${pages.join(' ')}`] : []),
   ];

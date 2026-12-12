@@ -56,5 +56,21 @@ export function mergeActivity(
   return [...fresh.toReversed(), ...existing].slice(0, ACTIVITY_LIMIT);
 }
 
+/**
+ * The rolling log first, since its rows carry the exact run time, then rows rebuilt
+ * from the watch store that the log lacks. One row per mint, day and text.
+ */
+export function withStored(
+  logged: readonly ActivityRow[],
+  stored: readonly ActivityRow[],
+): ActivityRow[] {
+  const key = (row: ActivityRow): string =>
+    `${row.mint}|${row.at.slice(0, 10)}|${row.text}`;
+  const known = new Set(logged.map(key));
+  return [...logged, ...stored.filter((row) => !known.has(key(row)))]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, ACTIVITY_LIMIT);
+}
+
 export const shortMint = (mint: string): string =>
   mint.length > 10 ? `${mint.slice(0, 4)}...${mint.slice(-4)}` : mint;
