@@ -300,13 +300,11 @@ describe('the overlaid chart', () => {
     expect(chart?.querySelectorAll('path.line')).toHaveLength(4);
     expect(chart?.querySelectorAll('path.line.ours')).toHaveLength(1);
     const legend = [...el.querySelectorAll('.legend li')].map(text);
-    expect(legend.map((l) => l.replace(/[+-][\d.]+% 24h$/, ''))).toEqual([
-      'Sailor',
-      'Big',
-      'Fresh',
-      'Mid',
-    ]);
-    expect(legend[1]).toContain('-2.5% 24h');
+    expect(
+      legend.map((l) => l.replace(/[+-][\d.]+% over the chart$/, '')),
+    ).toEqual(['Sailor', 'Big', 'Fresh', 'Mid']);
+    expect(legend[1]).toContain('-60.0% over the chart');
+    expect(legend[1]).not.toContain('-2.5%');
     expect(chart?.querySelectorAll('text.axis').length).toBeGreaterThan(5);
   });
 

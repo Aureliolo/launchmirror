@@ -27,6 +27,7 @@ export const SYSTEM =
   'You are also given the value behind each {fig:...} token, for your reading only. Use them to judge what the figures mean, for example whether the token leads or trails its peers. ' +
   'Say what that means in words such as leads, trails, ahead of or most peers. ' +
   'Do not repeat any figure the update already shows. ' +
+  'Write no digits of your own, not even for a span of time: say "the last day", never "24 hours". ' +
   'If you use a number or rank, write it as a {fig:...} token exactly as written, never as digits. ' +
   'Then copy every line of the update word for word, in the same order. Reply with the update only, no title.';
 
@@ -52,6 +53,11 @@ export function systemWith(values: Readonly<Record<string, string>>): string {
 }
 
 const MAX_OPENING_LINES = 2;
+
+/** A model writes "the last 24 hours" however it is told not to. Only that window phrase is reworded: any other span is a claim and stays blocked. */
+export function spanInWords(line: string): string {
+  return line.replace(/\b(last|past) 24[ -]hours?\b/gi, '$1 day');
+}
 
 /** True when the reply is one or two new opening lines followed by every draft line, unchanged. */
 export function keepsTail(
@@ -90,10 +96,12 @@ export function checkReply(
 ): RewriteResult {
   const fallback = (reason: string, blocked?: readonly UnmatchedNumber[]) =>
     templateResult(draft, ledger, reason, blocked);
-  const lines = reply
+  const got = reply
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '');
+  const opening = got.length - draft.lines.length;
+  const lines = got.map((l, i) => (i < opening ? spanInWords(l) : l));
   if (!keepsTail(draft.lines, lines)) {
     return fallback('The rewrite did not keep every draft line word for word.');
   }

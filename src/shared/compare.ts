@@ -160,6 +160,70 @@ export function hourTicks(from: number, to: number, max: number): number[] {
   return ticks;
 }
 
+export interface StripLabelInput {
+  readonly key: string;
+  readonly text: string;
+  /** 0 is the left end of the strip and 1 the right end. */
+  readonly at: number;
+}
+
+export interface StripLabelSpot {
+  readonly key: string;
+  readonly row: number;
+  readonly anchor: 'start' | 'end' | 'middle';
+}
+
+const STRIP_CHAR_PX = 8;
+const STRIP_LABEL_MAX_PX = 80;
+const STRIP_LABEL_GAP_PX = 6;
+
+/**
+ * Puts each strip label in the first row where its box, as wide as the strip is on screen,
+ * clears every label already in that row. A label that would run past an end of the strip
+ * is anchored to that end.
+ */
+export function placeStripLabels(
+  labels: readonly StripLabelInput[],
+  stripPx: number,
+  edgeFraction = 0,
+): StripLabelSpot[] {
+  const rows: { left: number; right: number }[][] = [];
+  return [...labels]
+    .sort((a, b) => a.at - b.at)
+    .map((label) => {
+      const width = Math.min(
+        label.text.length * STRIP_CHAR_PX,
+        STRIP_LABEL_MAX_PX,
+      );
+      const centre =
+        (edgeFraction + label.at * (1 - 2 * edgeFraction)) * stripPx;
+      const anchor =
+        centre - width / 2 < 0
+          ? 'start'
+          : centre + width / 2 > stripPx
+            ? 'end'
+            : 'middle';
+      const left =
+        anchor === 'start'
+          ? centre
+          : anchor === 'end'
+            ? centre - width
+            : centre - width / 2;
+      const box = { left, right: left + width };
+      let row = rows.findIndex(
+        (taken) =>
+          !taken.some(
+            (t) =>
+              box.left < t.right + STRIP_LABEL_GAP_PX &&
+              t.left < box.right + STRIP_LABEL_GAP_PX,
+          ),
+      );
+      if (row === -1) row = rows.length;
+      (rows[row] ??= []).push(box);
+      return { key: label.key, row, anchor };
+    });
+}
+
 export interface LabelBox {
   readonly x: number;
   readonly y: number;

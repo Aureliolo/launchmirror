@@ -65,6 +65,7 @@ export interface PoolMetrics {
   readonly address: string;
   readonly name: string;
   readonly baseToken: string | undefined;
+  readonly quoteToken: string | undefined;
   readonly createdAtMs: number;
   readonly liquidity: number | undefined;
   readonly values: Readonly<Record<MetricId, number | undefined>>;
@@ -92,12 +93,15 @@ function parsePool(raw: unknown): PoolMetrics | undefined {
   const sells = num(attr('transactions', 'h24', 'sells'));
   const liquidity = num(attr('reserve_in_usd'));
   const baseId = dig(raw, 'relationships', 'base_token', 'data', 'id');
+  const quoteId = dig(raw, 'relationships', 'quote_token', 'data', 'id');
   const name = attr('name');
   return {
     address,
     name: typeof name === 'string' ? name : address,
     baseToken:
       typeof baseId === 'string' ? baseId.replace(/^solana_/, '') : undefined,
+    quoteToken:
+      typeof quoteId === 'string' ? quoteId.replace(/^solana_/, '') : undefined,
     createdAtMs,
     liquidity,
     values: {
@@ -143,6 +147,23 @@ function widerWindow(half: number, capped: boolean): CohortResult['wider'] {
     ? null
     : { halfMinutes: next, label: windowName(next) };
 }
+
+const QUOTE_ASSETS = new Set([
+  'So11111111111111111111111111111111111111112',
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+]);
+
+/** A main pool can list the token as its quote, so our token is the side that is not SOL or a stablecoin. */
+const ownTokenOf = (pool: PoolMetrics): string | undefined =>
+  pool.baseToken !== undefined && QUOTE_ASSETS.has(pool.baseToken)
+    ? (pool.quoteToken ?? pool.baseToken)
+    : pool.baseToken;
+
+/** Another pool of our own token is not a peer, whichever side of the pair the token is on. */
+const tradesToken = (pool: PoolMetrics, token: string | undefined): boolean =>
+  token !== undefined &&
+  (pool.baseToken === token || pool.quoteToken === token);
 
 export interface PeerSet {
   readonly own: PoolMetrics;
@@ -222,6 +243,7 @@ export async function readPeerSet(
 
   const fromMs = ownPool.createdAtMs - half * MINUTE_MS;
   const toMs = ownPool.createdAtMs + half * MINUTE_MS;
+  const ownToken = ownTokenOf(ownPool);
   const peers = new Map<string, PoolMetrics>();
   let full = false;
   let oldestReadMs = Infinity;
@@ -233,6 +255,7 @@ export async function readPeerSet(
         pool.liquidity !== undefined &&
         pool.liquidity >= MIN_LIQUIDITY_USD &&
         pool.address !== poolAddress &&
+        !tradesToken(pool, ownToken) &&
         pool.createdAtMs >= fromMs &&
         pool.createdAtMs <= toMs
       )

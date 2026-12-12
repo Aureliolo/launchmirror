@@ -259,3 +259,25 @@ export function WhenVisible(props: {
     />
   );
 }
+
+/** The width the chart's box has on screen, so one SVG unit is one pixel and the type stays readable. */
+export function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(720);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const read = () => {
+      const n = Math.round(box.getBoundingClientRect().width);
+      if (n > 0) setWidth(n);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(read);
+    watch.observe(box);
+    return () => {
+      watch.disconnect();
+    };
+  }, []);
+  return { ref, width };
+}

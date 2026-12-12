@@ -348,8 +348,8 @@ describe('token header and pool cards', () => {
     const labels = [...el.querySelectorAll('dt')].map((d) => d.textContent);
     expect(labels).toEqual([
       'Market cap',
-      'Liquidity',
-      'Volume 24h',
+      'Liquidity, all pools',
+      'Volume 24h, all pools',
       'Holders',
       'Age',
     ]);

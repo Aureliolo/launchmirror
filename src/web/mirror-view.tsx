@@ -10,6 +10,7 @@ import {
 } from '../shared/cohort-wording';
 import { weakestRank } from '../shared/draft';
 import {
+  placeStripLabels,
   stripMarks,
   type CompareResult,
   type StripMark,
@@ -33,7 +34,13 @@ import {
   quietRecent,
   TradingCard,
 } from './trading-view';
-import { FigureValue, SourcesMark, sourceTitle, useRemote } from './ui';
+import {
+  FigureValue,
+  SourcesMark,
+  sourceTitle,
+  useRemote,
+  useWidth,
+} from './ui';
 
 /** The 24h chart's candle length in seconds. */
 const DAY_STEP = 900;
@@ -100,8 +107,8 @@ const MARKET_IDS = ['fdv_usd', 'price_sol'];
 /** The token-wide figures the header strip carries, so the rail does not repeat them. */
 const STRIP = [
   ['market_cap_usd', 'Market cap'],
-  ['total_liquidity_usd', 'Liquidity'],
-  ['total_volume_24h_usd', 'Volume 24h'],
+  ['total_liquidity_usd', 'Liquidity, all pools'],
+  ['total_volume_24h_usd', 'Volume 24h, all pools'],
   ['holders_count', 'Holders'],
 ] as const;
 const STRIP_IDS: readonly string[] = STRIP.map(([id]) => id);
@@ -381,10 +388,14 @@ const STRIP_EDGE = 3;
 const along = (fraction: number): string =>
   `${String(((STRIP_EDGE + fraction * (STRIP_W - 2 * STRIP_EDGE)) / STRIP_W) * 100)}%`;
 
-const CHAR_FRACTION = 0.024;
+const ROW_REM = 1.3;
 
-/** Labels sit in the first row that is clear of the ones in it, judged by their text length, so close ones do not print over each other. */
-function stripLabels(marks: readonly StripMark[], medianAt: number) {
+/** Labels sit in the first row clear of the others at the strip's width on screen, so none touches another. */
+function stripLabels(
+  marks: readonly StripMark[],
+  medianAt: number,
+  stripPx: number,
+) {
   const all = [
     { key: 'median', label: 'Median', cls: 'median', at: medianAt },
     ...marks.map((m, i) => ({
@@ -393,16 +404,15 @@ function stripLabels(marks: readonly StripMark[], medianAt: number) {
       cls: `peer s${String(i + 1)}`,
       at: m.at,
     })),
-  ].sort((a, b) => a.at - b.at);
-  const rows: { at: number; length: number }[] = [];
-  return all.map((t) => {
-    const length = Math.min(t.label.length, 12);
-    const free = rows.findIndex(
-      (r) => t.at - r.at >= ((length + r.length) / 2) * CHAR_FRACTION + 0.02,
-    );
-    const row = free === -1 ? rows.length : free;
-    rows[row] = { at: t.at, length };
-    return { ...t, row };
+  ];
+  const spots = placeStripLabels(
+    all.map((t) => ({ key: t.key, text: t.label, at: t.at })),
+    stripPx,
+    STRIP_EDGE / STRIP_W,
+  );
+  return all.flatMap((t) => {
+    const spot = spots.find((s) => s.key === t.key);
+    return spot ? [{ ...t, row: spot.row, anchor: spot.anchor }] : [];
   });
 }
 
@@ -426,12 +436,14 @@ function PoolStrip({
   );
   const at = (value: number) =>
     STRIP_EDGE + axis(value) * (STRIP_W - 2 * STRIP_EDGE);
-  const labels = stripLabels(marks, median ? axis(median.value) : 0.5);
-  const rows = Math.max(3, ...labels.map((t) => t.row + 1));
+  const { ref, width } = useWidth();
+  const labels = stripLabels(marks, median ? axis(median.value) : 0.5, width);
+  const rows = Math.max(2, ...labels.map((t) => t.row + 1));
   return (
     <div
+      ref={ref}
       class="strip-box"
-      style={{ paddingBottom: `${String(rows * 0.95 + 0.2)}rem` }}
+      style={{ paddingBottom: `${String(rows * ROW_REM + 0.2)}rem` }}
     >
       <svg
         class="strip"
@@ -462,8 +474,11 @@ function PoolStrip({
         {labels.map((t) => (
           <span
             key={t.key}
-            class={`tick ${t.cls} row${String(t.row)}${t.at < 0.08 ? ' first' : t.at > 0.92 ? ' last' : ''}`}
-            style={{ left: along(t.at) }}
+            class={`tick ${t.cls}${t.anchor === 'start' ? ' first' : t.anchor === 'end' ? ' last' : ''}`}
+            style={{
+              left: along(t.at),
+              bottom: `${String(t.row * ROW_REM)}rem`,
+            }}
           >
             {t.label}
           </span>

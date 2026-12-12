@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Figure, Source } from '../shared/evidence';
 import {
   fdvBelowLiquidity,
@@ -23,6 +23,7 @@ import {
   WhenVisible,
   sourceTitle,
   useRemote,
+  useWidth,
 } from './ui';
 
 type Pointer = PointerEvent & { currentTarget: SVGSVGElement };
@@ -375,28 +376,6 @@ function Swapper(props: {
 
 const OV = { left: 56, right: 16, top: 14, bottom: 30 };
 
-/** The width the chart's box has on screen, so one SVG unit is one pixel and the type stays readable. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(720);
-  useEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    const read = () => {
-      const n = Math.round(box.getBoundingClientRect().width);
-      if (n > 0) setWidth(n);
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(read);
-    watch.observe(box);
-    return () => {
-      watch.disconnect();
-    };
-  }, []);
-  return { ref, width };
-}
-
 function Overlay(props: {
   readonly data: CompareResult;
   readonly columns: readonly ComparePool[];
@@ -473,10 +452,7 @@ function Overlay(props: {
       </div>
     );
   const label = lines
-    .map(
-      (l) =>
-        `${l.name} ${signed(l.pool.priceChange24h ?? l.points[l.points.length - 1]?.[1] ?? 0)}`,
-    )
+    .map((l) => `${l.name} ${signed(l.points[l.points.length - 1]?.[1] ?? 0)}`)
     .join(', ');
   return (
     <div ref={ref}>
@@ -491,7 +467,7 @@ function Overlay(props: {
               <span class="muted">
                 {line === undefined
                   ? 'no chart'
-                  : `${pool.priceChange24h === null ? 'no 24h change' : `${signed(pool.priceChange24h)} 24h`}${skipped ? `, ${skipped}` : ''}`}
+                  : `${signed(line.points[line.points.length - 1]?.[1] ?? 0)} over the chart${skipped ? `, ${skipped}` : ''}`}
               </span>
             </li>
           );
@@ -989,9 +965,9 @@ function Body(props: {
         <p class="muted">
           Each line is the price move in percent from the first 15-minute candle
           of the last 24 hours, so pools of any price share one axis. The figure
-          by each name is CoinGecko&apos;s 24h change, the same as in the table
-          above, so it can differ a little from where the line ends. Hover the
-          chart to bring the peers forward.
+          by each name is where its line ends. The tables show CoinGecko&apos;s
+          24h change, which is measured over a different span, so the two can
+          differ. Hover the chart to bring the peers forward.
         </p>
         <WhenVisible height={420}>
           <Overlay data={data} columns={columns} mirror={mirror} />

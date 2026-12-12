@@ -336,6 +336,74 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(noisy.peers.value).toBe(base.peers.value);
   });
 
+  it('does not count another pool of the same token as a peer', async () => {
+    const own0 = Date.parse(ownAttributes(token).pool_created_at);
+    const nearest = [...token.rows]
+      .sort(
+        (x, y) =>
+          Math.abs(Date.parse(x.attributes.pool_created_at) - own0) -
+          Math.abs(Date.parse(y.attributes.pool_created_at) - own0),
+      )
+      .slice(0, 15);
+    const first = nearest[0];
+    const ownRel = (token.pool.data as unknown as { relationships: unknown })
+      .relationships as Record<'base_token' | 'quote_token', unknown>;
+    if (!first) throw new Error('fixture has no rows');
+    const sibling = (address: string, relationships: unknown) => ({
+      attributes: { ...first.attributes, address },
+      relationships,
+    });
+    const base = await run(token, [nearest]);
+    const withSiblings = await run(token, [
+      [
+        sibling('sibling-base', { base_token: ownRel.base_token }),
+        sibling('sibling-quote', { quote_token: ownRel.base_token }),
+        ...nearest,
+      ],
+    ]);
+    expect(withSiblings.peers.value).toBe(base.peers.value);
+    expect(withSiblings.launched.value).toBe(base.launched.value);
+  });
+
+  it('keeps the SOL-paired peers when the main pool lists the token as its quote', async () => {
+    const own0 = Date.parse(ownAttributes(token).pool_created_at);
+    const nearest = [...token.rows]
+      .sort(
+        (x, y) =>
+          Math.abs(Date.parse(x.attributes.pool_created_at) - own0) -
+          Math.abs(Date.parse(y.attributes.pool_created_at) - own0),
+      )
+      .slice(0, 15);
+    const sol = 'solana_So11111111111111111111111111111111111111112';
+    const ownData = (
+      token.pool as unknown as {
+        data: { relationships: Record<string, { data: { id: string } }> };
+      }
+    ).data;
+    const base = await run(token, [nearest]);
+    const original = ownData.relationships;
+    const tokenId = original['base_token']?.data.id ?? '';
+    const swapped = nearest.map((r) => ({
+      ...r,
+      relationships: {
+        base_token: { data: { id: tokenId + 'x' } },
+        quote_token: { data: { id: sol } },
+      },
+    }));
+    ownData.relationships = {
+      ...original,
+      base_token: { data: { id: sol } },
+      quote_token: { data: { id: tokenId } },
+    };
+    try {
+      const reversed = await run(token, [swapped]);
+      expect(reversed.peers.value).toBe(base.peers.value);
+      expect(reversed.peers.value).toBeGreaterThan(0);
+    } finally {
+      ownData.relationships = original;
+    }
+  });
+
   it('does not rank against pools that did not trade, and says how many were left out', async () => {
     const own0 = Date.parse(ownAttributes(token).pool_created_at);
     const nearest = [...token.rows]

@@ -1338,12 +1338,6 @@ a.button-link:hover {
 .tick.peer {
   color: var(--c, var(--accent-fg));
 }
-.tick.row1 {
-  bottom: 0.95rem;
-}
-.tick.row2 {
-  bottom: 1.9rem;
-}
 .tick.first {
   transform: none;
 }
@@ -2844,9 +2838,6 @@ a.plain:focus-visible {
 }
 .legend li .muted {
   font-weight: 500;
-}
-.tick.row3 {
-  bottom: 2.85rem;
 }
 @media (max-width: 40rem) {
   .col-head {
