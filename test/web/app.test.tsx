@@ -413,6 +413,44 @@ describe('the cohort', () => {
     expect(asked?.url.searchParams.get('dex')).toBe('pump-fun');
   });
 
+  it('says most peers had no trades when the peer median is zero', async () => {
+    const [first] = cohort.ranks;
+    if (!first) throw new Error('fixture has no rank');
+    const zero = {
+      id: 'cohort.volume24h.median',
+      value: 0,
+      label: 'Peer median 24h volume',
+      unit: 'USD',
+      source: first.source,
+    };
+    await open({
+      ...cohort,
+      ranks: [{ ...first, id: 'cohort.volume24h.rank', label: '24h volume' }],
+      medians: { 'cohort.volume24h.rank': zero },
+    });
+    await until(() => document.querySelector('.update') !== null);
+    const page =
+      document.querySelector('[aria-labelledby=cohort-h]')?.textContent ?? '';
+    const update = document.querySelector('.update')?.textContent ?? '';
+    for (const text of [page, update]) {
+      expect(text).toContain('most peers had no trades in the last day');
+      expect(text).not.toContain('peer median $0');
+    }
+    expect(page).toContain('#16 of 43 including ours');
+  });
+
+  it('keeps one source popup open at a time', async () => {
+    await open(cohort);
+    const marks = [...document.querySelectorAll('sup.src > button')];
+    expect(marks.length).toBeGreaterThan(1);
+    await click(marks[0]);
+    await click(marks[1]);
+    expect(document.querySelectorAll('sup.src.open')).toHaveLength(1);
+    expect(marks[1]?.parentElement?.classList.contains('open')).toBe(true);
+    await click(marks[1]);
+    expect(document.querySelectorAll('sup.src.open')).toHaveLength(0);
+  });
+
   it('names the cohort dex, not the launchpad, in the drafted update', async () => {
     await open({
       ...cohort,

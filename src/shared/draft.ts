@@ -1,5 +1,10 @@
 import type { EvidenceLedger, Figure } from './evidence';
-import { formatUtc, windowPhrase } from './cohort-wording';
+import {
+  IDLE_PEERS,
+  formatUtc,
+  isIdleMedian,
+  windowPhrase,
+} from './cohort-wording';
 import { formatFigure } from './format';
 
 export interface DraftInput {
@@ -80,8 +85,13 @@ function rankItem(
   median: Figure | undefined,
   own: Figure | undefined,
 ): string {
+  const idle = median !== undefined && isIdleMedian(median);
   const ours = own ? `${token(own)} vs ` : '';
-  const against = median ? ` (${ours}peer median ${token(median)})` : '';
+  const against = !median
+    ? ''
+    : idle
+      ? ` (${own ? `ours ${token(own)}, ` : ''}${IDLE_PEERS})`
+      : ` (${ours}peer median ${token(median)})`;
   return `our ${lowerFirst(f.label)} ranks ${token(f)}${against}`;
 }
 

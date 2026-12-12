@@ -2,7 +2,11 @@ import type { ComponentChildren } from 'preact';
 import type { Figure } from '../shared/evidence';
 import type { Mirror, CohortResult } from './api';
 import { formatFigure } from '../shared/format';
-import { formatWindow } from '../shared/cohort-wording';
+import {
+  IDLE_PEERS,
+  formatWindow,
+  isIdleMedian,
+} from '../shared/cohort-wording';
 import { FigureValue, SourceMark } from './ui';
 
 const KNOWN_LABELS: Readonly<Record<string, string>> = {
@@ -138,7 +142,13 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
                 <span class="bar-label">
                   {rank.label}: {formatFigure(rank)} including ours
                   <SourceMark figure={rank} />
-                  {median !== undefined && (
+                  {median !== undefined && isIdleMedian(median) && (
+                    <>
+                      , {IDLE_PEERS}
+                      <SourceMark figure={median} />
+                    </>
+                  )}
+                  {median !== undefined && !isIdleMedian(median) && (
                     <>
                       , peer median{' '}
                       <FigureValue

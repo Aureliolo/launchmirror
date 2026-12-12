@@ -60,3 +60,10 @@ export function windowPhrase(from: string, to: string): string {
   if (Math.round(half) === 60) return 'within an hour either side of';
   return 'around the same time as';
 }
+
+/** A zero median of a 24h count or volume means most peers did not trade, not that the figure is missing. */
+export const IDLE_PEERS = 'most peers had no trades in the last day';
+export const isIdleMedian = (median: {
+  value: number;
+  unit: string;
+}): boolean => median.value === 0 && median.unit !== '%';

@@ -119,6 +119,35 @@ describe('draftFromTemplate and render', () => {
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
   });
 
+  it('says what a zero peer median means and keeps the rank sourced', () => {
+    const zero = Object.fromEntries(
+      ranks.map((r) => [
+        r.id,
+        {
+          id: r.id.replace('.rank', '.median'),
+          value: 0,
+          label: `Peer median ${r.label}`,
+          unit: 'USD',
+          source,
+        } satisfies Figure,
+      ]),
+    );
+    const draft = draftFromTemplate({
+      ...input,
+      cohort: ranks,
+      peers,
+      window,
+      medians: zero,
+    });
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    const { body } = render(draft, ledger);
+    expect(body).toMatch(
+      /our 24h volume ranks #1 of 39 \[\d+\] \(most peers had no trades in the last day\)/,
+    );
+    expect(body).not.toContain('peer median');
+  });
+
   it('states the peer median beside each rank and only as its own figure', () => {
     const medians = Object.fromEntries(
       ranks.map((r) => [

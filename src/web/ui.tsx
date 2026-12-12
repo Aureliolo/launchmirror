@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { formatFetched } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
@@ -70,8 +70,19 @@ export function Async<T>(props: {
   return null;
 }
 
+let closeOpenMark: (() => void) | undefined;
+
 export function SourceMark({ figure }: { readonly figure: Figure }) {
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => {
+    setOpen(false);
+  }, []);
+  useEffect(
+    () => () => {
+      if (closeOpenMark === close) closeOpenMark = undefined;
+    },
+    [close],
+  );
   const { page, endpoint, fetchedAt } = figure.source;
   const fetched = `fetched ${formatFetched(fetchedAt)}`;
   return (
@@ -81,7 +92,14 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
         aria-expanded={open}
         aria-label={`Source of ${figure.label}`}
         onClick={() => {
-          setOpen(!open);
+          if (open) {
+            closeOpenMark = undefined;
+            close();
+            return;
+          }
+          closeOpenMark?.();
+          closeOpenMark = close;
+          setOpen(true);
         }}
       >
         CG
