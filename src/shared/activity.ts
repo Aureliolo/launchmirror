@@ -16,6 +16,14 @@ export interface ActivityRow {
   readonly at: string;
   readonly mint: string;
   readonly text: string;
+  /** The token's name and logo, absent on rows logged before they were stored. */
+  readonly name?: string;
+  readonly image?: string;
+}
+
+export interface TokenLabel {
+  readonly name?: string;
+  readonly image?: string;
 }
 
 /** One row for the snapshot and one per alert it raised. */
@@ -23,10 +31,20 @@ export function activityRows(
   mint: string,
   at: string,
   alerts: readonly Alert[],
+  token: TokenLabel = {},
 ): ActivityRow[] {
+  const label = {
+    ...(token.name === undefined ? {} : { name: token.name }),
+    ...(token.image === undefined ? {} : { image: token.image }),
+  };
   return [
-    { at, mint, text: SNAPSHOT_TEXT },
-    ...alerts.map((alert) => ({ at, mint, text: ALERT_TEXT[alert.kind] })),
+    { at, mint, text: SNAPSHOT_TEXT, ...label },
+    ...alerts.map((alert) => ({
+      at,
+      mint,
+      text: ALERT_TEXT[alert.kind],
+      ...label,
+    })),
   ];
 }
 

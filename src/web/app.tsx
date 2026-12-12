@@ -13,6 +13,7 @@ import { shortMint } from '../shared/activity';
 import { HERO_LINE, TAGLINE } from '../shared/claim';
 import { formatFigure } from '../shared/format';
 import { ActivityView } from './activity-view';
+import { CompareView } from './compare-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
 import { Async, FigureValue, useRemote } from './ui';
 import { UpdateView } from './update-view';
@@ -90,8 +91,12 @@ function Mirrored(props: {
   return (
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
-        <>
-          <MirrorView mirror={data} onRefresh={refreshMirror} />
+        <div class="page-grid">
+          <MirrorView
+            mirror={data}
+            fetchFn={fetchFn}
+            onRefresh={refreshMirror}
+          />
           <div class="peers">
             {cohortKey === null ? (
               data.launchpad.dexId === null ? (
@@ -103,6 +108,7 @@ function Mirrored(props: {
               </Async>
             )}
           </div>
+          <CompareView mirror={data} fetchFn={fetchFn} />
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
@@ -124,7 +130,7 @@ function Mirrored(props: {
             fetchFn={fetchFn}
             signer={signer}
           />
-        </>
+        </div>
       )}
     </Async>
   );
@@ -318,7 +324,7 @@ export function App(props: AppProps) {
       </header>
       <main>
         {verifying ? (
-          <>
+          <div class="narrow">
             {sig === null || cluster === null ? (
               <>
                 {where.search !== '' && (
@@ -345,28 +351,47 @@ export function App(props: AppProps) {
                 devnet test token signed by its own update authority.
               </p>
             )}
-          </>
+          </div>
         ) : (
           <>
             {mint === null && (
-              <div class="hero">
-                <p class="tagline">{TAGLINE}</p>
-                <p class="headline">{HERO_LINE}</p>
-                {finder(false)}
-                {alertText}
-                <p class="muted try">Try a live example</p>
-                <div class="examples">
-                  {EXAMPLES.map((example) => (
-                    <ExampleCard
-                      key={example.mint}
-                      example={example}
-                      fetchFn={fetchFn}
-                      onOpen={() => {
-                        show(example.mint, true);
-                      }}
-                    />
-                  ))}
+              <div class="home">
+                <div class="hero">
+                  <p class="tagline">{TAGLINE}</p>
+                  <p class="headline">{HERO_LINE}</p>
+                  {finder(false)}
+                  {alertText}
                 </div>
+                <div class="home-examples">
+                  <p class="muted try">Try a live example</p>
+                  <div class="examples">
+                    {EXAMPLES.map((example) => (
+                      <ExampleCard
+                        key={example.mint}
+                        example={example}
+                        fetchFn={fetchFn}
+                        onOpen={() => {
+                          show(example.mint, true);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div class="home-side">
+                  {activity.status === 'ok' && (
+                    <ActivityView rows={activity.data.rows} />
+                  )}
+                </div>
+                <section class="card home-inside" aria-labelledby="inside-h">
+                  <h2 id="inside-h">On every token page</h2>
+                  <ul class="inside">
+                    <li>A price chart with volume, for a day or a week</li>
+                    <li>Trading activity from 5 minutes to 24 hours</li>
+                    <li>Every pool of the token and its share of liquidity</li>
+                    <li>Rank against the pools launched beside it</li>
+                    <li>A daily watch with alerts, and a signed update</li>
+                  </ul>
+                </section>
               </div>
             )}
             {mint !== null && (
@@ -376,9 +401,6 @@ export function App(props: AppProps) {
               </div>
             )}
             {mint !== null && alertText}
-            {mint === null && activity.status === 'ok' && (
-              <ActivityView rows={activity.data.rows} />
-            )}
             {mint !== null && (
               <Mirrored mint={mint} fetchFn={fetchFn} signer={signer} />
             )}

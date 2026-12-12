@@ -1,0 +1,250 @@
+import { describe, expect, it, vi } from 'vitest';
+import mega from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
+import poolFixture from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
+import {
+  niceTicks,
+  pickDefaults,
+  percentSeries,
+  type ComparePool,
+} from '../src/shared/compare';
+import { buildCompare, handleCompare } from '../src/worker/compare';
+
+function fakeKv(): KVNamespace {
+  const store = new Map<string, string>();
+  return {
+    get: (key: string, type?: string) => {
+      const value = store.get(key);
+      return Promise.resolve(
+        value !== undefined && type === 'json'
+          ? JSON.parse(value)
+          : (value ?? null),
+      );
+    },
+    put: (key: string, value: string) => {
+      store.set(key, value);
+      return Promise.resolve();
+    },
+  } as unknown as KVNamespace;
+}
+
+interface Recording {
+  times: string[];
+  calls: { search: string; data: unknown }[];
+}
+const recording = mega as Recording;
+const OWN = (poolFixture.data.data as { attributes: { address: string } })
+  .attributes.address;
+
+/** Replays the clock readings of the recording, one per read, then holds the last. */
+function clockOf(): () => Date {
+  let i = 0;
+  return () =>
+    new Date(recording.times[Math.min(i++, recording.times.length - 1)] ?? '');
+}
+
+/** Serves the recorded pool and megafilter pages, and a 24h chart for any pool except those listed as missing. */
+function server(missing: readonly string[] = []) {
+  const charts: string[] = [];
+  const fetchFn = vi.fn((url: URL) => {
+    if (url.pathname.includes('/ohlcv/')) {
+      const address = url.pathname.split('/').at(-3) ?? '';
+      charts.push(address);
+      if (missing.includes(address))
+        return Promise.resolve(new Response('{}', { status: 404 }));
+      const start = Math.floor(Date.now() / 1000) - 3600;
+      const list = [0, 1, 2, 3].map((i) => [
+        start + i * 900,
+        1,
+        1,
+        1,
+        1 + i / 10,
+        5,
+      ]);
+      return Promise.resolve(
+        Response.json({ data: { attributes: { ohlcv_list: list } } }),
+      );
+    }
+    if (!url.pathname.includes('/megafilter'))
+      return Promise.resolve(Response.json(poolFixture.data));
+    const call = recording.calls.find((c) => c.search === url.search);
+    if (!call) throw new Error(`not recorded: ${url.search}`);
+    return Promise.resolve(Response.json(call.data));
+  }) as unknown as typeof fetch;
+  return { fetchFn, charts };
+}
+
+const env = () => ({ CG_API_KEY: 'k', WATCH: fakeKv() });
+
+describe('buildCompare', () => {
+  it('lists ours first, then every peer by volume, and compares three by default', async () => {
+    const { fetchFn, charts } = server();
+    const result = await buildCompare(env(), OWN, null, fetchFn, clockOf());
+    expect(result.status).toBe('ok');
+    expect(result.pools[0]).toMatchObject({ address: OWN, ours: true });
+    const volumes = result.pools.slice(1).map((p) => p.volume24h ?? -1);
+    expect(volumes).toEqual([...volumes].sort((a, b) => b - a));
+    expect(result.selected).toHaveLength(3);
+    expect(new Set(result.selected).size).toBe(3);
+    const top = Math.max(...result.pools.slice(1).map((p) => p.volume24h ?? 0));
+    expect(
+      result.pools.find((p) => p.address === result.selected[0])?.volume24h,
+    ).toBe(top);
+    expect(charts.sort()).toEqual([OWN, ...result.selected].sort());
+    expect(result.series.map((s) => s.address).sort()).toEqual(
+      [OWN, ...result.selected].sort(),
+    );
+  });
+
+  it('reads charts only for the peers asked for, ignores strangers and caps at three', async () => {
+    const { fetchFn, charts } = server();
+    const first = await buildCompare(env(), OWN, null, fetchFn, clockOf());
+    const [a, b, c, d] = first.pools.slice(1).map((p) => p.address);
+    const second = server();
+    const result = await buildCompare(
+      env(),
+      OWN,
+      [
+        b ?? '',
+        'NotInThePeerSetAtAll1111111111111111111111',
+        a ?? '',
+        c ?? '',
+        d ?? '',
+      ],
+      second.fetchFn,
+      clockOf(),
+    );
+    expect(result.selected).toEqual([b, a, c]);
+    expect(second.charts.sort()).toEqual([OWN, a, b, c].sort());
+    expect(charts.length).toBe(4);
+  });
+
+  it('reads an empty request as no compared peers', async () => {
+    const { fetchFn, charts } = server();
+    const result = await buildCompare(env(), OWN, [], fetchFn, clockOf());
+    expect(result.selected).toEqual([]);
+    expect(charts).toEqual([OWN]);
+  });
+
+  it('leaves out the line of a peer whose chart CoinGecko does not have', async () => {
+    const probe = await buildCompare(
+      env(),
+      OWN,
+      null,
+      server().fetchFn,
+      clockOf(),
+    );
+    const gone = probe.selected[1] ?? '';
+    const result = await buildCompare(
+      env(),
+      OWN,
+      null,
+      server([gone]).fetchFn,
+      clockOf(),
+    );
+    expect(result.selected).toContain(gone);
+    expect(result.series.map((s) => s.address)).not.toContain(gone);
+    expect(result.series).toHaveLength(3);
+  });
+
+  it('serves a repeat from the cache without new chart calls', async () => {
+    const shared = env();
+    const { fetchFn, charts } = server();
+    await buildCompare(shared, OWN, null, fetchFn, clockOf());
+    const before = charts.length;
+    await buildCompare(shared, OWN, null, fetchFn, clockOf());
+    expect(charts.length).toBe(before);
+  });
+});
+
+describe('handleCompare', () => {
+  const call = (query: string) =>
+    handleCompare(
+      new Request(`https://x.test/api/compare?${query}`),
+      env(),
+      server().fetchFn,
+    );
+
+  it('refuses a missing pool and a peer that is not an address', async () => {
+    expect((await call('')).status).toBe(400);
+    expect((await call(`pool=${OWN}&peers=nope`)).status).toBe(400);
+  });
+});
+
+const row = (
+  address: string,
+  volume24h: number | null,
+  minute: number,
+  ours = false,
+): ComparePool => ({
+  address,
+  name: address,
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
+  ours,
+  liquidity: 1000,
+  volume24h,
+  fdv: null,
+  transactions24h: null,
+  uniqueTraders24h: null,
+  priceChange24h: null,
+});
+
+describe('pickDefaults', () => {
+  it('takes the leader, the nearest launch and the median volume, each once', () => {
+    const pools = [
+      row('own', 5, 100, true),
+      row('big', 1000, 0),
+      row('near', 10, 99),
+      row('mid', 50, 40),
+      row('low', 1, 10),
+    ];
+    expect(pickDefaults(pools)).toEqual(['big', 'near', 'mid']);
+  });
+
+  it('falls to the next pool when one pool wins two picks', () => {
+    const pools = [
+      row('own', 5, 100, true),
+      row('big', 1000, 99),
+      row('other', 3, 0),
+    ];
+    expect(pickDefaults(pools)).toEqual(['big', 'other']);
+  });
+
+  it('gives nothing for no peers', () => {
+    expect(pickDefaults([row('own', 5, 1, true)])).toEqual([]);
+  });
+});
+
+describe('percentSeries', () => {
+  it('measures each close from the first', () => {
+    expect(
+      percentSeries([
+        [1, 2],
+        [2, 3],
+        [3, 1],
+      ]),
+    ).toEqual([
+      [1, 0],
+      [2, 50],
+      [3, -50],
+    ]);
+  });
+  it('gives nothing when the first close is zero', () => {
+    expect(
+      percentSeries([
+        [1, 0],
+        [2, 1],
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('niceTicks', () => {
+  it('covers the range with round steps', () => {
+    expect(niceTicks(-12, 47)).toEqual([-20, 0, 20, 40, 60]);
+  });
+
+  it('still gives ticks when the range is a single value', () => {
+    const ticks = niceTicks(0, 0);
+    expect(ticks.length).toBeGreaterThan(1);
+  });
+});

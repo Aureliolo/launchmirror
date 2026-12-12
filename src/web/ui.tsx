@@ -175,6 +175,26 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
   );
 }
 
+/** A value in the unit of a figure, for numbers a table or chart derives itself. */
+export const formatValue = (value: number, unit: string): string =>
+  formatFigure({
+    id: 'value',
+    value,
+    label: '',
+    unit,
+    source: { endpoint: '/', fetchedAt: '' },
+  });
+
+/** A percentage move with its sign, green or red. */
+export function Change({ value }: { readonly value: number }) {
+  const text = formatValue(value, '%');
+  return (
+    <span class={`num ${value > 0 ? 'up' : value < 0 ? 'down' : 'flat'}`}>
+      {value > 0 ? `+${text}` : text}
+    </span>
+  );
+}
+
 /** change shows a sign and green or red, for a move that can go either way. A caller that shows its own source mark passes mark={false}. */
 export function FigureValue(props: {
   readonly figure: Figure;

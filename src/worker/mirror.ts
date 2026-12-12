@@ -1,4 +1,9 @@
-import { sourcePage, type Figure, type Source } from '../shared/evidence';
+import {
+  poolPage,
+  sourcePage,
+  type Figure,
+  type Source,
+} from '../shared/evidence';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv, type CgResponse } from './coingecko';
 
@@ -23,23 +28,73 @@ export interface Mirror {
   readonly figures: Figure[];
   readonly skipped: string[];
   readonly chart: Chart | null;
+  readonly activity: TradingActivity | null;
+  readonly pools: PoolList | null;
 }
 
-/** The main pool's last 24 hours as 15-minute closes, oldest first. */
+/** The main pool's candles, oldest first: 15-minute for a day, hourly for a week. */
 export interface Chart {
   /** Unix seconds and USD close. */
   readonly points: readonly (readonly [number, number])[];
+  /** USD volume of each candle, in the order of points. */
+  readonly volumes: readonly number[];
   readonly source: Source;
 }
 
-// Empty intervals are filled between trades only, so toChart still cuts the span to 24 hours.
-const CHART_QUERY = {
-  aggregate: 15,
-  limit: 96,
-  include_empty_intervals: 'true',
-} as const;
+export const TRADING_WINDOWS = ['5m', '15m', '30m', '1h', '6h', '24h'] as const;
+
+/** One trading window of the main pool. A figure CoinGecko did not send is null. */
+export interface TradingWindow {
+  readonly window: (typeof TRADING_WINDOWS)[number];
+  readonly changePct: number | null;
+  readonly volumeUsd: number | null;
+  readonly buys: number | null;
+  readonly sells: number | null;
+  readonly buyers: number | null;
+  readonly sellers: number | null;
+}
+
+export interface TradingActivity {
+  readonly windows: readonly TradingWindow[];
+  readonly source: Source;
+}
+
+export interface PoolRow {
+  readonly address: string;
+  readonly name: string | null;
+  readonly dex: string | null;
+  readonly liquidityUsd: number | null;
+  readonly volume24hUsd: number | null;
+  readonly trades24h: number | null;
+  readonly changeH24Pct: number | null;
+  readonly createdAt: string | null;
+}
+
+/** Every pool of the token, deepest liquidity first. */
+export interface PoolList {
+  readonly pools: readonly PoolRow[];
+  readonly source: Source;
+}
+
+interface Candles {
+  readonly timeframe: 'minute' | 'hour';
+  // Empty intervals are filled between trades only, so toChart still cuts the span to its window.
+  readonly query: Readonly<Record<string, string | number>>;
+  readonly seconds: number;
+}
+
+export const DAY_SECONDS = 86_400;
+export const DAY_CANDLES: Candles = {
+  timeframe: 'minute',
+  query: { aggregate: 15, limit: 96, include_empty_intervals: 'true' },
+  seconds: DAY_SECONDS,
+};
+const WEEK_CANDLES: Candles = {
+  timeframe: 'hour',
+  query: { aggregate: 1, limit: 168, include_empty_intervals: 'true' },
+  seconds: 7 * DAY_SECONDS,
+};
 const MIN_CHART_POINTS = 2;
-const DAY_SECONDS = 86_400;
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -126,6 +181,70 @@ function top10Share(holders: unknown): number | undefined {
     if (dig(holder, 'label') == null) sum += share;
   }
   return sum;
+}
+
+const WINDOW_KEYS: Readonly<Record<TradingWindow['window'], string>> = {
+  '5m': 'm5',
+  '15m': 'm15',
+  '30m': 'm30',
+  '1h': 'h1',
+  '6h': 'h6',
+  '24h': 'h24',
+};
+
+function tradingActivity(
+  pool: Json | undefined,
+  from: CgResponse,
+  page: string,
+): TradingActivity | null {
+  if (pool === undefined) return null;
+  const windows = TRADING_WINDOWS.map((window): TradingWindow => {
+    const key = WINDOW_KEYS[window];
+    const trades = (field: string) =>
+      num(dig(pool, 'attributes', 'transactions', key, field)) ?? null;
+    return {
+      window,
+      changePct:
+        num(dig(pool, 'attributes', 'price_change_percentage', key)) ?? null,
+      volumeUsd: num(dig(pool, 'attributes', 'volume_usd', key)) ?? null,
+      buys: trades('buys'),
+      sells: trades('sells'),
+      buyers: trades('buyers'),
+      sellers: trades('sellers'),
+    };
+  });
+  return {
+    windows,
+    source: { endpoint: from.endpoint, fetchedAt: from.fetchedAt, page },
+  };
+}
+
+function poolList(from: CgResponse, page: string): PoolList | null {
+  const rows: PoolRow[] = [];
+  for (const pool of array(dig(from.data, 'data'))) {
+    const attrs = (...path: string[]) => dig(pool, 'attributes', ...path);
+    const address = str(attrs('address'));
+    if (address === null) continue;
+    const buys = num(attrs('transactions', 'h24', 'buys'));
+    const sells = num(attrs('transactions', 'h24', 'sells'));
+    rows.push({
+      address,
+      name: str(attrs('name')),
+      dex: str(dig(pool, 'relationships', 'dex', 'data', 'id')),
+      liquidityUsd: num(attrs('reserve_in_usd')) ?? null,
+      volume24hUsd: num(attrs('volume_usd', 'h24')) ?? null,
+      trades24h:
+        buys === undefined || sells === undefined ? null : buys + sells,
+      changeH24Pct: num(attrs('price_change_percentage', 'h24')) ?? null,
+      createdAt: str(attrs('pool_created_at')),
+    });
+  }
+  if (rows.length === 0) return null;
+  rows.sort((a, b) => (b.liquidityUsd ?? -1) - (a.liquidityUsd ?? -1));
+  return {
+    pools: rows,
+    source: { endpoint: from.endpoint, fetchedAt: from.fetchedAt, page },
+  };
 }
 
 export async function buildMirror(
@@ -218,10 +337,7 @@ export async function buildMirror(
   const poolAddress = str(attrs('address'));
   // The chart only decorates the page, so any failure leaves it out.
   const ohlcv = poolAddress
-    ? await get(`/onchain/networks/solana/pools/${poolAddress}/ohlcv/minute`, {
-        ...CHART_QUERY,
-        token: mint,
-      }).catch(() => null)
+    ? await candles(get, poolAddress, mint, DAY_CANDLES).catch(() => null)
     : null;
   return {
     mint,
@@ -241,26 +357,78 @@ export async function buildMirror(
       : null,
     figures,
     skipped,
-    chart: ohlcv === null ? null : toChart(ohlcv, page),
+    chart: ohlcv === null ? null : toChart(ohlcv, page, DAY_SECONDS),
+    activity: tradingActivity(pool, pools, page),
+    pools: poolList(pools, page),
   };
 }
 
-function toChart(ohlcv: CgResponse, page: string): Chart | null {
-  const points: [number, number][] = [];
-  const oldest = Date.parse(ohlcv.fetchedAt) / 1000 - DAY_SECONDS;
+const candles = (
+  get: (
+    path: string,
+    query?: Record<string, string | number>,
+  ) => Promise<CgResponse>,
+  pool: string,
+  mint: string,
+  { timeframe, query }: Candles,
+) =>
+  get(`/onchain/networks/solana/pools/${pool}/ohlcv/${timeframe}`, {
+    ...query,
+    token: mint,
+  });
+
+export function toChart(
+  ohlcv: CgResponse,
+  page: string,
+  seconds: number,
+): Chart | null {
+  const rows: [number, number, number][] = [];
+  const oldest = Date.parse(ohlcv.fetchedAt) / 1000 - seconds;
   for (const row of array(
     dig(ohlcv.data, 'data', 'attributes', 'ohlcv_list'),
   )) {
     const [time, close] = [num(array(row)[0]), num(array(row)[4])];
     if (time !== undefined && close !== undefined && time >= oldest)
-      points.push([time, close]);
+      rows.push([time, close, num(array(row)[5]) ?? 0]);
   }
-  if (points.length < MIN_CHART_POINTS) return null;
-  points.sort((a, b) => a[0] - b[0]);
+  if (rows.length < MIN_CHART_POINTS) return null;
+  rows.sort((a, b) => a[0] - b[0]);
   return {
-    points,
+    points: rows.map(([time, close]) => [time, close]),
+    volumes: rows.map(([, , volume]) => volume),
     source: { endpoint: ohlcv.endpoint, fetchedAt: ohlcv.fetchedAt, page },
   };
+}
+
+/** The main pool's last 7 days as hourly closes, fetched only when the page asks. */
+export async function handleChart(
+  request: Request,
+  env: MirrorEnv,
+  fetchFn: typeof fetch = fetch,
+): Promise<Response> {
+  const query = new URL(request.url).searchParams;
+  const [mint, pool] = [query.get('mint') ?? '', query.get('pool') ?? ''];
+  if (!isValidMint(mint) || !isValidMint(pool) || query.get('range') !== '7d')
+    return Response.json({ error: 'invalid chart request' }, { status: 400 });
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (!withinRateLimit(ip))
+    return Response.json({ error: 'rate limited' }, { status: 429 });
+  try {
+    const ohlcv = await candles(
+      (path, params) => cachedGet(env.WATCH, env, path, params, fetchFn),
+      pool,
+      mint,
+      WEEK_CANDLES,
+    );
+    return Response.json(toChart(ohlcv, poolPage(pool), WEEK_CANDLES.seconds));
+  } catch (error) {
+    if (error instanceof CoinGeckoError)
+      return Response.json(
+        { error: 'upstream unavailable' },
+        { status: error.status === 429 ? 503 : 502 },
+      );
+    throw error;
+  }
 }
 
 export async function handleMirror(

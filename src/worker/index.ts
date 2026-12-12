@@ -1,7 +1,8 @@
 import { handleActivity } from './activity';
 import { handleWatch, runAll } from './watch';
-import { handleMirror } from './mirror';
+import { handleChart, handleMirror } from './mirror';
 import { handleCohort } from './cohort';
+import { handleCompare } from './compare';
 import { MISSING_KEY_MESSAGE } from './missing-key';
 import { handleReword, type TextModel } from './reword';
 
@@ -11,7 +12,13 @@ export interface Env {
   readonly AI: TextModel;
 }
 
-const NEEDS_KEY = ['/api/mirror', '/api/cohort', '/api/watch'];
+const NEEDS_KEY = [
+  '/api/mirror',
+  '/api/chart',
+  '/api/cohort',
+  '/api/compare',
+  '/api/watch',
+];
 
 const hasKey = (env: { CG_API_KEY?: string }) =>
   (env.CG_API_KEY ?? '').trim() !== '';
@@ -29,8 +36,12 @@ export default {
     if (watch) return watch;
     if (request.method === 'GET' && pathname === '/api/mirror')
       return handleMirror(request, env);
+    if (request.method === 'GET' && pathname === '/api/chart')
+      return handleChart(request, env);
     if (request.method === 'GET' && pathname === '/api/cohort')
       return handleCohort(request, env);
+    if (request.method === 'GET' && pathname === '/api/compare')
+      return handleCompare(request, env);
     if (request.method === 'POST' && pathname === '/api/reword')
       return handleReword(request, env);
     return Response.json({ error: 'not found' }, { status: 404 });

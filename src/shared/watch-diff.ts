@@ -16,6 +16,9 @@ export interface Snapshot {
   readonly fdvUsd: number;
   readonly holders: number;
   readonly top: readonly HolderShare[];
+  /** Absent on snapshots stored before the name and logo were kept. */
+  readonly name?: string;
+  readonly image?: string;
   readonly sources: {
     readonly pools: Source;
     readonly info: Source;
@@ -49,7 +52,7 @@ const TOP_SIZE = 10;
 const wallets = (snapshot: Snapshot): HolderShare[] =>
   snapshot.top.filter((holder) => holder.label == null);
 
-const topShare = (snapshot: Snapshot): number =>
+export const topShare = (snapshot: Snapshot): number =>
   wallets(snapshot).reduce((sum, holder) => sum + holder.share, 0);
 
 function figures(
@@ -103,30 +106,72 @@ export function replayHolders(
   });
 }
 
-export function diffSnapshots(prev: Snapshot, next: Snapshot): Alert[] {
-  const alerts: Alert[] = [];
+/** A wallet outside a full top 10 held at most the rank 10 share, never 0. */
+function shareBefore(prev: Snapshot): (address: string) => {
+  known: boolean;
+  share: number;
+} {
   const previousShare = new Map(prev.top.map((h) => [h.address, h.share]));
-  // A wallet outside a full top 10 held at most the rank 10 share, never 0.
   const outsideBound =
     prev.top.length >= TOP_SIZE ? Math.min(...prev.top.map((h) => h.share)) : 0;
+  return (address) => {
+    const known = previousShare.get(address);
+    return { known: known !== undefined, share: known ?? outsideBound };
+  };
+}
+
+export interface Measures {
+  /** Fraction of liquidity lost, negative when it grew. */
+  readonly liquidityDrop: number | null;
+  readonly holdersDrop: number | null;
+  /** Points of supply the top 10 wallets gained. */
+  readonly top10Rise: number;
+  /** The largest points of supply any one wallet gained. */
+  readonly walletRise: number;
+}
+
+/** How far each rule's measure sits from its threshold between two snapshots. */
+export function measure(prev: Snapshot, next: Snapshot): Measures {
+  const before = shareBefore(prev);
+  return {
+    liquidityDrop:
+      prev.liquidityUsd > 0
+        ? round((prev.liquidityUsd - next.liquidityUsd) / prev.liquidityUsd)
+        : null,
+    holdersDrop:
+      prev.holders > 0
+        ? round((prev.holders - next.holders) / prev.holders)
+        : null,
+    top10Rise: round(topShare(next) - topShare(prev)),
+    walletRise: round(
+      Math.max(
+        0,
+        ...wallets(next).map((h) => h.share - before(h.address).share),
+      ),
+    ),
+  };
+}
+
+export function diffSnapshots(prev: Snapshot, next: Snapshot): Alert[] {
+  const alerts: Alert[] = [];
+  const shareOf = shareBefore(prev);
 
   for (const holder of wallets(next)) {
-    const known = previousShare.get(holder.address);
-    const before = known ?? outsideBound;
-    if (round(holder.share - before) >= THRESHOLDS.walletSharePoints) {
+    const { known, share: wasShare } = shareOf(holder.address);
+    if (round(holder.share - wasShare) >= THRESHOLDS.walletSharePoints) {
       alerts.push({
         kind: 'wallet-share-up',
         wallet: holder.address,
         ...figures(
           `wallet.${holder.address}`,
-          known === undefined && outsideBound > 0
+          !known && wasShare > 0
             ? `Share held by ${holder.address} (entered the top 10, before is an upper bound)`
             : `Share held by ${holder.address}`,
           '%',
           {
             day: prev.day,
             source: prev.sources.topHolders,
-            value: before,
+            value: wasShare,
           },
           {
             day: next.day,

@@ -11,7 +11,12 @@ import {
   RATE_LIMIT,
   withinRateLimit,
 } from '../src/worker/cache';
-import { buildMirror, handleMirror, isValidMint } from '../src/worker/mirror';
+import {
+  buildMirror,
+  handleChart,
+  handleMirror,
+  isValidMint,
+} from '../src/worker/mirror';
 
 const PUMP = 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump';
 const DBC = '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY';
@@ -141,6 +146,74 @@ describe('buildMirror', () => {
     expect(asked?.searchParams.get('limit')).toBe('96');
     expect(asked?.searchParams.get('include_empty_intervals')).toBe('true');
     expect(asked?.searchParams.get('token')).toBe(PUMP);
+  });
+
+  it('carries each candle volume beside its close and counts a missing one as zero', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(
+        ohlcvFetch([
+          [now - 900, 1, 1, 1, 3, 40],
+          [now - 1800, 1, 1, 1, 2, 25.5],
+          [now - 2700, 1, 1, 1, 1],
+        ]),
+      ),
+    );
+    expect(mirror.chart?.volumes).toEqual([0, 25.5, 40]);
+  });
+
+  it('reads the trading windows of the main pool, with the pools call as source', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    expect(mirror.activity?.windows.map((w) => w.window)).toEqual([
+      '5m',
+      '15m',
+      '30m',
+      '1h',
+      '6h',
+      '24h',
+    ]);
+    expect(mirror.activity?.windows[4]).toEqual({
+      window: '6h',
+      changePct: 7.12,
+      volumeUsd: 483.1503850274,
+      buys: 19,
+      sells: 6,
+      buyers: 16,
+      sellers: 5,
+    });
+    expect(mirror.activity?.windows[0]?.buys).toBe(0);
+    expect(mirror.activity?.source.endpoint).toMatch(/\/pools$/);
+    expect(mirror.activity?.source.page).toBe(
+      'https://www.geckoterminal.com/solana/pools/8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+    );
+  });
+
+  it('lists every pool of the token, deepest liquidity first', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    expect(
+      mirror.pools?.pools.map((p) => [p.name, p.dex, p.trades24h]),
+    ).toEqual([
+      ['Sailor / ZEC', 'pump-fun', 80],
+      ['Sailor / SOL', 'meteora-damm-v2', 0],
+    ]);
+    expect(mirror.pools?.pools[0]).toMatchObject({
+      address: '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+      liquidityUsd: 5258.8754,
+      volume24hUsd: 2490.8269424486,
+      changeH24Pct: 31.53,
+      createdAt: '2026-12-07T21:27:50Z',
+    });
+    expect(mirror.pools?.source.endpoint).toMatch(/\/pools$/);
   });
 
   it('drops candles older than 24 hours, which a thin token has a week back', async () => {
@@ -413,5 +486,102 @@ describe('GET /api/mirror', () => {
     const fetchFn = fixtureFetch(PUMP);
     for (let i = 0; i < RATE_LIMIT; i++) await call(env, PUMP, fetchFn);
     expect((await call(env, PUMP, fetchFn)).status).toBe(429);
+  });
+});
+
+describe('GET /api/chart', () => {
+  const POOL = '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy';
+  let caller = 0;
+  const ask = (query: string, fetchFn: typeof fetch, env = makeEnv()) =>
+    handleChart(
+      new Request(`https://x/api/chart?${query}`, {
+        headers: { 'cf-connecting-ip': `10.9.0.${String(++caller)}` },
+      }),
+      env,
+      fetchFn,
+    );
+
+  it('serves a week of hourly closes with volume and the pool page as source', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const day = 86_400;
+    const fetchFn = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          data: {
+            attributes: {
+              ohlcv_list: [
+                [now - 3600, 1, 1, 1, 2, 7],
+                [now - 6 * day, 1, 1, 1, 1, 5],
+                [now - 8 * day, 1, 1, 1, 9, 5],
+              ],
+            },
+          },
+        }),
+      ),
+    );
+    const response = await ask(
+      `mint=${PUMP}&pool=${POOL}&range=7d`,
+      asFetch(fetchFn),
+    );
+    const chart: {
+      points: number[][];
+      volumes: number[];
+      source: { endpoint: string; page: string };
+    } = await response.json();
+    expect(chart.points).toEqual([
+      [now - 6 * day, 1],
+      [now - 3600, 2],
+    ]);
+    expect(chart.volumes).toEqual([5, 7]);
+    expect(chart.source.endpoint).toBe(
+      `/onchain/networks/solana/pools/${POOL}/ohlcv/hour`,
+    );
+    expect(chart.source.page).toBe(
+      `https://www.geckoterminal.com/solana/pools/${POOL}`,
+    );
+    const asked = new URL(String(fetchFn.mock.calls[0]));
+    expect(asked.searchParams.get('aggregate')).toBe('1');
+    expect(asked.searchParams.get('limit')).toBe('168');
+  });
+
+  it('asks CoinGecko once for the same week', async () => {
+    const env = makeEnv();
+    const fetchFn = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          data: {
+            attributes: {
+              ohlcv_list: [
+                [Math.floor(Date.now() / 1000) - 60, 1, 1, 1, 2, 7],
+                [Math.floor(Date.now() / 1000) - 3600, 1, 1, 1, 2, 7],
+              ],
+            },
+          },
+        }),
+      ),
+    );
+    const query = `mint=${PUMP}&pool=${POOL}&range=7d`;
+    await ask(query, asFetch(fetchFn), env);
+    await ask(query, asFetch(fetchFn), env);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an address that is not base58 and a range it does not serve', async () => {
+    const fetchFn = vi.fn();
+    for (const query of [
+      `mint=nope&pool=${POOL}&range=7d`,
+      `mint=${PUMP}&pool=${POOL}&range=30d`,
+      `mint=${PUMP}&range=7d`,
+    ])
+      expect((await ask(query, asFetch(fetchFn))).status).toBe(400);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when CoinGecko fails', async () => {
+    const response = await ask(
+      `mint=${PUMP}&pool=${POOL}&range=7d`,
+      asFetch(() => Promise.resolve(new Response('{}', { status: 500 }))),
+    );
+    expect(response.status).toBe(502);
   });
 });

@@ -2,26 +2,86 @@ import { useRef, useState } from 'preact/hooks';
 import type { Figure, Source } from '../shared/evidence';
 import { ALERT_TEXT } from '../shared/activity';
 import { formatDate, formatUtc } from '../shared/cohort-wording';
+import { formatFigure } from '../shared/format';
 import {
+  measure,
   replayHolders,
   THRESHOLDS,
+  topShare,
   type Alert,
   type AlertKind,
+  type Measures,
+  type Snapshot,
 } from '../shared/watch-diff';
 import { addWatch, ApiError, runWatch, type WatchData } from './api';
-import { Async, FigureValue, message, type Remote } from './ui';
+import { Async, FigureValue, message, SourcesMark, type Remote } from './ui';
+
+type SeriesKey = 'holders' | 'liquidity' | 'top10';
 
 interface HistoryPoint {
   readonly day: string;
   readonly seeded: boolean;
   readonly holders: Figure;
+  /** Only the watch's own snapshots carry these two. */
+  readonly liquidity?: Figure;
+  readonly top10?: Figure;
 }
 
-const SHOWN_DAYS = 14;
+const SHOWN_DAYS = 30;
 const COOLDOWN_MS = 3_600_000;
 
 const utcTime = (ms: number): string =>
   new Date(ms).toISOString().slice(11, 16);
+
+const SERIES: readonly {
+  readonly key: SeriesKey;
+  readonly label: string;
+}[] = [
+  { key: 'holders', label: 'Holders' },
+  { key: 'liquidity', label: 'Liquidity' },
+  { key: 'top10', label: 'Top 10 share' },
+];
+
+function snapshotPoint(snapshot: Snapshot): HistoryPoint {
+  const figure = (
+    key: string,
+    label: string,
+    unit: string,
+    value: number,
+    source: Source,
+  ): Figure => ({
+    id: `${key}.snapshot.${snapshot.day}`,
+    value,
+    label,
+    unit,
+    source,
+  });
+  return {
+    day: snapshot.day,
+    seeded: false,
+    holders: figure(
+      'holders',
+      'Holders',
+      'holders',
+      snapshot.holders,
+      snapshot.sources.info,
+    ),
+    liquidity: figure(
+      'liquidity',
+      'Liquidity',
+      'USD',
+      snapshot.liquidityUsd,
+      snapshot.sources.pools,
+    ),
+    top10: figure(
+      'top10',
+      'Top 10 share',
+      '%',
+      Math.round(topShare(snapshot) * 1e6) / 1e6,
+      snapshot.sources.topHolders,
+    ),
+  };
+}
 
 function history(data: WatchData): HistoryPoint[] {
   const byDay = new Map<string, HistoryPoint>();
@@ -32,23 +92,13 @@ function history(data: WatchData): HistoryPoint[] {
       holders: point.holders,
     });
   for (const snapshot of data.snapshots)
-    byDay.set(snapshot.day, {
-      day: snapshot.day,
-      seeded: false,
-      holders: {
-        id: `holders.snapshot.${snapshot.day}`,
-        value: snapshot.holders,
-        label: 'Holders',
-        unit: 'holders',
-        source: snapshot.sources.info,
-      },
-    });
+    byDay.set(snapshot.day, snapshotPoint(snapshot));
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 type Row = HistoryPoint | { readonly day: string; readonly missing: true };
 
-/** The last 14 days up to the newest point, with a row for each day that has no data. */
+/** The last 30 days up to the newest point, with a row for each day that has no data. */
 function lastDays(points: readonly HistoryPoint[]): {
   rows: Row[];
   cut: boolean;
@@ -132,23 +182,117 @@ function AlertCard(props: {
   );
 }
 
-function Rules({ alerts }: { readonly alerts: readonly Alert[] }) {
+const signedPct = (change: number): string => {
+  const rounded = Math.round(change * 1000) / 10;
+  const text = Math.abs(rounded).toFixed(1);
+  return `${rounded > 0 ? '+' : rounded < 0 ? '-' : ''}${text}%`;
+};
+
+const signedPoints = (rise: number): string =>
+  `${rise > 0 ? '+' : ''}${(Math.round(rise * 10) / 10).toFixed(1)} pts`;
+
+interface Standing {
+  readonly measures: Partial<Measures>;
+  readonly basis: string;
+}
+
+/** What the rules measure now: the two newest snapshots, else the two newest holder counts. */
+function standing(
+  data: WatchData,
+  points: readonly HistoryPoint[],
+): Standing | null {
+  const [prev, next] = data.snapshots.slice(-2);
+  if (prev !== undefined && next !== undefined)
+    return {
+      measures: measure(prev, next),
+      basis: `Snapshot of ${formatDate(next.day)} against ${formatDate(prev.day)}`,
+    };
+  const [before, after] = points.slice(-2);
+  if (before === undefined || after === undefined || before.holders.value <= 0)
+    return null;
+  return {
+    measures: {
+      holdersDrop:
+        (before.holders.value - after.holders.value) / before.holders.value,
+    },
+    basis: `Holder counts of ${formatDate(after.day)} against ${formatDate(before.day)}. Liquidity and wallets need two snapshots`,
+  };
+}
+
+const RULE_MEASURE: Readonly<
+  Record<
+    AlertKind,
+    {
+      readonly threshold: number;
+      readonly value: (m: Partial<Measures>) => number | null | undefined;
+      readonly show: (value: number) => string;
+      readonly limit: string;
+    }
+  >
+> = {
+  'liquidity-down': {
+    threshold: THRESHOLDS.liquidityDrop,
+    value: (m) => m.liquidityDrop,
+    show: (drop) => signedPct(-drop),
+    limit: signedPct(-THRESHOLDS.liquidityDrop),
+  },
+  'holders-down': {
+    threshold: THRESHOLDS.holdersDrop,
+    value: (m) => m.holdersDrop,
+    show: (drop) => signedPct(-drop),
+    limit: signedPct(-THRESHOLDS.holdersDrop),
+  },
+  'wallet-share-up': {
+    threshold: THRESHOLDS.walletSharePoints,
+    value: (m) => m.walletRise,
+    show: signedPoints,
+    limit: signedPoints(THRESHOLDS.walletSharePoints),
+  },
+  'top10-share-up': {
+    threshold: THRESHOLDS.top10SharePoints,
+    value: (m) => m.top10Rise,
+    show: signedPoints,
+    limit: signedPoints(THRESHOLDS.top10SharePoints),
+  },
+};
+
+function Rules(props: {
+  readonly alerts: readonly Alert[];
+  readonly standing: Standing | null;
+}) {
+  const { alerts, standing: now } = props;
   return (
     <>
       <h3>Rules</h3>
       <ul class="rules">
         {RULE_KINDS.map((kind) => {
           const fired = alerts.some((alert) => alert.kind === kind);
+          const rule = RULE_MEASURE[kind];
+          const value = now === null ? null : rule.value(now.measures);
+          const near =
+            value === null || value === undefined
+              ? 0
+              : Math.min(1, Math.max(0, value / rule.threshold));
+          const level = fired || near >= 1 ? 'bad' : near >= 0.5 ? 'warn' : '';
           return (
             <li key={kind} class={fired ? 'fired' : ''}>
               <span>{RULE_TEXT[kind]}</span>
               <span class="rule-state">
                 {fired ? 'Fired' : 'Not triggered'}
               </span>
+              <span class="rule-now">
+                {value === null || value === undefined
+                  ? 'Needs two snapshots to measure'
+                  : `Now ${rule.show(value)} of ${rule.limit}`}
+              </span>
+              <span class={`meter ${level}`} aria-hidden="true">
+                <span style={{ width: `${String(Math.round(near * 100))}%` }} />
+              </span>
             </li>
           );
         })}
       </ul>
+      {now !== null && <p class="muted small">{now.basis}.</p>}
     </>
   );
 }
@@ -189,22 +333,35 @@ function AlertList(props: {
   );
 }
 
-const CHART = { w: 640, h: 250, left: 68, right: 16, top: 14, bottom: 34 };
+const CHART = {
+  w: 800,
+  h: 340,
+  left: 68,
+  right: 16,
+  wide: 72,
+  top: 16,
+  bottom: 40,
+};
 
-/** The axis spans at least the holders rule's threshold, so a small drift stays small. */
-function holdersAxis(lo: number, hi: number): { lo: number; hi: number } {
-  const minSpan = hi * THRESHOLDS.holdersDrop;
+/** The axis spans at least the rule's threshold, so a small drift stays small. */
+function axisSpan(
+  lo: number,
+  hi: number,
+  minSpan: number,
+): { lo: number; hi: number } {
   const mid = (lo + hi) / 2;
   const half = Math.max(hi - lo, minSpan) / 2;
   const pad = half * 0.1;
   return { lo: Math.max(0, mid - half - pad), hi: mid + half + pad };
 }
 
+interface Scale {
+  readonly lo: number;
+  readonly hi: number;
+}
+
 /** Three round ticks that cover the axis, so labels read 7,000 and 7,500 and never 7,514. */
-function niceAxis(
-  lo: number,
-  hi: number,
-): { lo: number; hi: number; step: number } {
+function niceAxis(lo: number, hi: number): Scale & { step: number } {
   const raw = Math.max((hi - lo) / 2, 1);
   const base = 10 ** Math.floor(Math.log10(raw));
   let step = base * ([1, 2, 2.5, 5, 10].find((n) => n * base >= raw) ?? 10);
@@ -216,14 +373,49 @@ function niceAxis(
   return { lo: floor, hi: floor + 2 * step, step };
 }
 
+const MIN_SPAN: Readonly<Record<SeriesKey, (hi: number) => number>> = {
+  holders: (hi) => hi * THRESHOLDS.holdersDrop,
+  liquidity: (hi) => hi * THRESHOLDS.liquidityDrop,
+  top10: () => THRESHOLDS.top10SharePoints,
+};
+
 const shortDate = (iso: string) => formatDate(iso).replace(/ \d{4}$/, '');
 
-/** Holders over the shown days: a line with a dot per day, red where the replay would have alerted. */
-function HolderChart(props: {
+const figureOf = (row: Row, key: SeriesKey): Figure | undefined =>
+  'missing' in row ? undefined : row[key];
+
+interface Mark {
+  readonly day: string;
+  readonly kind: 'live' | 'replay';
+  readonly text: string;
+}
+
+/** Live alerts carry the day of their snapshot at the end of the figure id. */
+function alertMarks(data: WatchData): Mark[] {
+  return [
+    ...data.alerts.map((alert) => ({
+      day: alert.after.id.slice(-10),
+      kind: 'live' as const,
+      text: ALERT_TEXT[alert.kind],
+    })),
+    ...replayHolders(data.seeded).map(({ to, alert }) => ({
+      day: to,
+      kind: 'replay' as const,
+      text: ALERT_TEXT[alert.kind],
+    })),
+  ];
+}
+
+/** Holders, liquidity and top 10 share over the shown days, each on its own scale, with alerts marked on their day. */
+function HistoryChart(props: {
   readonly rows: readonly Row[];
   readonly flagged: ReadonlySet<string>;
+  readonly marks: readonly Mark[];
+  readonly shown: readonly SeriesKey[];
+  readonly active: number | null;
+  readonly onActive: (index: number | null) => void;
 }) {
-  const { rows, flagged } = props;
+  const { rows, flagged, marks, shown, active, onActive } = props;
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   if (known.length === 0)
     return (
@@ -231,43 +423,90 @@ function HolderChart(props: {
         No holder counts yet. The first daily snapshot draws the chart.
       </p>
     );
-  const values = known.map((p) => p.holders.value);
-  const wide = holdersAxis(Math.min(...values), Math.max(...values));
-  const axis = niceAxis(wide.lo, wide.hi);
-  const span = axis.hi - axis.lo || 1;
-  const { w, h, left, right, top, bottom } = CHART;
+  const { w, h, left, top, bottom } = CHART;
+  const drawn = shown.slice(0, 3);
+  const right = drawn.length > 1 ? CHART.wide : CHART.right;
+  const scales = new Map<SeriesKey, ReturnType<typeof niceAxis>>();
+  for (const key of drawn) {
+    const values = known.flatMap((row) => figureOf(row, key)?.value ?? []);
+    const hi = Math.max(...values);
+    const wide = axisSpan(Math.min(...values), hi, MIN_SPAN[key](hi));
+    scales.set(key, niceAxis(wide.lo, wide.hi));
+  }
+  const plotH = h - top - bottom;
   const x = (i: number) =>
     left + (i * (w - left - right)) / Math.max(1, rows.length - 1);
-  const y = (v: number) =>
-    top + (1 - (v - axis.lo) / span) * (h - top - bottom);
-  const runs: string[][] = [[]];
-  rows.forEach((row, i) => {
-    if ('missing' in row) runs.push([]);
-    else
-      runs
-        .at(-1)
-        ?.push(`${x(i).toFixed(1)},${y(row.holders.value).toFixed(1)}`);
-  });
+  const y = (key: SeriesKey, value: number) => {
+    const scale = scales.get(key) ?? { lo: 0, hi: 1 };
+    return top + (1 - (value - scale.lo) / (scale.hi - scale.lo || 1)) * plotH;
+  };
+  const runs = (key: SeriesKey): string[][] => {
+    const out: string[][] = [[]];
+    rows.forEach((row, i) => {
+      const figure = figureOf(row, key);
+      if (figure === undefined) out.push([]);
+      else
+        out
+          .at(-1)
+          ?.push(`${x(i).toFixed(1)},${y(key, figure.value).toFixed(1)}`);
+    });
+    return out.filter((run) => run.length > 0);
+  };
   const area = (run: string[]) => {
     const first = run[0]?.split(',')[0] ?? '0';
     const last = run.at(-1)?.split(',')[0] ?? '0';
     return `${run.join(' ')} ${last},${String(h - bottom)} ${first},${String(h - bottom)}`;
   };
+  const tickText = (key: SeriesKey, value: number) => {
+    const template = known.findLast((row) => row[key] !== undefined)?.[key];
+    return template === undefined
+      ? ''
+      : formatFigure({ ...template, value: Math.round(value) });
+  };
+  const axes = drawn.slice(0, 2).map((key, side) => ({ key, side }));
   const lastKnown = known.at(-1);
-  const ticks = [0, 0.5, 1].map((t) => ({
-    at: top + t * (h - top - bottom),
-    value: Math.round(axis.hi - t * span),
-  }));
-  const every = Math.ceil(rows.length / 6);
+  const holdersOn = drawn.includes('holders');
+  const every = Math.ceil(rows.length / 8);
   const dated = rows.flatMap((row, i) =>
     (rows.length - 1 - i) % every === 0 ? [{ day: row.day, i }] : [],
   );
+  const step = (w - left - right) / Math.max(1, rows.length - 1);
+  const seededRuns = rows.flatMap((row, i) =>
+    'seeded' in row && row.seeded && known.some((k) => !k.seeded) ? [i] : [],
+  );
+  const lastSeeded = seededRuns.at(-1);
+  const at = (event: PointerEvent) => {
+    const box = (event.currentTarget as SVGElement).getBoundingClientRect();
+    const px = ((event.clientX - box.left) / box.width) * w;
+    return Math.min(
+      rows.length - 1,
+      Math.max(0, Math.round((px - left) / step)),
+    );
+  };
   return (
     <svg
       class="chart"
       viewBox={`0 0 ${String(w)} ${String(h)}`}
       role="img"
-      aria-label="Holders by day"
+      tabIndex={0}
+      aria-label={`${drawn.map((key) => SERIES.find((s) => s.key === key)?.label ?? key).join(', ')} by day`}
+      aria-describedby="history-readout"
+      onPointerMove={(event) => {
+        onActive(at(event));
+      }}
+      onPointerLeave={() => {
+        onActive(null);
+      }}
+      onBlur={() => {
+        onActive(null);
+      }}
+      onKeyDown={(event) => {
+        const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (move === undefined) return;
+        event.preventDefault();
+        const from = active ?? rows.length - 1;
+        onActive(Math.min(rows.length - 1, Math.max(0, from + move)));
+      }}
     >
       <defs>
         <linearGradient id="holders-fill" x1="0" y1="0" x2="0" y2="1">
@@ -275,59 +514,124 @@ function HolderChart(props: {
           <stop offset="1" stop-color="var(--good)" stop-opacity="0" />
         </linearGradient>
       </defs>
-      {ticks.map((tick) => (
-        <g key={tick.at}>
-          <line
-            class="grid-line"
-            x1={left}
-            x2={w - right}
-            y1={tick.at}
-            y2={tick.at}
-          />
-          <text
-            class="axis axis-y"
-            x={left - 8}
-            y={tick.at + 4}
-            text-anchor="end"
-          >
-            {tick.value.toLocaleString('en-US')}
-          </text>
-        </g>
-      ))}
-      {runs
-        .filter((run) => run.length > 1)
-        .map((run) => (
-          <g key={run[0]}>
-            <polygon points={area(run)} fill="url(#holders-fill)" />
-            <polyline class="trace" points={run.join(' ')} />
-          </g>
-        ))}
-      {rows.map((row, i) =>
-        'missing' in row ? null : (
-          <circle
-            key={row.day}
-            class={
-              flagged.has(row.day)
-                ? 'dot flagged'
-                : row.seeded
-                  ? 'dot seeded'
-                  : 'dot'
-            }
-            cx={x(i)}
-            cy={y(row.holders.value)}
-            r={flagged.has(row.day) ? 5.5 : 4}
-          >
-            <title>
-              {formatDate(row.day)}: {row.holders.value.toLocaleString('en-US')}
-            </title>
-          </circle>
-        ),
+      {seededRuns.length > 0 && lastSeeded !== undefined && (
+        <rect
+          class="seeded-band"
+          x={left}
+          y={top}
+          width={Math.min(w - right, x(lastSeeded) + step / 2) - left}
+          height={plotH}
+        />
       )}
-      {lastKnown && (
+      {[0, 0.5, 1].map((t) => (
+        <line
+          key={t}
+          class="grid-line"
+          x1={left}
+          x2={w - right}
+          y1={top + t * plotH}
+          y2={top + t * plotH}
+        />
+      ))}
+      {axes.flatMap(({ key, side }) => {
+        const scale = scales.get(key);
+        if (scale === undefined) return [];
+        return [0, 0.5, 1].map((t) => (
+          <text
+            key={`${key}${String(t)}`}
+            class={`axis ${side === 0 ? 'axis-y' : 'axis-r'} ${key}`}
+            x={side === 0 ? left - 8 : w - right + 8}
+            y={top + t * plotH + 4}
+            text-anchor={side === 0 ? 'end' : 'start'}
+          >
+            {tickText(key, scale.hi - t * (scale.hi - scale.lo))}
+          </text>
+        ));
+      })}
+      {marks.flatMap((mark) => {
+        const i = rows.findIndex((row) => row.day === mark.day);
+        if (i < 0) return [];
+        const mx = x(i);
+        return (
+          <g
+            key={`${mark.kind}${mark.day}${mark.text}`}
+            class={`mark mark-${mark.kind}`}
+          >
+            <line class="alert-line" x1={mx} x2={mx} y1={top} y2={h - bottom} />
+            <path
+              class="alert-flag"
+              d={`M${String(mx - 6)},${String(h - bottom + 12)} L${String(mx + 6)},${String(h - bottom + 12)} L${String(mx)},${String(h - bottom + 1)} Z`}
+            />
+            <title>
+              {mark.kind === 'live' ? 'Live' : 'Replay'}: {mark.text} on{' '}
+              {formatDate(mark.day)}
+            </title>
+          </g>
+        );
+      })}
+      {drawn.flatMap((key) =>
+        runs(key)
+          .filter((run) => run.length > 1)
+          .map((run) => (
+            <g key={`${key}${run[0] ?? ''}`}>
+              {key === 'holders' && (
+                <polygon points={area(run)} fill="url(#holders-fill)" />
+              )}
+              <polyline class={`trace ${key}`} points={run.join(' ')} />
+            </g>
+          )),
+      )}
+      {drawn.flatMap((key) =>
+        rows.map((row, i) => {
+          const figure = figureOf(row, key);
+          if (figure === undefined) return null;
+          const flag = key === 'holders' && flagged.has(row.day);
+          return (
+            <circle
+              key={`${key}${row.day}`}
+              class={
+                key !== 'holders'
+                  ? `dot ${key}`
+                  : flag
+                    ? 'dot flagged'
+                    : 'seeded' in row && row.seeded
+                      ? 'dot seeded'
+                      : 'dot'
+              }
+              cx={x(i)}
+              cy={y(key, figure.value)}
+              r={flag ? 5.5 : key === 'holders' ? 4 : 3}
+            >
+              <title>
+                {formatDate(row.day)}: {formatFigure(figure)}
+              </title>
+            </circle>
+          );
+        }),
+      )}
+      {active !== null && (
+        <g class="cursor">
+          <line x1={x(active)} x2={x(active)} y1={top} y2={h - bottom} />
+          {drawn.map((key) => {
+            const row = rows[active];
+            const figure = row === undefined ? undefined : figureOf(row, key);
+            return figure === undefined ? null : (
+              <circle
+                key={key}
+                class={`dot hover ${key}`}
+                cx={x(active)}
+                cy={y(key, figure.value)}
+                r="6"
+              />
+            );
+          })}
+        </g>
+      )}
+      {drawn.length === 1 && holdersOn && lastKnown && active === null && (
         <text
           class="last-label"
           x={x(rows.indexOf(lastKnown))}
-          y={y(lastKnown.holders.value) - 12}
+          y={y('holders', lastKnown.holders.value) - 12}
           text-anchor="end"
         >
           {lastKnown.holders.value.toLocaleString('en-US')} on{' '}
@@ -342,7 +646,7 @@ function HolderChart(props: {
           key={day}
           class="axis axis-x"
           x={x(i)}
-          y={h - 10}
+          y={h - 8}
           text-anchor={
             i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle'
           }
@@ -357,18 +661,22 @@ function HolderChart(props: {
 function Legend(props: {
   readonly rows: readonly Row[];
   readonly flagged: ReadonlySet<string>;
+  readonly marks: readonly Mark[];
 }) {
-  const { rows, flagged } = props;
+  const { rows, flagged, marks } = props;
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   const items: [string, string][] = [
     ['own', 'Watch snapshot, one a day'],
     ['seeded', "Seeded day, from CoinGecko's holders chart"],
     ['flagged', 'Day a rule would have fired'],
+    ['live', 'Alert that fired on a live snapshot'],
   ];
   const present = (kind: string) =>
     kind === 'flagged'
       ? known.some((row) => flagged.has(row.day))
-      : known.some((row) => (kind === 'seeded') === row.seeded);
+      : kind === 'live'
+        ? marks.some((mark) => mark.kind === 'live')
+        : known.some((row) => (kind === 'seeded') === row.seeded);
   return (
     <ul class="legend">
       {items
@@ -383,26 +691,160 @@ function Legend(props: {
   );
 }
 
+const changeText = (key: SeriesKey, now: number, before: number): string =>
+  key === 'top10'
+    ? signedPoints(now - before)
+    : before === 0
+      ? ''
+      : signedPct((now - before) / before);
+
+/** One toggle per series that carries its latest value and its move since the previous point. */
+function SeriesChips(props: {
+  readonly known: readonly HistoryPoint[];
+  readonly shown: readonly SeriesKey[];
+  readonly onToggle: (key: SeriesKey) => void;
+}) {
+  const { known, shown, onToggle } = props;
+  return (
+    <div class="series-chips" role="group" aria-label="Series on the chart">
+      {SERIES.flatMap(({ key, label }) => {
+        const values = known.flatMap((point) => point[key] ?? []);
+        const latest = values.at(-1);
+        if (latest === undefined) return [];
+        const on = shown.includes(key);
+        const previous = values.at(-2);
+        return (
+          <button
+            key={key}
+            type="button"
+            class={`series-chip ${key}`}
+            aria-pressed={on}
+            disabled={on && shown.length === 1}
+            onClick={() => {
+              onToggle(key);
+            }}
+          >
+            <span class={`swatch-line ${key}`} aria-hidden="true" />
+            <span class="s-label">{label}</span>
+            <span class="s-value">{formatFigure(latest)}</span>
+            {previous !== undefined && (
+              <span class="s-change">
+                {changeText(key, latest.value, previous.value)}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Every series for the hovered day, each value with its CoinGecko source, and the alerts of that day. */
+function Readout(props: {
+  readonly row: Row | undefined;
+  readonly marks: readonly Mark[];
+  readonly hovered: boolean;
+}) {
+  const { row, marks, hovered } = props;
+  if (row === undefined) return <div id="history-readout" class="readout" />;
+  return (
+    <div id="history-readout" class="readout" aria-live="polite">
+      <strong>{formatDate(row.day)}</strong>
+      <span class="muted small">{hovered ? '' : 'Latest day'}</span>
+      {'missing' in row ? (
+        <span class="muted">no data for this day</span>
+      ) : (
+        <>
+          {SERIES.flatMap(({ key, label }) => {
+            const figure = row[key];
+            return figure === undefined
+              ? []
+              : [
+                  <span key={key} class="readout-item">
+                    <span class={`swatch-line ${key}`} aria-hidden="true" />
+                    {label} <FigureValue figure={figure} />
+                  </span>,
+                ];
+          })}
+          {row.seeded && <span class="tag">seeded day</span>}
+        </>
+      )}
+      {marks
+        .filter((mark) => mark.day === row.day)
+        .map((mark) => (
+          <span
+            key={mark.kind + mark.text}
+            class={`readout-alert alert-${mark.kind}`}
+          >
+            {mark.kind === 'live' ? 'Live' : 'Replay'}: {mark.text}
+          </span>
+        ))}
+    </div>
+  );
+}
+
 function HolderHistory({
   points,
   flagged,
+  marks,
 }: {
   readonly points: readonly HistoryPoint[];
   readonly flagged: ReadonlySet<string>;
+  readonly marks: readonly Mark[];
 }) {
   const { rows, cut } = lastDays(points);
+  const [hidden, setHidden] = useState<readonly SeriesKey[]>([]);
+  const [hover, setHover] = useState<number | null>(null);
+  const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
+  const present = SERIES.filter(({ key }) =>
+    known.some((point) => point[key] !== undefined),
+  ).map(({ key }) => key);
+  const shown = present.filter((key) => !hidden.includes(key));
+  const lastKnown = known.at(-1);
+  const index = hover ?? (lastKnown ? rows.indexOf(lastKnown) : -1);
   return (
     <>
-      <h3>Holders by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
-      <HolderChart rows={rows} flagged={flagged} />
-      <Legend rows={rows} flagged={flagged} />
+      <h3>History by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
+      <SeriesChips
+        known={known}
+        shown={shown}
+        onToggle={(key) => {
+          setHidden((now) =>
+            now.includes(key) ? now.filter((k) => k !== key) : [...now, key],
+          );
+        }}
+      />
+      <div class="chart-scroll">
+        <HistoryChart
+          rows={rows}
+          flagged={flagged}
+          marks={marks}
+          shown={shown}
+          active={hover}
+          onActive={setHover}
+        />
+      </div>
+      <Readout row={rows[index]} marks={marks} hovered={hover !== null} />
+      <Legend rows={rows} flagged={flagged} marks={marks} />
       {rows.some((row) => 'seeded' in row && row.seeded) && (
         <p class="muted small">
-          Seeded days come from before the watch began and raise no alerts.
+          Seeded days come from before the watch began and raise no alerts. They
+          hold holder counts only.
         </p>
       )}
-      <details class="daily">
+      <details class="daily" open>
         <summary>Daily values</summary>
+        <div class="history-head" aria-hidden="true">
+          <span>Day</span>
+          <span class="values">
+            {SERIES.filter(({ key }) => present.includes(key)).map(
+              ({ key, label }) => (
+                <span key={key}>{label}</span>
+              ),
+            )}
+          </span>
+          <span>Taken</span>
+        </div>
         <ol class="history">
           {rows.map((row) =>
             'missing' in row ? (
@@ -413,7 +855,11 @@ function HolderHistory({
             ) : (
               <li key={row.day} class={row.seeded ? 'seeded' : ''}>
                 <span class="day">{formatDate(row.day)}</span>
-                <FigureValue figure={row.holders} />
+                <span class="values">
+                  <FigureValue figure={row.holders} />
+                  {row.liquidity && <FigureValue figure={row.liquidity} />}
+                  {row.top10 && <FigureValue figure={row.top10} />}
+                </span>
                 <span class="tag">
                   {row.seeded
                     ? 'seeded'
@@ -426,6 +872,21 @@ function HolderHistory({
       </details>
     </>
   );
+}
+
+function watchSources(data: WatchData): { label: string; source: Source }[] {
+  const last = data.snapshots.at(-1);
+  const seed = data.seeded.at(-1);
+  return [
+    ...(last
+      ? [
+          { label: 'Liquidity', source: last.sources.pools },
+          { label: 'Holders', source: last.sources.info },
+          { label: 'Top 10 wallets', source: last.sources.topHolders },
+        ]
+      : []),
+    ...(seed ? [{ label: 'Seeded holders', source: seed.holders.source }] : []),
+  ];
 }
 
 /** What the agent last did, from the watch's own snapshots only. */
@@ -590,11 +1051,15 @@ export function WatchView(props: {
                     flagged={
                       new Set(replayHolders(data.seeded).map((item) => item.to))
                     }
+                    marks={alertMarks(data)}
                   />
                 </div>
                 <div>
                   <AlertList alerts={data.alerts} seeded={data.seeded} />
-                  <Rules alerts={data.alerts} />
+                  <Rules
+                    alerts={data.alerts}
+                    standing={standing(data, history(data))}
+                  />
                   <details class="note">
                     <summary>How the watch works</summary>
                     <p>
@@ -608,6 +1073,11 @@ export function WatchView(props: {
                   </details>
                 </div>
               </div>
+              <SourcesMark
+                line
+                ariaLabel="Sources of the daily watch"
+                entries={watchSources(data)}
+              />
             </>
           )
         }

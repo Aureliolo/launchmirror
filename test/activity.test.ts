@@ -75,6 +75,17 @@ describe('the activity log', () => {
     expect(Number.isNaN(Date.parse(log[0]?.at ?? ''))).toBe(false);
   });
 
+  it('stores the token name and logo with each row, and no logo when it has none', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP, DBC]));
+    await runAll(env, fixtureFetch());
+    const [dbc, pump] = await rows(env);
+    expect(pump?.name).toBe('Sailor');
+    expect(pump?.image).toMatch(/^https:\/\/assets\.geckoterminal\.com\//);
+    expect(dbc?.name).toBe('Kosmo the Corgi');
+    expect(dbc).not.toHaveProperty('image');
+  });
+
   it('records the alert text a run raised', async () => {
     const env = makeEnv();
     await env.WATCH.put('list', JSON.stringify([PUMP]));

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Alert } from '../../src/shared/watch-diff';
 import devnet from '../../deployments/devnet.json';
 import {
+  type Chart,
   type CohortResult,
   type Mirror,
   type MemoSigner,
@@ -16,6 +17,7 @@ import { buildMemo } from '../../src/shared/attest';
 import { HERO_LINE, TAGLINE } from '../../src/shared/claim';
 import { formatUtc } from '../../src/shared/cohort-wording';
 import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
+import { formatAge } from '../../src/web/trading-view';
 import { tampered } from '../../src/web/verify-view';
 import { fakeWallet } from '../fake-wallet';
 import { fixtureFetch, recorded } from '../rpc-fixtures';
@@ -179,9 +181,9 @@ describe('the mirror', () => {
       const axis = [...(svg?.querySelectorAll('.axis') ?? [])].map(
         (n) => n.textContent,
       );
-      expect(axis).toContain('1 Jan 00:00');
-      expect(axis).toContain('1 Jan 00:30');
-      expect(axis).toHaveLength(6);
+      expect(axis).toContain('00:00');
+      expect(axis).toContain('1 Jan');
+      expect(axis.filter((a) => a.startsWith('$'))).toHaveLength(5);
       expect(svg?.querySelector('.trace')?.getAttribute('d')).toMatch(/^M/);
       expect(document.querySelector('.price-card .tip')?.textContent).toContain(
         'Price chart: GeckoTerminal pool page, fetched 09:00 UTC',
@@ -664,6 +666,27 @@ describe('the cohort', () => {
   });
 });
 
+const snapSource = {
+  endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+  fetchedAt: '2026-12-12T00:36:10.000Z',
+};
+const fullSnapshot = (
+  day: string,
+  changes: Partial<WatchData['snapshots'][number]> = {},
+): WatchData['snapshots'][number] => ({
+  day,
+  liquidityUsd: 100_000,
+  volume24hUsd: 1,
+  fdvUsd: 1,
+  holders: 1000,
+  top: [
+    { address: 'A', share: 10 },
+    { address: 'B', share: 5 },
+  ],
+  sources: { pools: snapSource, info: snapSource, topHolders: snapSource },
+  ...changes,
+});
+
 const liquidity = sailor.figures.find((f) => f.id === 'liquidity_usd');
 if (!liquidity) throw new Error('fixture has no liquidity');
 const alert: Alert = {
@@ -769,8 +792,8 @@ describe('the watch', () => {
     await until(() => button('Check now') !== undefined);
   };
   const first = seeded[0] as WatchData['seeded'][number];
-  const daysFrom = (skip: number[]) =>
-    Array.from({ length: 20 }, (_, i) => i)
+  const daysFrom = (skip: number[], length = 20) =>
+    Array.from({ length }, (_, i) => i)
       .filter((i) => !skip.includes(i))
       .map((i) => {
         const day = new Date(Date.UTC(2026, 10, 20 + i))
@@ -779,16 +802,16 @@ describe('the watch', () => {
         return { ...first, day };
       });
 
-  it('shows the last 14 days and marks a missing day', async () => {
+  it('shows the last 30 days and marks a missing day', async () => {
     await watchedApp(
-      { mint: PUMP, seeded: daysFrom([10]), snapshots: [], alerts: [] },
+      { mint: PUMP, seeded: daysFrom([30], 40), snapshots: [], alerts: [] },
       () => Response.json({ alerts: [] }),
     );
     const rows = [...document.querySelectorAll('.history li')];
-    expect(rows).toHaveLength(14);
+    expect(rows).toHaveLength(30);
     expect(rows.filter((r) => r.classList.contains('missing'))).toHaveLength(1);
-    expect(rows[0]?.textContent).toContain('26 Nov 2026');
-    expect(rows.at(-1)?.textContent).toContain('9 Dec 2026');
+    expect(rows[0]?.textContent).toContain('30 Nov 2026');
+    expect(rows.at(-1)?.textContent).toContain('29 Dec 2026');
   });
 
   it('draws no holders chart, and no NaN, before any count is known', async () => {
@@ -807,16 +830,9 @@ describe('the watch', () => {
       {
         mint: PUMP,
         seeded: daysFrom([]).slice(0, 3),
-        snapshots: daysFrom([])
-          .slice(10)
-          .map(
-            (p) =>
-              ({
-                day: p.day,
-                holders: 5,
-                sources: { info: first.holders.source },
-              }) as unknown as WatchData['snapshots'][number],
-          ),
+        snapshots: daysFrom([], 60)
+          .slice(45)
+          .map((p) => fullSnapshot(p.day, { holders: 5 })),
         alerts: [],
       },
       () => Response.json({ alerts: [] }),
@@ -862,15 +878,151 @@ describe('the watch', () => {
       },
       () => Response.json({ alerts: [] }),
     );
-    const rules = [...document.querySelectorAll('.rules li')].map(
-      (li) => li.textContent,
-    );
-    expect(rules).toEqual([
-      'Liquidity drops 30% or moreFired',
-      'Holders drop 10% or moreNot triggered',
-      "A wallet's share rises 5 points or moreNot triggered",
-      'Top 10 share rises 10 points or moreNot triggered',
+    const rules = [...document.querySelectorAll('.rules li')].map((li) => [
+      li.querySelector('span')?.textContent,
+      li.querySelector('.rule-state')?.textContent,
     ]);
+    expect(rules).toEqual([
+      ['Liquidity drops 30% or more', 'Fired'],
+      ['Holders drop 10% or more', 'Not triggered'],
+      ["A wallet's share rises 5 points or more", 'Not triggered'],
+      ['Top 10 share rises 10 points or more', 'Not triggered'],
+    ]);
+  });
+
+  it("shows each rule's current value against its threshold", async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          fullSnapshot('2026-12-10'),
+          fullSnapshot('2026-12-11', {
+            liquidityUsd: 96_000,
+            holders: 950,
+            top: [
+              { address: 'A', share: 12 },
+              { address: 'B', share: 5 },
+            ],
+          }),
+        ],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const now = [...document.querySelectorAll('.rules .rule-now')].map(
+      (n) => n.textContent,
+    );
+    expect(now).toEqual([
+      'Now -4.0% of -30.0%',
+      'Now -5.0% of -10.0%',
+      'Now +2.0 pts of +5.0 pts',
+      'Now +2.0 pts of +10.0 pts',
+    ]);
+    const bars = [...document.querySelectorAll('.rules .meter span')].map(
+      (n) => (n as HTMLElement).style.width,
+    );
+    expect(bars).toEqual(['13%', '50%', '40%', '20%']);
+    expect(
+      document.querySelector('.rules')?.nextElementSibling?.textContent,
+    ).toBe('Snapshot of 11 Dec 2026 against 10 Dec 2026.');
+  });
+
+  it('says a rule needs two snapshots when there is only one', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [fullSnapshot('2026-12-11')],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const now = document.querySelector('.rules .rule-now')?.textContent;
+    expect(now).toBe('Needs two snapshots to measure');
+  });
+
+  it('overlays holders, liquidity and top 10 share and reads every series for a hovered day', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          fullSnapshot('2026-12-10'),
+          fullSnapshot('2026-12-11', { liquidityUsd: 60_000 }),
+          fullSnapshot('2026-12-12', { holders: 900 }),
+        ],
+        alerts: [
+          {
+            ...alert,
+            after: { ...alert.after, id: 'liquidity.after.2026-12-11' },
+          },
+        ],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const svg = document.querySelector('svg.chart');
+    expect(
+      [...document.querySelectorAll('svg.chart .trace')].map((n) =>
+        n.getAttribute('class'),
+      ),
+    ).toEqual(['trace holders', 'trace liquidity', 'trace top10']);
+    expect(svg?.getAttribute('aria-label')).toBe(
+      'Holders, Liquidity, Top 10 share by day',
+    );
+    expect(document.querySelectorAll('.mark-live')).toHaveLength(1);
+    expect(document.querySelector('.mark-live title')?.textContent).toContain(
+      'Live: Liquidity fell on 11 Dec 2026',
+    );
+    expect(document.querySelector('.readout')?.textContent).toContain(
+      '12 Dec 2026',
+    );
+    (svg as SVGElement).getBoundingClientRect = () =>
+      ({ left: 0, width: 800 }) as DOMRect;
+    await act(() => {
+      svg?.dispatchEvent(
+        Object.assign(new Event('pointermove', { bubbles: true }), {
+          clientX: 68,
+        }),
+      );
+    });
+    const readout = document.querySelector('.readout')?.textContent ?? '';
+    expect(readout).toContain('10 Dec 2026');
+    expect(readout).toContain('Holders');
+    expect(readout).toContain('Liquidity');
+    expect(readout).toContain('Top 10 share');
+    expect(readout).toContain('15.0%');
+  });
+
+  it('hides a series with its toggle and keeps the last one on', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [fullSnapshot('2026-12-10'), fullSnapshot('2026-12-11')],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const chip = (name: string) =>
+      document.querySelector<HTMLButtonElement>(`.series-chip.${name}`);
+    await click(chip('liquidity'));
+    await click(chip('top10'));
+    expect(chip('liquidity')?.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelectorAll('svg.chart .trace')).toHaveLength(1);
+    expect(chip('holders')?.disabled).toBe(true);
+    await click(chip('liquidity'));
+    expect(document.querySelectorAll('svg.chart .trace')).toHaveLength(2);
+  });
+
+  it('draws only holders when the watch has no snapshot yet', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelectorAll('.series-chip')).toHaveLength(1);
+    expect(document.querySelectorAll('svg.chart .trace')).toHaveLength(1);
+    expect(document.querySelector('.axis-r')).toBeNull();
   });
 
   it('shows the agent strip with the last run, what it checked, what it found and the next run', async () => {
@@ -1078,16 +1230,22 @@ describe('the watch', () => {
         mint: PUMP,
         seeded: [],
         snapshots: [
-          {
-            day: '2026-12-12',
+          fullSnapshot('2026-12-12', {
             holders: 7140,
-            sources: { info: first.holders.source },
-          },
-        ] as unknown as WatchData['snapshots'],
+            sources: {
+              pools: snapSource,
+              info: first.holders.source,
+              topHolders: snapSource,
+            },
+          }),
+        ],
         alerts: [],
       },
       () => Response.json({ alerts: [] }),
     );
+    expect(document.querySelector('.last-label')).toBeNull();
+    await click(document.querySelector('.series-chip.liquidity'));
+    await click(document.querySelector('.series-chip.top10'));
     expect(document.querySelector('.last-label')?.textContent).toMatch(
       /^7,140 on 12 Dec 2026, \d\d:\d\d UTC$/,
     );
@@ -2208,6 +2366,77 @@ describe('the home page', () => {
     ]);
   });
 
+  it('shows the token logo and name with a link to it, and the short mint without a name', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () =>
+        Response.json({
+          rows: [
+            {
+              at: '2026-12-12T00:36:00.000Z',
+              mint: PUMP,
+              text: 'Snapshot taken',
+              name: 'Sailor',
+              image: 'https://example.test/sailor.png',
+            },
+            {
+              at: '2026-12-11T00:36:00.000Z',
+              mint: DBC,
+              text: 'Snapshot taken',
+            },
+          ],
+        }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('.activity li') !== null);
+    const [named, bare] = [...document.querySelectorAll('.activity li')];
+    expect(named?.querySelector('.token-name')?.textContent).toBe('Sailor');
+    expect(named?.querySelector('img')?.getAttribute('src')).toBe(
+      'https://example.test/sailor.png',
+    );
+    expect(named?.textContent).toContain('Checked liquidity, holders');
+    expect(named?.querySelector('a.open')?.getAttribute('href')).toBe(
+      `/?mint=${PUMP}`,
+    );
+    expect(bare?.querySelector('.token-name')?.textContent).toBe(
+      `${DBC.slice(0, 4)}...${DBC.slice(-4)}`,
+    );
+    expect(bare?.querySelector('img')).toBeNull();
+  });
+
+  it('filters the activity list to alerts', async () => {
+    const at = '2026-12-12T00:36:00.000Z';
+    const { fetchFn } = router({
+      'GET /api/activity': () =>
+        Response.json({
+          rows: [
+            { at, mint: PUMP, text: 'Holders fell' },
+            { at, mint: PUMP, text: 'Snapshot taken' },
+          ],
+        }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('.activity li') !== null);
+    expect(document.querySelector('.log-count')?.textContent).toBe(
+      '1 snapshots, 1 alert in the latest 2 events',
+    );
+    await click(button('Alerts only'));
+    expect(document.querySelectorAll('.activity li')).toHaveLength(1);
+    expect(button('Alerts only')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says so when the filter leaves no alert to show', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () => Response.json({ rows }),
+    });
+    await mount({ fetchFn });
+    await until(() => button('Alerts only') !== undefined);
+    await click(button('Alerts only'));
+    expect(document.querySelector('.activity li')).toBeNull();
+    expect(document.querySelector('.agent-log')?.textContent).toContain(
+      'No alerts among the latest events.',
+    );
+  });
+
   it('opens a deep link on the mirror and fetches no activity', async () => {
     const { fetchFn, calls } = router({
       'GET /api/mirror': mirrorRoute(sailor),
@@ -2359,5 +2588,266 @@ describe('the page entry', () => {
       vi.unstubAllGlobals();
       document.body.innerHTML = '';
     }
+  });
+});
+
+const POOL = sailor.mainPool?.address ?? '';
+const SRC = {
+  endpoint: '/x',
+  fetchedAt: '2026-12-12T09:00:00.000Z',
+  page: PAGE,
+};
+const candles = (n: number, volume: number): Chart => ({
+  points: Array.from({ length: n }, (_, i) => [i * 3600, 1 + (i % 5) / 10]),
+  volumes: Array.from({ length: n }, () => volume),
+  source: { ...SRC, endpoint: '/ohlcv/hour' },
+});
+const detailed: Mirror = {
+  ...sailor,
+  chart: candles(10, 50),
+  activity: {
+    windows: [
+      {
+        window: '5m',
+        changePct: 0,
+        volumeUsd: 0,
+        buys: 0,
+        sells: 0,
+        buyers: 0,
+        sellers: 0,
+      },
+      {
+        window: '24h',
+        changePct: -3.5,
+        volumeUsd: 1200,
+        buys: 30,
+        sells: 10,
+        buyers: 12,
+        sellers: null,
+      },
+    ],
+    source: SRC,
+  },
+  pools: {
+    pools: [
+      {
+        address: POOL,
+        name: 'Sailor / ZEC',
+        dex: 'pump-fun',
+        liquidityUsd: 300,
+        volume24hUsd: 5,
+        trades24h: 4,
+        changeH24Pct: 1,
+        createdAt: '2026-12-07T21:27:50Z',
+      },
+      {
+        address: 'OTHERPOOL',
+        name: 'Sailor / SOL',
+        dex: 'meteora',
+        liquidityUsd: 100,
+        volume24hUsd: 0,
+        trades24h: null,
+        changeH24Pct: null,
+        createdAt: null,
+      },
+    ],
+    source: SRC,
+  },
+};
+
+async function openDetailed(week: Handler, mirror: Mirror = detailed) {
+  const { fetchFn, calls } = router({
+    'GET /api/mirror': mirrorRoute(mirror),
+    'GET /api/watch': notWatched,
+    'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    'GET /api/chart': week,
+  });
+  await mount({ fetchFn });
+  await click(button('Sailor'));
+  await until(() => document.querySelector('.price-card') !== null);
+  return calls;
+}
+
+describe('the dashboard', () => {
+  it('asks for the 7 day chart only once chosen, and keeps it', async () => {
+    const calls = await openDetailed(() => Response.json(candles(168, 10)));
+    const week = () => calls.filter((c) => c.url.pathname === '/api/chart');
+    expect(week()).toHaveLength(0);
+    await click(button('7d'));
+    await until(() => document.querySelector('.range-stats') !== null);
+    expect(week()).toHaveLength(1);
+    expect(week()[0]?.url.searchParams.get('pool')).toBe(POOL);
+    expect(week()[0]?.url.searchParams.get('range')).toBe('7d');
+    expect(button('7d')?.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      document.querySelector('svg.price-chart')?.getAttribute('aria-label'),
+    ).toContain('over the last 7 days');
+    const dates = [...document.querySelectorAll('svg.price-chart .axis')]
+      .map((n) => n.textContent)
+      .filter((t) => t.endsWith('Jan'));
+    expect(new Set(dates).size).toBe(dates.length);
+    await click(button('24h'));
+    await click(button('7d'));
+    expect(week()).toHaveLength(1);
+  });
+
+  it('says when the 7 day chart fails or has too few candles', async () => {
+    await openDetailed(() => Response.json({ error: 'x' }, { status: 502 }));
+    await click(button('7d'));
+    await until(() => document.querySelector('.chart-slot .error') !== null);
+    host?.remove();
+    await openDetailed(() => Response.json(null));
+    await click(button('7d'));
+    await until(() =>
+      (document.querySelector('.chart-slot')?.textContent ?? '').includes(
+        'too few hourly candles',
+      ),
+    );
+  });
+
+  it('draws volume bars only when there is volume', async () => {
+    await openDetailed(() => Response.json({}));
+    expect(document.querySelectorAll('.price-chart .volume')).toHaveLength(10);
+    host?.remove();
+    await openDetailed(() => Response.json({}), {
+      ...detailed,
+      chart: candles(10, 0),
+    });
+    expect(document.querySelectorAll('.price-chart .volume')).toHaveLength(0);
+  });
+
+  it('reads out a candle on hover and with the arrow keys', async () => {
+    await openDetailed(() => Response.json({}));
+    const svg = document.querySelector('svg.price-chart');
+    if (!svg) throw new Error('no chart');
+    svg.getBoundingClientRect = () => new DOMRect(0, 0, 720, 300);
+    expect(svg.querySelector('.crosshair')).toBeNull();
+    await act(() => {
+      svg.dispatchEvent(
+        new PointerEvent('pointermove', { clientX: 700, bubbles: true }),
+      );
+    });
+    expect(svg.querySelector('.crosshair')?.textContent).toContain(
+      'Volume $50',
+    );
+    await act(() => {
+      svg.dispatchEvent(new PointerEvent('pointerleave'));
+    });
+    expect(svg.querySelector('.crosshair')).toBeNull();
+    await act(() => {
+      svg.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+      );
+    });
+    expect(svg.querySelector('.crosshair')).not.toBeNull();
+    await act(() => {
+      svg.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(svg.querySelector('.crosshair')).toBeNull();
+  });
+
+  it('lists the trading windows with a pressure bar where there were trades', async () => {
+    await openDetailed(() => Response.json({}));
+    const rows = [
+      ...(document.querySelectorAll('.data')[0]?.querySelectorAll('tbody tr') ??
+        []),
+    ];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('No trades');
+    expect(
+      rows[1]?.querySelector('[role=img]')?.getAttribute('aria-label'),
+    ).toBe('Buys 75%, sells 25%');
+    expect(rows[1]?.textContent).toContain('-3.5%');
+    expect(rows[1]?.querySelector('.down')).not.toBeNull();
+    expect(rows[1]?.lastElementChild?.previousElementSibling?.textContent).toBe(
+      '-',
+    );
+  });
+
+  it('lists the pools with their share of liquidity and a GeckoTerminal link', async () => {
+    await openDetailed(() => Response.json({}));
+    const rows = [
+      ...(document.querySelectorAll('.data')[1]?.querySelectorAll('tbody tr') ??
+        []),
+    ];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('Main');
+    expect(rows[1]?.textContent).not.toContain('Main');
+    expect(
+      rows[0]?.querySelector('[role=img]')?.getAttribute('aria-label'),
+    ).toBe("75.0% of the token's liquidity");
+    expect(rows[1]?.querySelector('a')?.getAttribute('href')).toBe(
+      'https://www.geckoterminal.com/solana/pools/OTHERPOOL',
+    );
+    expect(rows[1]?.querySelector('a')?.getAttribute('aria-label')).toBe(
+      'Open Sailor / SOL on GeckoTerminal',
+    );
+    expect(document.querySelector('.pool-facts')?.textContent).toContain(
+      'pump.fun',
+    );
+  });
+
+  it('names venues as people read them and shows a dust pool as under a cent', async () => {
+    const [main, other] = detailed.pools?.pools ?? [];
+    if (!main || !other) throw new Error('fixture needs two pools');
+    await openDetailed(() => Response.json({}), {
+      ...detailed,
+      pools: {
+        source: SRC,
+        pools: [
+          { ...main, dex: 'raydium-clmm' },
+          {
+            ...other,
+            dex: 'meteora-damm-v2',
+            liquidityUsd: 0.0000004203,
+            volume24hUsd: 0,
+          },
+        ],
+      },
+    });
+    const rows = [
+      ...(document.querySelectorAll('.data')[1]?.querySelectorAll('tbody tr') ??
+        []),
+    ];
+    expect(rows[0]?.textContent).toContain('Raydium CLMM');
+    expect(rows[1]?.textContent).toContain('Meteora DAMM v2');
+    expect(rows[1]?.textContent).toContain('< $0.01');
+    expect(rows[1]?.textContent).not.toContain('0.0000004203');
+    expect(rows[1]?.textContent).not.toContain('meteora-damm-v2');
+  });
+
+  it('formats a pool age as its two largest units', () => {
+    expect(formatAge('2026-12-01T00:00:00Z', '2026-12-05T16:30:00Z')).toBe(
+      '4 d 16 h',
+    );
+    expect(formatAge('2026-12-01T00:00:00Z', '2026-12-01T03:20:00Z')).toBe(
+      '3 h 20 min',
+    );
+    expect(formatAge('2026-12-01T00:00:00Z', '2026-12-01T00:05:00Z')).toBe(
+      '5 min',
+    );
+  });
+
+  it('copies the mint, and puts the compare slot after the peers', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    await openDetailed(() => Response.json({}));
+    await click(button('Copy mint'));
+    expect(writeText).toHaveBeenCalledWith(sailor.mint);
+    await until(() => button('Copied') !== undefined);
+    expect(document.querySelector('.page-grid .token-top')).not.toBeNull();
+  });
+
+  it('lays the home page out as the hero beside the activity', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () => Response.json({ rows: [] }),
+    });
+    await mount({ fetchFn });
+    expect(document.querySelector('.home .hero .finder')).not.toBeNull();
   });
 });

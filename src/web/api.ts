@@ -1,6 +1,7 @@
 import type { Figure, Source } from '../shared/evidence';
 import type { ActivityRow } from '../shared/activity';
 import type { Alert, Snapshot } from '../shared/watch-diff';
+import type { CompareResult } from '../shared/compare';
 
 export type Cluster = 'mainnet-beta' | 'devnet';
 
@@ -21,11 +22,47 @@ export interface Mirror {
   readonly figures: readonly Figure[];
   readonly skipped: readonly string[];
   readonly chart?: Chart | null;
+  readonly activity?: TradingActivity | null;
+  readonly pools?: PoolList | null;
 }
 
 export interface Chart {
   /** Unix seconds and USD close, oldest first. */
   readonly points: readonly (readonly [number, number])[];
+  /** USD volume of each candle, in the order of points. */
+  readonly volumes?: readonly number[];
+  readonly source: Source;
+}
+
+/** One trading window of the main pool. A figure CoinGecko did not send is null. */
+export interface TradingWindow {
+  readonly window: string;
+  readonly changePct: number | null;
+  readonly volumeUsd: number | null;
+  readonly buys: number | null;
+  readonly sells: number | null;
+  readonly buyers: number | null;
+  readonly sellers: number | null;
+}
+
+export interface TradingActivity {
+  readonly windows: readonly TradingWindow[];
+  readonly source: Source;
+}
+
+export interface PoolRow {
+  readonly address: string;
+  readonly name: string | null;
+  readonly dex: string | null;
+  readonly liquidityUsd: number | null;
+  readonly volume24hUsd: number | null;
+  readonly trades24h: number | null;
+  readonly changeH24Pct: number | null;
+  readonly createdAt: string | null;
+}
+
+export interface PoolList {
+  readonly pools: readonly PoolRow[];
   readonly source: Source;
 }
 
@@ -127,6 +164,13 @@ const q = (params: Record<string, string>): string =>
 export const getMirror = (fetchFn: typeof fetch, mint: string) =>
   request<Mirror>(fetchFn, `/api/mirror?${q({ mint })}`);
 
+/** The main pool's last 7 days as hourly closes, null when the pool has too few candles. */
+export const getChart = (fetchFn: typeof fetch, mint: string, pool: string) =>
+  request<Chart | null>(
+    fetchFn,
+    `/api/chart?${q({ mint, pool, range: '7d' })}`,
+  );
+
 /** Resolves null when the worker does not serve the cohort route, so the page hides the section. */
 export const getCohort = (
   fetchFn: typeof fetch,
@@ -139,6 +183,17 @@ export const getCohort = (
     if (error instanceof ApiError && error.status === 404) return null;
     throw error;
   });
+
+/** peers null asks for the default three. */
+export const getCompare = (
+  fetchFn: typeof fetch,
+  pool: string,
+  peers: readonly string[] | null,
+) =>
+  request<CompareResult>(
+    fetchFn,
+    `/api/compare?${q(peers === null ? { pool } : { pool, peers: peers.join(',') })}`,
+  );
 
 /** Resolves null when the mint is not on the watch list. */
 export async function getWatch(

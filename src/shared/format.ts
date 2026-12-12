@@ -14,6 +14,17 @@ export const DEX_NAMES: Readonly<Record<string, string>> = {
   'pump-fun': 'pump.fun',
   pumpswap: 'PumpSwap',
   'meteora-dbc': 'Meteora DBC',
+  'meteora-damm-v2': 'Meteora DAMM v2',
+  meteora: 'Meteora DLMM',
+  'meteora-dlmm-pro': 'Meteora DLMM Pro',
+  raydium: 'Raydium',
+  'raydium-clmm': 'Raydium CLMM',
+  'raydium-cpmm': 'Raydium CPMM',
+  orca: 'Orca',
+  'bonk-fun': 'Bonk.fun',
+  'lifinity-v2': 'Lifinity',
+  fluxbeam: 'FluxBeam',
+  moonshot: 'Moonshot',
 };
 
 /** The one spelling of a dex id wherever the page or a draft names a venue. */

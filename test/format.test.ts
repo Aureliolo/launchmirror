@@ -33,6 +33,9 @@ describe('dexName', () => {
   it('spells each venue one way and leaves an unknown id alone', () => {
     expect(dexName('pump-fun')).toBe('pump.fun');
     expect(dexName('pumpswap')).toBe('PumpSwap');
+    expect(dexName('meteora-damm-v2')).toBe('Meteora DAMM v2');
+    expect(dexName('meteora-dlmm-pro')).toBe('Meteora DLMM Pro');
+    expect(dexName('raydium-clmm')).toBe('Raydium CLMM');
     expect(dexName('somenewdex')).toBe('somenewdex');
   });
 });

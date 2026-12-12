@@ -17,10 +17,14 @@ The example token is TwoStrangers, a pump.fun token I did not create. On 12 Dec 
 - **Mirror.** Ten market figures from CoinGecko, each with a CG badge naming its source.
 - **Peers.** The token's rank among pools on the same dex launched around the same time, with the peer median beside each rank.
 - **Watch.** The agent takes one snapshot of each watched token a day, with no one pressing a button. It raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points. A Check now button takes one on demand, at most once an hour per token.
+- **Compare.** A side-by-side table, scatter and 24-hour overlay of the token against chosen peers, shown only for launchpad tokens with at least 10 peers.
+- **Trading and pools.** 24h trading activity, every pool the token trades in (first page), and a 7-day price chart.
 - **Update.** A community update drafted from the figures. Each figure has a footnote with its fetch time and GeckoTerminal page.
 - **Sign and verify.** The team signs the update in its wallet. Anyone can check it on the verify page.
 
 ![Peer ranks and the daily watch](docs/screenshots/peers-watch.png)
+
+This screenshot comes from the key-free mock: its peer volumes, charts and watch history are synthetic, not CoinGecko data.
 
 ## How Coingecko API is used
 
@@ -33,7 +37,8 @@ All market data comes from the CoinGecko onchain API (Pro key, Analyst plan). Th
 | `/onchain/networks/solana/tokens/{mint}/top_holders` | Top 10 holder share, leaving out labelled pool and vault wallets |
 | `/onchain/networks/solana/tokens/{mint}/holders_chart` | Holder history, read once when a token joins the watch list |
 | `/onchain/networks/solana/pools/{pool}` | The main pool's dex and creation time |
-| `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | The 24-hour price chart: 15-minute closes of the main pool |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | The 24-hour price chart: 15-minute closes of the main pool, and the peer charts in the comparison |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | The 7-day price chart |
 | `/onchain/pools/megafilter` | The peer set: pools on the same dex created around the token's pool, with at least 1,000 USD liquidity |
 
 Peers are pools launched within 12 hours either side of the token's pool. The worker reads at most 200 pools, so in a busy hour it narrows the window, down to one minute, until every pool in it is counted.
@@ -66,7 +71,7 @@ Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the updat
 
 You need Node 22.19 or newer.
 
-**Try it without a key.** This serves recorded data for two tokens, so no CoinGecko key and no Cloudflare login are needed:
+**Try it without a key.** This serves recorded data for two tokens, with synthetic charts, peer volumes and watch history, so no CoinGecko key and no Cloudflare login are needed:
 
 ```sh
 npm ci

@@ -110,8 +110,10 @@ export async function runAll(
     if (mint === undefined) break;
     if ((await env.WATCH.get(snapKey(mint, today()))) !== null) continue;
     try {
-      const { alerts } = await snapshotMint(env, mint, counted);
-      activity.push(...activityRows(mint, new Date().toISOString(), alerts));
+      const { alerts, snapshot } = await snapshotMint(env, mint, counted);
+      activity.push(
+        ...activityRows(mint, new Date().toISOString(), alerts, snapshot),
+      );
       ok += 1;
     } catch {
       failed.push(mint);
@@ -205,7 +207,12 @@ async function runNow(
   }
   await recordActivity(
     env,
-    activityRows(mint, new Date().toISOString(), result.alerts),
+    activityRows(
+      mint,
+      new Date().toISOString(),
+      result.alerts,
+      result.snapshot,
+    ),
   );
   await env.WATCH.put(limitKey, JSON.stringify(new Date().toISOString()), {
     expirationTtl: RUN_COOLDOWN_SECONDS,

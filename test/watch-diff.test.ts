@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import seeded from './web/fixtures/seeded-pump-fun.json';
 import {
   diffSnapshots,
+  measure,
   replayHolders,
   type Snapshot,
 } from '../src/shared/watch-diff';
@@ -32,6 +33,34 @@ describe('replayHolders', () => {
     ]);
     expect(replayed[0]?.alert.before.value).toBe(156);
     expect(replayed[0]?.alert.after.value).toBe(38);
+  });
+});
+
+describe('measure', () => {
+  it('gives how far each rule is from firing, without firing it', () => {
+    const m = measure(
+      { ...base, top: [{ address: 'A', share: 10 }] },
+      next({
+        liquidityUsd: 960,
+        holders: 95,
+        top: [{ address: 'A', share: 12 }],
+      }),
+    );
+    expect(m).toEqual({
+      liquidityDrop: 0.04,
+      holdersDrop: 0.05,
+      top10Rise: 2,
+      walletRise: 2,
+    });
+  });
+
+  it('has no drop to report when the earlier value was zero', () => {
+    const m = measure({ ...base, liquidityUsd: 0, holders: 0 }, next({}));
+    expect([m.liquidityDrop, m.holdersDrop]).toEqual([null, null]);
+  });
+
+  it('never reports a negative wallet rise', () => {
+    expect(measure(base, next({ top: [] })).walletRise).toBe(0);
   });
 });
 

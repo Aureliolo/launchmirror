@@ -16,7 +16,7 @@ import {
 } from './cohort-query';
 import { dig, num } from './mirror';
 
-const MIN_PEERS = 10;
+export const MIN_PEERS = 10;
 const MAX_REFINES = 4;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -42,8 +42,10 @@ export interface CohortResult {
   readonly status: 'ranked' | 'too_small';
 }
 
-interface PoolMetrics {
+export interface PoolMetrics {
   readonly address: string;
+  readonly name: string;
+  readonly baseToken: string | undefined;
   readonly createdAtMs: number;
   readonly liquidity: number | undefined;
   readonly values: Readonly<Record<MetricId, number | undefined>>;
@@ -70,8 +72,13 @@ function parsePool(raw: unknown): PoolMetrics | undefined {
   const buys = num(attr('transactions', 'h24', 'buys'));
   const sells = num(attr('transactions', 'h24', 'sells'));
   const liquidity = num(attr('reserve_in_usd'));
+  const baseId = dig(raw, 'relationships', 'base_token', 'data', 'id');
+  const name = attr('name');
   return {
     address,
+    name: typeof name === 'string' ? name : address,
+    baseToken:
+      typeof baseId === 'string' ? baseId.replace(/^solana_/, '') : undefined,
     createdAtMs,
     liquidity,
     values: {
@@ -108,6 +115,21 @@ function describe(
     : `${String(count)} ${what}`;
 }
 
+export interface PeerSet {
+  readonly own: PoolMetrics;
+  readonly ownFetchedAt: string;
+  readonly ownEndpoint: string;
+  readonly dex: string;
+  readonly halfMinutes: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly peers: readonly PoolMetrics[];
+  readonly truncated: boolean;
+  /** A capped read that never got back to the token, so no rank or comparison is fair. */
+  readonly missesToken: boolean;
+  readonly source: Source & { readonly page: string };
+}
+
 /**
  * Peers are pools on the token's own dex created within a window either side
  * of the token's pool with at least $1,000 liquidity. The window starts at 12
@@ -116,12 +138,12 @@ function describe(
  * measures the window from its own now, so each page reads the clock again to
  * keep the same absolute window while paging.
  */
-export async function buildCohort(
+export async function readPeerSet(
   env: CohortEnv,
   poolAddress: string,
   fetchFn: typeof fetch = fetch,
   clock: () => Date = () => new Date(),
-): Promise<CohortResult> {
+): Promise<PeerSet> {
   if (!ADDRESS.test(poolAddress))
     throw new RangeError('pool is not a Solana address');
   const own = await cachedGet(
@@ -193,9 +215,41 @@ export async function buildCohort(
     fetchedAt: fetchedAt ?? clock().toISOString(),
     page: poolPage(poolAddress),
   };
-  // Newest first: a capped read that never got back to the token holds only later pools.
-  const missesToken = truncated && oldestReadMs > ownPool.createdAtMs;
-  const peerList = [...peers.values()];
+  return {
+    own: ownPool,
+    ownFetchedAt: own.fetchedAt,
+    ownEndpoint: own.endpoint,
+    dex,
+    halfMinutes: half,
+    fromMs,
+    toMs,
+    peers: [...peers.values()],
+    truncated,
+    // Newest first: a capped read that never got back to the token holds only later pools.
+    missesToken: truncated && oldestReadMs > ownPool.createdAtMs,
+    source,
+  };
+}
+
+export async function buildCohort(
+  env: CohortEnv,
+  poolAddress: string,
+  fetchFn: typeof fetch = fetch,
+  clock: () => Date = () => new Date(),
+): Promise<CohortResult> {
+  const set = await readPeerSet(env, poolAddress, fetchFn, clock);
+  const {
+    own: ownPool,
+    dex,
+    fromMs,
+    toMs,
+    truncated,
+    missesToken,
+    source,
+  } = set;
+  const half = set.halfMinutes;
+  const peerList = set.peers;
+  const own = { endpoint: set.ownEndpoint, fetchedAt: set.ownFetchedAt };
   const ranks: Figure[] = [];
   const medians: Record<string, Figure> = {};
   const owns: Record<string, Figure> = {};

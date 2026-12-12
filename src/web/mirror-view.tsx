@@ -1,14 +1,18 @@
+import { useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
-import type { Chart, Mirror, CohortResult } from './api';
-import { DEX_NAMES, dexName, formatFigure } from '../shared/format';
+import type { Mirror, CohortResult } from './api';
+import { DEX_NAMES, dexName } from '../shared/format';
 import {
   IDLE_PEERS,
   formatFetched,
-  formatUtc,
   formatWindow,
   isIdleMedian,
 } from '../shared/cohort-wording';
 import { weakestRank } from '../shared/draft';
+import { sourcePage } from '../shared/evidence';
+import { shortMint } from '../shared/activity';
+import { PriceCard } from './price-chart';
+import { MainPoolCard, PoolsCard, TradingCard } from './trading-view';
 import { FigureValue, SourcesMark, sourceTitle } from './ui';
 
 const KNOWN_LABELS: Readonly<Record<string, string>> = {
@@ -39,116 +43,11 @@ const HINTS: Readonly<Record<string, string>> = {
 /** Brand names for dex ids that appear in a sentence. */
 const brand = (text: string): string =>
   Object.entries(DEX_NAMES).reduce(
-    (out, [id, name]) => out.replaceAll(id, name),
+    // An id that is the start of a longer one, such as raydium in raydium-clmm, must not match it.
+    (out, [id, name]) =>
+      out.replace(new RegExp(`(?<![\\w-])${id}(?![\\w-])`, 'g'), name),
     text,
   );
-
-const CHART_W = 560;
-const CHART_H = 300;
-const CHART_PAD = { top: 12, right: 70, bottom: 26, left: 8 };
-const STEPS = [1, 2, 5, 10, 20];
-
-const usd = (value: number, chart: Chart): string =>
-  formatFigure({
-    id: 'chart',
-    value,
-    label: 'Price',
-    unit: 'USD',
-    source: chart.source,
-  });
-
-/** Three evenly spaced round values that enclose the range. */
-function priceTicks(low: number, high: number) {
-  const span = high - low || Math.abs(high) || 1;
-  const magnitude = 10 ** Math.floor(Math.log10(span / 2));
-  for (const factor of STEPS) {
-    const step = factor * magnitude;
-    const start = Math.floor(low / step) * step;
-    if (start + 2 * step >= high)
-      return { values: [start, start + step, start + 2 * step], step };
-  }
-  throw new RangeError('no tick step covers the range');
-}
-
-/** Day, month and UTC time, so the axis never reads as time running backwards. */
-const stamp = (seconds: number): string =>
-  formatUtc(new Date(seconds * 1000).toISOString())
-    .replace(/ \d{4} /, ' ')
-    .replace(' UTC', '');
-
-function PriceChart({ chart }: { readonly chart: Chart }) {
-  const { points } = chart;
-  const closes = points.map(([, close]) => close);
-  const [low, high] = [Math.min(...closes), Math.max(...closes)];
-  const [first, last] = [points[0], points[points.length - 1]];
-  if (first === undefined || last === undefined) return null;
-  const { values: ticks, step } = priceTicks(low, high);
-  const [floorValue = low, ceilValue = high] = [ticks[0], ticks[2]];
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  const tickLabel = (value: number) =>
-    value === 0
-      ? '$0'
-      : value >= 1000
-        ? usd(value, chart)
-        : `$${value.toFixed(decimals)}`;
-  const width = CHART_W - CHART_PAD.left - CHART_PAD.right;
-  const height = CHART_H - CHART_PAD.top - CHART_PAD.bottom;
-  const x = (time: number) =>
-    CHART_PAD.left + ((time - first[0]) / (last[0] - first[0])) * width;
-  const y = (close: number) =>
-    CHART_PAD.top +
-    (1 - (close - floorValue) / (ceilValue - floorValue)) * height;
-  const line = points
-    .map(
-      ([time, close], i) =>
-        `${i === 0 ? 'M' : 'L'}${x(time).toFixed(1)} ${y(close).toFixed(1)}`,
-    )
-    .join(' ');
-  const floor = CHART_PAD.top + height;
-  const area = `${line} L${x(last[0]).toFixed(1)} ${String(floor)} L${x(first[0]).toFixed(1)} ${String(floor)} Z`;
-  const direction = last[1] >= first[1] ? 'up' : 'down';
-  const middle = first[0] + (last[0] - first[0]) / 2;
-  return (
-    <svg
-      class={`price-chart ${direction}`}
-      viewBox={`0 0 ${String(CHART_W)} ${String(CHART_H)}`}
-      role="img"
-      aria-label={`Price over the last 24 hours, from ${usd(first[1], chart)} to ${usd(last[1], chart)}, low ${usd(low, chart)}, high ${usd(high, chart)}`}
-    >
-      {ticks.map((value) => (
-        <g key={value}>
-          <line
-            class="grid-line"
-            x1={CHART_PAD.left}
-            x2={CHART_PAD.left + width}
-            y1={y(value)}
-            y2={y(value)}
-          />
-          <text class="axis" x={CHART_W - 4} y={y(value) + 4} text-anchor="end">
-            {tickLabel(value)}
-          </text>
-        </g>
-      ))}
-      <path class="area" d={area} />
-      <path class="trace" d={line} />
-      <circle class="end" cx={x(last[0])} cy={y(last[1])} r="4" />
-      <text class="axis" x={CHART_PAD.left} y={CHART_H - 6}>
-        {stamp(first[0])}
-      </text>
-      <text class="axis" x={x(middle)} y={CHART_H - 6} text-anchor="middle">
-        {stamp(middle)}
-      </text>
-      <text
-        class="axis"
-        x={CHART_PAD.left + width}
-        y={CHART_H - 6}
-        text-anchor="end"
-      >
-        {stamp(last[0])}
-      </text>
-    </svg>
-  );
-}
 
 function Pills(props: { readonly mirror: Mirror }) {
   const { dexId, graduated } = props.mirror.launchpad;
@@ -262,11 +161,30 @@ function Group(props: {
   );
 }
 
+function CopyMint({ mint }: { readonly mint: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      class="ghost"
+      aria-label="Copy the mint address"
+      onClick={() => {
+        void navigator.clipboard.writeText(mint).then(() => {
+          setCopied(true);
+        });
+      }}
+    >
+      {copied ? 'Copied' : 'Copy mint'}
+    </button>
+  );
+}
+
 export function MirrorView(props: {
   readonly mirror: Mirror;
+  readonly fetchFn: typeof fetch;
   readonly onRefresh?: () => void;
 }) {
-  const { mirror, onRefresh } = props;
+  const { mirror, fetchFn, onRefresh } = props;
   const title = mirror.name ?? mirror.symbol ?? 'Unnamed token';
   const byId = new Map(mirror.figures.map((f) => [f.id, f]));
   const price = byId.get('price_usd');
@@ -281,11 +199,12 @@ export function MirrorView(props: {
   const headline = HEADLINE.map((id) => byId.get(id)).filter(
     (f): f is Figure => f !== undefined,
   );
+  const mainPool = mirror.mainPool?.address ?? null;
   return (
     <section class="token-top" aria-labelledby="mirror-h">
       <div class="token">
         {mirror.image !== null && (
-          <img src={mirror.image} alt="" width="56" height="56" />
+          <img src={mirror.image} alt="" width="64" height="64" />
         )}
         <div class="who">
           <h2 id="mirror-h">
@@ -297,6 +216,20 @@ export function MirrorView(props: {
               )}
           </h2>
           <Pills mirror={mirror} />
+        </div>
+        <div class="token-tools">
+          <code class="mint" title={mirror.mint}>
+            {shortMint(mirror.mint)}
+          </code>
+          <CopyMint mint={mirror.mint} />
+          <a
+            class="button-link"
+            href={sourcePage(mirror.mint, mainPool)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            GeckoTerminal &#8599;
+          </a>
         </div>
         {oldest !== undefined && (
           <p
@@ -312,58 +245,46 @@ export function MirrorView(props: {
           </p>
         )}
       </div>
-      <div class="quote">
-        <div class="card price-card">
-          {price !== undefined ? (
-            <p class="price-line" data-figure={price.id}>
-              <span class="price">{formatFigure(price)}</span>
-              {change !== undefined && (
-                <span class="change-24h">
-                  <FigureValue figure={change} change mark={false} />
-                  <span class="muted period">24h</span>
-                </span>
-              )}
-            </p>
-          ) : (
-            <p class="muted">Price not available from CoinGecko</p>
-          )}
-          {chart !== null && <PriceChart chart={chart} />}
-          <p class="muted caption source-row">
-            {chart !== null && (
-              <span>15-minute closes from the main pool, times in UTC.</span>
-            )}
-            <SourcesMark
-              line
-              ariaLabel={`Sources of ${price?.label ?? 'the price'}`}
-              entries={[
-                ...headline.map((f) => ({ label: f.label, source: f.source })),
-                ...(chart
-                  ? [{ label: 'Price chart', source: chart.source }]
-                  : []),
-              ]}
-            />
-          </p>
+      <div class="dash">
+        <div class="dash-main">
+          <PriceCard
+            mirror={mirror}
+            fetchFn={fetchFn}
+            price={price}
+            change={change}
+            headline={headline}
+          />
         </div>
-        <div class="card info-card">
-          <Group
-            title="Market"
-            figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
-            skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
-          />
-          <Group
-            title="Token"
-            figures={rest.filter((f) => !MARKET_IDS.includes(f.id))}
-            skipped={skipped.filter((id) => !MARKET_IDS.includes(id))}
-          />
-          <p class="muted caption source-row">
-            <SourcesMark
-              line
-              ariaLabel="Sources of the market figures"
-              entries={rest.map((f) => ({ label: f.label, source: f.source }))}
+        <div class="dash-rail">
+          <div class="card info-card">
+            <Group
+              title="Market"
+              figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
+              skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
             />
-          </p>
+            <Group
+              title="Token"
+              figures={rest.filter((f) => !MARKET_IDS.includes(f.id))}
+              skipped={skipped.filter((id) => !MARKET_IDS.includes(id))}
+            />
+            <p class="muted caption source-row">
+              <SourcesMark
+                line
+                ariaLabel="Sources of the market figures"
+                entries={rest.map((f) => ({
+                  label: f.label,
+                  source: f.source,
+                }))}
+              />
+            </p>
+          </div>
+          {mirror.pools && (
+            <MainPoolCard list={mirror.pools} mainPool={mainPool} />
+          )}
         </div>
       </div>
+      {mirror.activity && <TradingCard activity={mirror.activity} />}
+      {mirror.pools && <PoolsCard list={mirror.pools} mainPool={mainPool} />}
     </section>
   );
 }

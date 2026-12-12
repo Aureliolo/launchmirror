@@ -72,8 +72,12 @@ export async function fetchSnapshot(
       };
     });
 
+  const name = at(info.data, 'data', 'attributes', 'name');
+  const image = at(info.data, 'data', 'attributes', 'image_url');
   return {
     day: pools.fetchedAt.slice(0, 10),
+    ...(typeof name === 'string' ? { name } : {}),
+    ...(typeof image === 'string' ? { image } : {}),
     liquidityUsd: sum(['reserve_in_usd'], 'reserve_in_usd'),
     volume24hUsd: sum(['volume_usd', 'h24'], 'volume h24'),
     // Pools come sorted by liquidity, so the first pool carries the main FDV.
