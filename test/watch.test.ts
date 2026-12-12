@@ -86,6 +86,9 @@ describe('fetchSnapshot', () => {
     expect(snapshot.sources.topHolders.endpoint).toBe(
       `/onchain/networks/solana/tokens/${PUMP}/top_holders`,
     );
+    expect(snapshot.sources.info.page).toBe(
+      'https://www.geckoterminal.com/solana/pools/8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+    );
   });
 
   it('works for the second launchpad fixture', async () => {
@@ -106,6 +109,9 @@ describe('fetchSeed', () => {
     expect(seed[0]?.holders).toMatchObject({ value: 160, unit: 'holders' });
     expect(seed[0]?.holders.label).toContain('seeded');
     expect(seed[0]?.holders.source.endpoint).toContain('/holders_chart');
+    expect(seed[0]?.holders.source.page).toBe(
+      `https://www.geckoterminal.com/solana/tokens/${PUMP}`,
+    );
   });
 });
 

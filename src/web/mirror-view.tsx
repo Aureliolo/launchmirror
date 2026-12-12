@@ -1,3 +1,4 @@
+import type { Figure } from '../shared/evidence';
 import type { Mirror, CohortResult } from './api';
 import { formatFigure } from '../shared/format';
 import { formatWindow } from '../shared/cohort-wording';
@@ -67,6 +68,21 @@ export function MirrorView({ mirror }: { readonly mirror: Mirror }) {
   );
 }
 
+export function NoPeers() {
+  return (
+    <p class="muted">
+      No peer rank: no launchpad was detected for this token, so there is no
+      launch group to compare it with.
+    </p>
+  );
+}
+
+/** Full bar for first place, empty for last. */
+const standing = (rank: Figure): number => {
+  const { value, outOf = value } = rank;
+  return outOf > 1 ? ((outOf - value) / (outOf - 1)) * 100 : 100;
+};
+
 export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
   const { peers } = cohort;
   return (
@@ -81,24 +97,24 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
       </p>
       {cohort.status === 'too_small' ? (
         <p class="notice">
-          Too few peers to rank this token fairly, so no percentile is shown.
+          Too few peers to rank this token fairly, so no rank is shown.
         </p>
       ) : (
         <ul class="bars">
           {cohort.ranks.map((rank) => (
             <li key={rank.id}>
               <span class="bar-label">
-                {rank.label}: better than {formatFigure(rank)} of peers
+                {rank.label}: {formatFigure(rank)}
               </span>
               <span
                 class="bar"
                 role="img"
-                aria-label={`${rank.label}: better than ${formatFigure(rank)} of peers`}
+                aria-label={`${rank.label}: ${formatFigure(rank)}`}
               >
                 <span
                   class="fill"
                   style={{
-                    width: `${String(Math.min(100, Math.max(0, rank.value)))}%`,
+                    width: `${String(standing(rank))}%`,
                   }}
                 />
               </span>

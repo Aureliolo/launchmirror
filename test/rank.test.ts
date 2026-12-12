@@ -1,21 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { percentileRank } from '../src/shared/rank';
+import { rankAmong } from '../src/shared/rank';
 
-describe('percentileRank', () => {
+describe('rankAmong', () => {
   it('returns null for an empty cohort', () => {
-    expect(percentileRank(5, [])).toBeNull();
+    expect(rankAmong(5, [])).toBeNull();
   });
-  it('ranks against one peer', () => {
-    expect(percentileRank(5, [1])).toBe(100);
-    expect(percentileRank(5, [9])).toBe(0);
-    expect(percentileRank(5, [5])).toBe(50);
+  it('ranks the highest value first in a field that counts itself', () => {
+    expect(rankAmong(10, [1, 2, 3, 4])).toEqual({ position: 1, outOf: 5 });
+    expect(rankAmong(2.5, [1, 2, 3, 4])).toEqual({ position: 3, outOf: 5 });
+    expect(rankAmong(0, [1, 2, 3, 4])).toEqual({ position: 5, outOf: 5 });
   });
-  it('counts ties as half', () => {
-    expect(percentileRank(2, [1, 2, 2, 3])).toBe(50);
-    expect(percentileRank(7, [7, 7, 7, 7])).toBe(50);
-  });
-  it('gives the extremes of a cohort', () => {
-    expect(percentileRank(10, [1, 2, 3, 4])).toBe(100);
-    expect(percentileRank(0, [1, 2, 3, 4])).toBe(0);
+  it('counts a tie against the value', () => {
+    expect(rankAmong(2, [1, 2, 2, 3])).toEqual({ position: 4, outOf: 5 });
+    expect(rankAmong(7, [7, 7, 7, 7])).toEqual({ position: 5, outOf: 5 });
   });
 });

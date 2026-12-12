@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatDate,
   formatUtc,
   formatWindow,
   windowPhrase,
@@ -47,25 +48,22 @@ describe('windowPhrase', () => {
   });
 });
 
-describe('percentile display', () => {
-  it('rounds to a whole number', () => {
+describe('formatDate', () => {
+  it('writes the day in the same style as formatUtc', () => {
+    expect(formatDate('2026-12-08')).toBe('8 Dec 2026');
+  });
+});
+
+describe('rank display', () => {
+  it('writes the position and the field size', () => {
     const figure = {
-      id: 'p',
-      value: 94.74,
+      id: 'r',
+      value: 3,
+      outOf: 39,
       label: 'Liquidity',
-      unit: 'percentile',
+      unit: 'rank',
       source: { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' },
     };
-    expect(formatFigure(figure)).toBe('95%');
-    for (const [value, shown] of [
-      [99.5, '99%'],
-      [99.6, '99%'],
-      [100, '100%'],
-      [0.2, '1%'],
-      [0, '0%'],
-    ] as const) {
-      expect(formatFigure({ ...figure, value })).toBe(shown);
-    }
-    expect(figure.value).toBe(94.74);
+    expect(formatFigure(figure)).toBe('#3 of 39');
   });
 });

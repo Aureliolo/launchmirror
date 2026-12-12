@@ -1,5 +1,5 @@
-import type { Figure, Source } from '../shared/evidence';
-import { percentileRank } from '../shared/rank';
+import { poolPage, type Figure, type Source } from '../shared/evidence';
+import { rankAmong } from '../shared/rank';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
 import {
@@ -48,8 +48,8 @@ const METRICS = [
   ['liquidity', 'Liquidity'],
   ['volume24h', '24h volume'],
   ['fdv', 'Fully diluted value'],
-  ['transactions24h', '24h transactions'],
-  ['uniqueTraders24h', '24h unique traders'],
+  ['transactions24h', '24h transaction count'],
+  ['uniqueTraders24h', '24h trader count'],
   ['priceChange24h', '24h price change'],
 ] as const;
 type MetricId = (typeof METRICS)[number][0];
@@ -81,11 +81,14 @@ function parsePool(raw: unknown): PoolMetrics | undefined {
   };
 }
 
-function windowName(minutes: number): string {
-  if (minutes === 1) return '1 minute';
-  if (minutes % 60 !== 0) return `${String(minutes)} minutes`;
-  const hours = minutes / 60;
-  return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+export function windowName(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const h =
+    hours === 0 ? '' : `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
+  const m =
+    rest === 0 ? '' : `${String(rest)} ${rest === 1 ? 'minute' : 'minutes'}`;
+  return [h, m].filter(Boolean).join(' ');
 }
 
 function describe(
@@ -183,6 +186,7 @@ export async function buildCohort(
   const source = {
     endpoint: MEGAFILTER,
     fetchedAt: fetchedAt ?? clock().toISOString(),
+    page: poolPage(poolAddress),
   };
   // Newest first: a capped read that never got back to the token holds only later pools.
   const missesToken = truncated && oldestReadMs > ownPool.createdAtMs;
@@ -193,13 +197,14 @@ export async function buildCohort(
     if (value === undefined) continue;
     const others = peerList.flatMap((p) => p.values[id] ?? []);
     if (missesToken || others.length < MIN_PEERS) continue;
-    const percentile = percentileRank(value, others);
-    if (percentile === null) continue;
+    const rank = rankAmong(value, others);
+    if (rank === null) continue;
     ranks.push({
-      id: `cohort.${id}.percentile`,
-      value: percentile,
+      id: `cohort.${id}.rank`,
+      value: rank.position,
+      outOf: rank.outOf,
       label,
-      unit: 'percentile',
+      unit: 'rank',
       source,
     });
   }
@@ -218,7 +223,11 @@ export async function buildCohort(
       source,
     },
     truncated,
-    ownSource: { endpoint: own.endpoint, fetchedAt: own.fetchedAt },
+    ownSource: {
+      endpoint: own.endpoint,
+      fetchedAt: own.fetchedAt,
+      page: source.page,
+    },
     ranks,
     status: ranks.length > 0 ? 'ranked' : 'too_small',
   };

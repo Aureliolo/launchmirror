@@ -177,7 +177,6 @@ button.link {
   white-space: nowrap;
 }
 .src {
-  position: relative;
   font-size: 0.65rem;
   margin-left: 0.15rem;
 }
@@ -190,12 +189,7 @@ button.link {
 }
 .tip {
   display: none;
-  position: absolute;
-  z-index: 2;
-  left: 0;
-  top: 1.4em;
-  width: max-content;
-  max-width: min(18rem, 80vw);
+  margin-top: 0.3rem;
   white-space: normal;
   background: var(--text);
   color: var(--bg);
@@ -204,11 +198,13 @@ button.link {
   font-size: 0.8rem;
   font-weight: 400;
 }
+.tip a {
+  color: inherit;
+  text-decoration: underline;
+}
 .tip code {
   overflow-wrap: anywhere;
 }
-.src:hover .tip,
-.src:focus-within .tip,
 .src.open .tip {
   display: block;
 }
@@ -294,16 +290,6 @@ footer {
   font-size: 0.8rem;
 }
 @media (max-width: 34rem) {
-  .src {
-    position: static;
-  }
-  .tip {
-    position: fixed;
-    left: 1rem;
-    right: 1rem;
-    width: auto;
-    max-width: none;
-  }
   .finder {
     grid-template-columns: 1fr;
   }

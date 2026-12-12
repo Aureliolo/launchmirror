@@ -287,10 +287,10 @@ describe('update text and signing', () => {
     const text = await buildUpdateText(WSOL, devnet(true), NOW);
     expect(text).toContain('Total supply 1,000,000 [1]');
     expect(text).toContain(
-      '[1] Total supply, Solana devnet RPC /devnet/getTokenSupply, fetched 11 Dec 2026 12:00 UTC',
+      '[1] Solana devnet RPC getTokenSupply, fetched 11 Dec 2026 12:00 UTC',
     );
     expect(text).toContain(
-      'Every number links to its Solana devnet RPC source',
+      'Every number is footnoted with its Solana devnet RPC source',
     );
     expect(text).not.toContain('CoinGecko');
   });

@@ -24,6 +24,9 @@ function parts(iso: string) {
   };
 }
 
+/** Day, month and year in UTC, from an ISO date or time. */
+export const formatDate = (iso: string): string => parts(iso).date;
+
 /** Day, month and year, then the 24-hour time, always in UTC. */
 export function formatUtc(iso: string): string {
   const { date, time } = parts(iso);

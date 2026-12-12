@@ -1,5 +1,4 @@
 import type { EvidenceLedger, Figure } from './evidence';
-import { percentileShown } from './format';
 
 export interface UnmatchedNumber {
   readonly text: string;
@@ -54,14 +53,13 @@ function matches(
   half: number,
   dollar: boolean,
   percent: boolean,
-  ofPeers: boolean,
   decimals: string,
 ): boolean {
   if (dollar && figure.unit !== 'USD') return false;
-  if (percent && figure.unit !== (ofPeers ? 'percentile' : '%')) return false;
-  if (figure.unit === 'percentile') {
+  if (percent && figure.unit !== '%') return false;
+  if (figure.unit === 'rank') {
     return (
-      ofPeers && !dollar && !decimals && percentileShown(figure.value) === value
+      !dollar && !decimals && (figure.value === value || figure.outOf === value)
     );
   }
   return Math.abs(Math.abs(figure.value) - value) <= half * (1 + 1e-9);
@@ -91,7 +89,8 @@ export function rawNumbers(
  * Every number in the text must equal a ledger figure after rounding the
  * figure to the digits the text wrote (so $1.2M matches 1,234,567 and 12%
  * matches 12.4). Sign is ignored. A $ needs a USD figure and a % a '%'
- * figure. A percentile figure only matches a whole "N% of peers". Numbers inside the exempt patterns or the allowed literals (for
+ * figure. A rank figure matches only a whole number, its position or its
+ * field size. Numbers inside the exempt patterns or the allowed literals (for
  * example a token name) are skipped.
  */
 export function verifyNumbers(
@@ -109,9 +108,6 @@ export function verifyNumbers(
     const value =
       Number(`${whole.replaceAll(',', '')}.${decimals || '0'}`) * scale;
     const half = 0.5 * 10 ** -decimals.length * scale;
-    const ofPeers =
-      percent !== undefined &&
-      text.startsWith(' of peers', m.index + m[0].length);
     const ok = figures.some((figure) =>
       matches(
         figure,
@@ -119,7 +115,6 @@ export function verifyNumbers(
         half,
         dollar !== undefined,
         percent !== undefined,
-        ofPeers,
         decimals,
       ),
     );

@@ -93,8 +93,12 @@ describe('buildMirror', () => {
       /top_holders$/,
     );
     expect(mirror.skipped).toEqual([]);
-    for (const f of mirror.figures)
+    for (const f of mirror.figures) {
       expect(f.source.endpoint.startsWith('/')).toBe(true);
+      expect(f.source.page).toBe(
+        'https://www.geckoterminal.com/solana/pools/8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+      );
+    }
   });
 
   it('works for a meteora-dbc token', async () => {

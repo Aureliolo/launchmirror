@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { ALERT_TEXT } from '../shared/activity';
+import { formatDate } from '../shared/cohort-wording';
 import type { Alert } from '../shared/watch-diff';
 import { addWatch, runWatch, type WatchData } from './api';
 import { Async, FigureValue, message, type Remote } from './ui';
@@ -61,7 +62,7 @@ function HolderHistory({
       <ol class="history">
         {points.map((point) => (
           <li key={point.day} class={point.seeded ? 'seeded' : ''}>
-            <span class="day">{point.day}</span>
+            <span class="day">{formatDate(point.day)}</span>
             <span class="bar" aria-hidden="true">
               <span
                 class="fill"

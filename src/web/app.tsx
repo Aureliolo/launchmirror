@@ -9,7 +9,7 @@ import {
   type MemoSigner,
 } from './api';
 import { ActivityView } from './activity-view';
-import { CohortView, MirrorView } from './mirror-view';
+import { CohortView, MirrorView, NoPeers } from './mirror-view';
 import { Async, useRemote } from './ui';
 import { UpdateView } from './update-view';
 import { VerifyView } from './verify-view';
@@ -73,7 +73,9 @@ function Mirrored(props: {
   const { mint, fetchFn, signer } = props;
   const [mirror] = useRemote(mint, () => getMirror(fetchFn, mint));
   const pool = mirror.status === 'ok' ? mirror.data.mainPool : null;
-  const cohortKey = pool?.dex && pool.createdAt ? pool.address : null;
+  const launchpad = mirror.status === 'ok' && mirror.data.launchpad.dexId;
+  const cohortKey =
+    launchpad && pool?.dex && pool.createdAt ? pool.address : null;
   const [cohort] = useRemote(cohortKey, () =>
     pool ? getCohort(fetchFn, pool) : Promise.reject(new Error('no pool')),
   );
@@ -83,7 +85,9 @@ function Mirrored(props: {
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
         <>
-          {cohortKey === null ? null : (
+          {cohortKey === null ? (
+            data.launchpad.dexId === null && <NoPeers />
+          ) : (
             <Async remote={cohort} what="peer comparison">
               {(c) => (c === null ? null : <CohortView cohort={c} />)}
             </Async>

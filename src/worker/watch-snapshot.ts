@@ -1,4 +1,4 @@
-import type { Figure } from '../shared/evidence';
+import { sourcePage, type Figure } from '../shared/evidence';
 import type { HolderShare, Snapshot } from '../shared/watch-diff';
 import { cgGet, type CgEnv } from './coingecko';
 
@@ -28,6 +28,11 @@ function list(value: unknown, what: string): unknown[] {
   return value as unknown[];
 }
 
+const stamp = (r: { endpoint: string; fetchedAt: string }) => ({
+  endpoint: r.endpoint,
+  fetchedAt: r.fetchedAt,
+});
+
 const tokenPath = (mint: string): string =>
   `/onchain/networks/solana/tokens/${mint}`;
 
@@ -43,6 +48,8 @@ export async function fetchSnapshot(
   ]);
 
   const poolList = list(at(pools.data, 'data'), 'pools');
+  const mainPool = at(poolList[0], 'attributes', 'address');
+  const page = sourcePage(mint, typeof mainPool === 'string' ? mainPool : null);
   const sum = (path: string[], what: string): number =>
     poolList.reduce<number>(
       (total, pool) => total + num(at(pool, 'attributes', ...path), what),
@@ -79,9 +86,9 @@ export async function fetchSnapshot(
     ),
     top,
     sources: {
-      pools: { endpoint: pools.endpoint, fetchedAt: pools.fetchedAt },
-      info: { endpoint: info.endpoint, fetchedAt: info.fetchedAt },
-      topHolders: { endpoint: holders.endpoint, fetchedAt: holders.fetchedAt },
+      pools: { ...stamp(pools), page },
+      info: { ...stamp(info), page },
+      topHolders: { ...stamp(holders), page },
     },
   };
 }
@@ -103,7 +110,7 @@ export async function fetchSeed(
     { days: 30 },
     fetchFn,
   );
-  const source = { endpoint: chart.endpoint, fetchedAt: chart.fetchedAt };
+  const source = { ...stamp(chart), page: sourcePage(mint, null) };
   return list(
     at(chart.data, 'data', 'attributes', 'token_holders_list'),
     'chart',

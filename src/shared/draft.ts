@@ -59,14 +59,28 @@ function group(prefix: string, figures: readonly Figure[]): string[] {
 const lowerFirst = (text: string): string =>
   text.charAt(0).toLowerCase() + text.slice(1);
 
-function cohortLine(input: DraftInput, peerName: string): string[] {
-  if (input.cohort.length === 0) return [];
-  const items = input.cohort.slice(0, MAX_PER_GROUP).map((f, i) => {
-    if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
-      throw new Error(`Figure id ${f.id} cannot be used in a token`);
-    }
-    return `${i === 0 ? 'our ' : ''}${lowerFirst(f.label)} beats {fig:${f.id}}`;
-  });
+/** Lower position over field size is better. */
+const standing = (f: Figure): number => f.value / (f.outOf ?? f.value);
+
+/** Best first. The last is the weakest, shown on its own line when there is more than one. */
+function byStanding(figures: readonly Figure[]): Figure[] {
+  return [...figures].sort((a, b) => standing(a) - standing(b));
+}
+
+function rankItem(f: Figure): string {
+  if (!/^[A-Za-z0-9_.-]+$/.test(f.id)) {
+    throw new Error(`Figure id ${f.id} cannot be used in a token`);
+  }
+  return `our ${lowerFirst(f.label)} ranks {fig:${f.id}}`;
+}
+
+function cohortLine(
+  input: DraftInput,
+  peerName: string,
+  ranked: readonly Figure[],
+): string[] {
+  if (ranked.length === 0) return [];
+  const items = ranked.slice(0, MAX_PER_GROUP).map(rankItem);
   const { peers, window } = input;
   const lead =
     peers && window
@@ -75,16 +89,9 @@ function cohortLine(input: DraftInput, peerName: string): string[] {
   return [`${lead} ${items.join(', ')}.`];
 }
 
-function weakestLine(figures: readonly Figure[]): string[] {
-  const weakest = figures.reduce<Figure | undefined>(
-    (low, f) => (low === undefined || f.value < low.value ? f : low),
-    undefined,
-  );
+function weakestLine(weakest: Figure | undefined): string[] {
   if (weakest === undefined) return [];
-  const only = weakest.value < 50 ? 'only ' : '';
-  return [
-    `Our weakest rank: our ${lowerFirst(weakest.label)} beats ${only}{fig:${weakest.id}}.`,
-  ];
+  return [`Our weakest rank: ${rankItem(weakest)}.`];
 }
 
 export function draftFromTemplate(input: DraftInput): Draft {
@@ -94,14 +101,16 @@ export function draftFromTemplate(input: DraftInput): Draft {
   const peers = input.launchpad ?? 'same-launchpad';
   const provider = input.provider ?? 'CoinGecko';
   const concentration = input.concentration ? [input.concentration] : [];
+  const sorted = byStanding(input.cohort);
+  const weakest = sorted.length > 1 ? sorted.pop() : undefined;
   const lines = [
     `${input.name} update: here is how traders see us right now.`,
     ...group('Right now:', input.mirror),
     ...group('Concentration:', concentration),
-    ...cohortLine(input, peers),
-    ...weakestLine(input.cohort),
+    ...cohortLine(input, peers, sorted),
+    ...weakestLine(weakest),
     ...group('Watch:', input.alerts),
-    `Every number links to its ${provider} source below.`,
+    `Every number is footnoted with its ${provider} source.`,
   ];
   const all = [
     ...input.mirror,
@@ -122,6 +131,10 @@ export function draftFromTemplate(input: DraftInput): Draft {
   };
 }
 
+/** The last path segment names the dataset, so no full API path or mint is repeated. */
+const dataset = (endpoint: string): string =>
+  endpoint.split('/').at(-1) ?? endpoint;
+
 export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const order: Figure[] = [];
   const replace = (text: string): string =>
@@ -130,18 +143,22 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
       if (!figure) throw new Error(`No figure ${id} in the ledger`);
       let at = order.indexOf(figure);
       if (at < 0) at = order.push(figure) - 1;
-      const shown =
-        figure.unit === 'percentile'
-          ? `${formatFigure(figure)} of peers`
-          : formatFigure(figure);
-      return `${shown} [${String(at + 1)}]`;
+      return `${formatFigure(figure)} [${String(at + 1)}]`;
     });
   const title = replace(draft.title);
   const lines = draft.lines.map(replace);
-  const footnotes = order.map(
-    (f, i) =>
-      `[${String(i + 1)}] ${f.label}, ${draft.provider} ${f.source.endpoint}, fetched ${formatUtc(f.source.fetchedAt)}`,
-  );
+  const groups = new Map<string, string[]>();
+  order.forEach((f, i) => {
+    const key = `${dataset(f.source.endpoint)}, fetched ${formatUtc(f.source.fetchedAt)}`;
+    groups.set(key, [...(groups.get(key) ?? []), `[${String(i + 1)}]`]);
+  });
+  const pages = [...new Set(order.flatMap((f) => f.source.page ?? []))];
+  const footnotes = [
+    ...[...groups].map(
+      ([key, marks]) => `${marks.join(' ')} ${draft.provider} ${key}`,
+    ),
+    ...(pages.length > 0 ? [`Sources: ${pages.join(' ')}`] : []),
+  ];
   const body = [title, ...lines].join('\n');
   return {
     title,

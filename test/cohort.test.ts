@@ -4,7 +4,7 @@ import poolA from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.
 import megaB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/megafilter.json';
 import poolB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pool.json';
 import { RATE_LIMIT } from '../src/worker/cache';
-import { buildCohort, handleCohort } from '../src/worker/cohort';
+import { buildCohort, handleCohort, windowName } from '../src/worker/cohort';
 import {
   halfWindowFor,
   HOUR_MS,
@@ -122,12 +122,12 @@ const run = (token: Token, pages?: unknown[][]) =>
     pages ? () => nowOf(token) : clockOf(token),
   );
 
-/** Mid-rank percentile worked out from the raw rows, independent of the module. */
+/** Position and field size worked out from the raw rows, independent of the module. Ties count against the token. */
 function expectedRank(
   token: Token,
   window: { from: string; to: string },
   pick: (a: Attributes) => number,
-): number {
+): { position: number; outOf: number } {
   const own = ownAttributes(token);
   const from = Date.parse(window.from);
   const to = Date.parse(window.to);
@@ -145,9 +145,10 @@ function expectedRank(
     )
     .map(pick);
   const mine = pick(own);
-  const below = peers.filter((p) => p < mine).length;
-  const equal = peers.filter((p) => p === mine).length;
-  return ((below + equal / 2) / peers.length) * 100;
+  return {
+    position: 1 + peers.filter((p) => p >= mine).length,
+    outOf: peers.length + 1,
+  };
 }
 
 const METRIC_SOURCES: Record<string, (a: Attributes) => number> = {
@@ -221,13 +222,12 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(inWindow.some((a) => Date.parse(a.pool_created_at) > own)).toBe(
       true,
     );
-    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${minutes === 1 ? '1 minute' : `${String(minutes)} minutes`} of yours, each with at least $1,000 liquidity`;
+    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${windowName(minutes)} of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
     expect(result.peers.value).toBe(inWindow.length);
     expect(result.peers.label).toBe(cohort);
     expect(result.ranks).toHaveLength(6);
-    for (const rank of result.ranks)
-      expect(rank.label).not.toContain('percentile');
+    for (const rank of result.ranks) expect(rank.unit).toBe('rank');
   });
 
   it('sources every figure and the own pool', async () => {
@@ -243,14 +243,24 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(result.status).toBe('ranked');
   });
 
+  it('links every figure to the public page of the token pool', async () => {
+    const result = await run(token);
+    const page = `https://www.geckoterminal.com/solana/pools/${addressOf(token)}`;
+    for (const figure of [result.peers, ...result.ranks])
+      expect(figure.source.page).toBe(page);
+    expect(result.ownSource.page).toBe(page);
+  });
+
   it('ranks each metric from its own attribute, not degenerate everywhere', async () => {
     const result = await run(token);
-    for (const [id, pick] of Object.entries(METRIC_SOURCES))
-      expect(
-        result.ranks.find((r) => r.id === `cohort.${id}.percentile`)?.value,
-      ).toBeCloseTo(expectedRank(token, result.window, pick), 6);
+    for (const [id, pick] of Object.entries(METRIC_SOURCES)) {
+      const rank = result.ranks.find((r) => r.id === `cohort.${id}.rank`);
+      const expected = expectedRank(token, result.window, pick);
+      expect(rank?.value).toBe(expected.position);
+      expect(rank?.outOf).toBe(expected.outOf);
+    }
     const values = result.ranks.map((r) => r.value);
-    expect(values.some((v) => v > 0 && v < 100)).toBe(true);
+    expect(values.some((v) => v > 1)).toBe(true);
     expect(new Set(values).size).toBeGreaterThan(1);
   });
 
@@ -293,6 +303,16 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(result.status).toBe('too_small');
     expect(result.ranks).toEqual([]);
     expect(result.truncated).toBe(false);
+  });
+});
+
+describe('windowName', () => {
+  it('says the window the way a person would', () => {
+    expect(windowName(1)).toBe('1 minute');
+    expect(windowName(45)).toBe('45 minutes');
+    expect(windowName(60)).toBe('1 hour');
+    expect(windowName(616)).toBe('10 hours 16 minutes');
+    expect(windowName(720)).toBe('12 hours');
   });
 });
 

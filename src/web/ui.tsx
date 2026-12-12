@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
+import { formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 
 export type Remote<T> =
@@ -11,10 +12,6 @@ export type Remote<T> =
 
 export const message = (error: unknown): string =>
   error instanceof Error ? error.message : 'Something went wrong.';
-
-export function formatTime(iso: string): string {
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
-}
 
 /** Runs load whenever key changes and ignores answers that arrive after a newer key. */
 export function useRemote<T>(
@@ -88,8 +85,16 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
         CG
       </button>
       <span class="tip" role="tooltip">
+        {figure.source.page !== undefined && (
+          <>
+            <a href={figure.source.page} target="_blank" rel="noreferrer">
+              Open on GeckoTerminal
+            </a>
+            <br />
+          </>
+        )}
         CoinGecko <code>{figure.source.endpoint}</code>, fetched{' '}
-        {formatTime(figure.source.fetchedAt)}
+        {formatUtc(figure.source.fetchedAt)}
       </span>
     </sup>
   );

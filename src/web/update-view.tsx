@@ -22,6 +22,20 @@ function concentrationOf(figures: readonly Figure[]): {
   return concentration ? { concentration } : {};
 }
 
+const URL_IN_NOTE = /(https:\/\/\S+)/;
+
+/** Makes the source pages in a footnote clickable. */
+const linked = (note: string) =>
+  note.split(URL_IN_NOTE).map((part, i) =>
+    i % 2 === 1 ? (
+      <a key={part} href={part} target="_blank" rel="noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  );
+
 /** The peer group is the dex the cohort was built on, which can differ from the launchpad. */
 const peerDex = (dex: string | null) =>
   dex === null ? {} : { launchpad: dex };
@@ -107,7 +121,7 @@ export function UpdateView(props: {
         ))}
         <ol class="footnotes">
           {shown.footnotes.map((note) => (
-            <li key={note}>{note}</li>
+            <li key={note}>{linked(note)}</li>
           ))}
         </ol>
       </article>

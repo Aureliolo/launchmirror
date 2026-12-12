@@ -12,7 +12,7 @@ import {
 const draft = draftFromTemplate({
   name: 'Sailor',
   mirror: [liquidity, holderCount],
-  cohort: [top10],
+  cohort: [top10, change],
   alerts: [change],
 });
 const ledger = fixtureLedger();

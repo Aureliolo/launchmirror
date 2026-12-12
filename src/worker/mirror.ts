@@ -1,4 +1,4 @@
-import type { Figure } from '../shared/evidence';
+import { sourcePage, type Figure } from '../shared/evidence';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv, type CgResponse } from './coingecko';
 
@@ -144,12 +144,13 @@ export async function buildMirror(
         value: n,
         label,
         unit,
-        source: { endpoint: from.endpoint, fetchedAt: from.fetchedAt },
+        source: { endpoint: from.endpoint, fetchedAt: from.fetchedAt, page },
       });
   };
 
   const pool = mainPool(pools.data);
   const attrs = (...path: string[]) => dig(pool, 'attributes', ...path);
+  const page = sourcePage(mint, str(attrs('address')));
   const stats = (...path: string[]) => attrs('transactions', 'h24', ...path);
   add('price_usd', 'Price', 'USD', attrs('token_price_usd'), pools);
   add('fdv_usd', 'Fully diluted value', 'USD', attrs('fdv_usd'), pools);

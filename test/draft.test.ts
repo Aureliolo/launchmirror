@@ -17,11 +17,17 @@ const source = {
   endpoint: '/onchain/pools/megafilter',
   fetchedAt: '2026-12-11T21:33:05.000Z',
 };
-const rank = (id: string, label: string, value: number): Figure => ({
-  id: `cohort.${id}.percentile`,
+const rank = (
+  id: string,
+  label: string,
+  value: number,
+  outOf = 39,
+): Figure => ({
+  id: `cohort.${id}.rank`,
   value,
+  outOf,
   label,
-  unit: 'percentile',
+  unit: 'rank',
   source,
 });
 const peers: Figure = {
@@ -32,8 +38,9 @@ const peers: Figure = {
   source,
 };
 const ranks = [
-  rank('liquidity', 'Liquidity', 94.74),
-  rank('volume24h', '24h volume', 99.6),
+  rank('liquidity', 'Liquidity', 3),
+  rank('volume24h', '24h volume', 1),
+  rank('transactions24h', '24h transaction count', 20),
 ];
 const window = {
   from: '2026-12-07T21:26:10.000Z',
@@ -46,6 +53,13 @@ const input = {
   mirror: [liquidity, holderCount],
   cohort: [top10],
   alerts: [change],
+};
+
+const withRanks = (cohort: Figure[] = ranks) => {
+  const draft = draftFromTemplate({ ...input, cohort, peers, window });
+  const ledger = fixtureLedger();
+  for (const f of [peers, ...cohort]) ledger.add(f);
+  return { draft, ledger, rendered: render(draft, ledger) };
 };
 
 describe('draftFromTemplate and render', () => {
@@ -63,13 +77,14 @@ describe('draftFromTemplate and render', () => {
     ).toEqual([]);
   });
 
-  it('renders values with numbered sourced footnotes', () => {
+  it('renders values with compact numbered footnotes', () => {
     const rendered = render(draftFromTemplate(input), fixtureLedger());
     expect(rendered.body).toContain('Liquidity $5.26k [1]');
-    expect(rendered.footnotes[0]).toBe(
-      `[1] Liquidity, CoinGecko ${liquidity.source.endpoint}, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
-    );
-    expect(rendered.footnotes).toHaveLength(4);
+    expect(rendered.footnotes).toEqual([
+      `[1] [4] CoinGecko pools, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
+      `[2] [3] CoinGecko info, fetched ${formatUtc(holderCount.source.fetchedAt)}`,
+    ]);
+    expect(rendered.text).not.toContain('/onchain/');
   });
 
   it('passes its own number check', () => {
@@ -80,35 +95,37 @@ describe('draftFromTemplate and render', () => {
     ).toEqual([]);
   });
 
-  it('shortens a footnote to the endpoint and a UTC time', () => {
-    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
-    const ledger = fixtureLedger();
-    for (const f of [peers, ...ranks]) ledger.add(f);
-    expect(render(draft, ledger).footnotes).toContain(
-      '[4] Liquidity, CoinGecko /onchain/pools/megafilter, fetched 11 Dec 2026 21:33 UTC',
+  it('adds one source link when the figures carry a public page', () => {
+    const page = 'https://www.geckoterminal.com/solana/pools/POOL';
+    const paged = { ...liquidity, source: { ...liquidity.source, page } };
+    const ledger = new EvidenceLedger();
+    ledger.add(paged);
+    const rendered = render(
+      draftFromTemplate({ ...input, mirror: [paged], cohort: [], alerts: [] }),
+      ledger,
     );
+    expect(rendered.footnotes.at(-1)).toBe(`Sources: ${page}`);
+    expect(rendered.footnotes.filter((n) => n.includes(page))).toHaveLength(1);
   });
 
-  it('names the cohort once with whole percentiles and sources every number', () => {
-    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
-    const ledger = fixtureLedger();
-    for (const f of [peers, ...ranks]) ledger.add(f);
-    const rendered = render(draft, ledger);
+  it('names the cohort once with positions and sources every number', () => {
+    const { draft, ledger, rendered } = withRanks();
     expect(rendered.body).toContain(
-      'Against 38 [3] pump-fun pools launched within a minute of ours: our liquidity beats 95% of peers [4], 24h volume beats 99% of peers [5].',
+      'Against 38 [3] pump-fun pools launched within a minute of ours: our 24h volume ranks #1 of 39 [',
     );
+    expect(rendered.body).toContain('our liquidity ranks #3 of 39 [');
+    expect(rendered.body).not.toContain('beats');
+    expect(rendered.body).not.toContain('yours');
     expect(rendered.body.match(/pump-fun/g)).toHaveLength(1);
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
   });
 
-  it('blocks an unsourced percentile in the cohort line', () => {
-    const draft = draftFromTemplate({ ...input, cohort: ranks, peers, window });
-    const ledger = fixtureLedger();
-    for (const f of [peers, ...ranks]) ledger.add(f);
-    const forged = render(draft, ledger).body.replace('95%', '96%');
+  it('blocks an unsourced position in the cohort line', () => {
+    const { draft, ledger, rendered } = withRanks();
+    const forged = rendered.body.replace('#3 of 39', '#2 of 39');
     expect(
       verifyNumbers(forged, ledger, draft.literals).map((n) => n.text),
-    ).toEqual(['96%']);
+    ).toEqual(['2']);
   });
 
   it('stays vague about a window that needs another number', () => {
@@ -134,7 +151,7 @@ describe('draftFromTemplate and render', () => {
     );
     expect(rendered.lines[0]).not.toContain('CoinGecko');
     expect(rendered.lines.at(-1)).toBe(
-      'Every number links to its CoinGecko source below.',
+      'Every number is footnoted with its CoinGecko source.',
     );
   });
 
@@ -148,36 +165,44 @@ describe('draftFromTemplate and render', () => {
     });
     const rendered = render(draft, fixtureLedger());
     expect(rendered.body).toContain('Concentration: Top 10 holders 91.6% [2].');
-    expect(rendered.footnotes[1]).toContain('Top 10 holders, CoinGecko');
     expect(
       verifyNumbers(rendered.body, fixtureLedger(), draft.literals),
     ).toEqual([]);
   });
 
-  it('names the weakest peer rank with "only" when it beats under half', () => {
-    const weak = rank('change24h', '24h price change', 40);
-    const cohort = [...ranks, weak];
-    const draft = draftFromTemplate({ ...input, cohort, peers, window });
-    const ledger = fixtureLedger();
-    for (const f of [peers, ...cohort]) ledger.add(f);
-    const rendered = render(draft, ledger);
+  it('names the truly lowest rank as weakest and never repeats it in the opening', () => {
+    const { draft, ledger, rendered } = withRanks();
     expect(rendered.body).toContain(
-      'Our weakest rank: our 24h price change beats only 40% of peers [',
+      'Our weakest rank: our 24h transaction count ranks #20 of 39 [',
     );
-    expect(rendered.footnotes.join('\n')).toContain('24h price change');
+    const [opening] = rendered.lines.filter((l) => l.startsWith('Against'));
+    expect(opening).not.toContain('transaction count');
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
   });
 
-  it('names the weakest rank without "only" when it beats most peers', () => {
-    const ledger = fixtureLedger();
-    for (const f of [peers, ...ranks]) ledger.add(f);
-    const rendered = render(
-      draftFromTemplate({ ...input, cohort: ranks, peers, window }),
-      ledger,
+  it('keeps a lone rank in the opening and writes no weakest line', () => {
+    const { rendered } = withRanks([rank('liquidity', 'Liquidity', 3)]);
+    expect(rendered.body).toContain('our liquidity ranks #3 of 39 [');
+    expect(rendered.body).not.toContain('weakest');
+  });
+
+  it('opens with the best three of many ranks', () => {
+    const many = [
+      rank('a', 'Fully diluted value', 30),
+      rank('b', 'Liquidity', 2),
+      rank('c', '24h volume', 5),
+      rank('d', '24h trader count', 9),
+      rank('e', '24h price change', 38),
+    ];
+    const { rendered } = withRanks(many);
+    const opening = rendered.lines.find((l) => l.startsWith('Against')) ?? '';
+    expect(opening.indexOf('liquidity')).toBeLessThan(
+      opening.indexOf('volume'),
     );
-    expect(rendered.body).toContain(
-      'Our weakest rank: our liquidity beats 95% of peers [',
-    );
+    expect(opening).toContain('trader count');
+    expect(opening).not.toContain('price change');
+    expect(opening).not.toContain('diluted');
+    expect(rendered.body).toContain('Our weakest rank: our 24h price change');
   });
 
   it('names another source in the footer and footnotes', () => {

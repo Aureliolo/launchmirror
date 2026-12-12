@@ -12,6 +12,7 @@ import {
   type WatchData,
 } from '../../src/web/api';
 import { buildMemo } from '../../src/shared/attest';
+import { formatUtc } from '../../src/shared/cohort-wording';
 import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
 import { fakeWallet } from '../fake-wallet';
 import { fixtureFetch, recorded } from '../rpc-fixtures';
@@ -22,6 +23,14 @@ import seeded from './fixtures/seeded-pump-fun.json';
 const sailor = pumpMirror as Mirror;
 const kosmo = dbcMirror as Mirror;
 const [PUMP, DBC] = [EXAMPLES[0].mint, EXAMPLES[1].mint];
+const PAGE = 'https://www.geckoterminal.com/solana/pools/POOLADDRESS';
+const paged: Mirror = {
+  ...sailor,
+  figures: sailor.figures.map((f) => ({
+    ...f,
+    source: { ...f.source, page: PAGE },
+  })),
+};
 
 type Handler = (url: URL, init?: RequestInit) => Response;
 type Routes = Record<string, Handler>;
@@ -129,9 +138,47 @@ describe('the mirror', () => {
         figure.source.endpoint,
       );
       expect(cell?.querySelector('.tip')?.textContent).toContain(
-        figure.source.fetchedAt.slice(0, 10),
+        formatUtc(figure.source.fetchedAt),
       );
     }
+  });
+
+  it('links each source to the public page and keeps the endpoint as detail', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(paged),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    for (const cell of document.querySelectorAll('.grid .cell')) {
+      const link = cell.querySelector('.tip a');
+      expect(link?.getAttribute('href')).toBe(PAGE);
+      expect(cell.querySelector('.tip code')?.textContent).toContain(
+        '/onchain/',
+      );
+    }
+  });
+
+  it('shows no peer rank and says why when no launchpad is detected', async () => {
+    const plain: Mirror = {
+      ...sailor,
+      launchpad: { dexId: null, graduated: null },
+    };
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(plain),
+      'GET /api/watch': notWatched,
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.body.textContent).toContain('No peer rank: no launchpad');
+    expect(document.querySelector('#cohort-h')).toBeNull();
+    expect(calls.some((c) => c.url.pathname === '/api/cohort')).toBe(false);
+    expect(document.querySelector('.update')?.textContent).not.toContain(
+      'Against',
+    );
   });
 
   it('says so when CoinGecko did not return a figure', async () => {
@@ -197,10 +244,11 @@ const cohort: CohortResult = {
   capped: false,
   ranks: [
     {
-      id: 'cohort.liquidity.percentile',
-      value: 63.5,
+      id: 'cohort.liquidity.rank',
+      value: 16,
+      outOf: 43,
       label: 'Liquidity',
-      unit: 'percentile',
+      unit: 'rank',
       source: {
         endpoint: '/onchain/pools/megafilter',
         fetchedAt: '2026-12-11T10:00:00.000Z',
@@ -232,13 +280,12 @@ describe('the cohort', () => {
       'Ranked against 42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
     );
     expect(text).toContain('Pools created 7 Dec 2026, 21:26 to 21:28 UTC.');
-    expect(text).toContain('Liquidity: better than 64% of peers');
-    expect(text).not.toContain('peers: 42');
-    expect(text).not.toContain('percentile');
+    expect(text).toContain('Liquidity: #16 of 43');
+    expect(text).not.toContain('better than');
     expect(document.querySelectorAll('.bars li')).toHaveLength(1);
     expect(
       document.querySelector('.bars .fill')?.getAttribute('style'),
-    ).toContain('63.5%');
+    ).toContain('64.28');
     const asked = calls.find((c) => c.url.pathname === '/api/cohort');
     expect(asked?.url.searchParams.get('pool')).toBe(sailor.mainPool?.address);
     expect(asked?.url.searchParams.get('dex')).toBe('pump-fun');
@@ -257,11 +304,24 @@ describe('the cohort', () => {
   });
 
   it('puts the concentration and weakest rank lines in the drafted update', async () => {
-    await open(cohort);
+    const [first] = cohort.ranks;
+    if (!first) throw new Error('fixture has no rank');
+    await open({
+      ...cohort,
+      ranks: [
+        first,
+        {
+          ...first,
+          id: 'cohort.volume24h.rank',
+          value: 30,
+          label: '24h volume',
+        },
+      ],
+    });
     await until(() => document.querySelector('.update') !== null);
     const text = document.querySelector('.update')?.textContent ?? '';
     expect(text).toContain('Concentration: Top 10 holder share');
-    expect(text).toContain('Our weakest rank');
+    expect(text).toContain('Our weakest rank: our 24h volume ranks #30 of 43');
   });
 
   it('says when the cohort is too small', async () => {
@@ -363,7 +423,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
 
   it('numbers the footnotes of the drafted update', async () => {
     const { fetchFn } = router({
-      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/mirror': mirrorRoute(paged),
       'GET /api/watch': notWatched,
       'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
     });
@@ -373,7 +433,10 @@ describe('the update and the bring-your-own-key rewrite', () => {
     const notes = [...document.querySelectorAll('.footnotes li')];
     expect(notes.length).toBeGreaterThan(0);
     expect(notes[0]?.textContent).toContain('[1]');
-    expect(notes[0]?.textContent).toContain('/onchain/networks/solana/tokens/');
+    expect(notes[0]?.textContent).not.toContain('/onchain/');
+    expect(document.querySelector('.footnotes a')?.getAttribute('href')).toBe(
+      PAGE,
+    );
     expect(document.querySelector('.update')?.textContent).toContain('[1]');
   });
 

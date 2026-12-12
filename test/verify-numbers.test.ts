@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EvidenceLedger } from '../src/shared/evidence';
 import { rawNumbers, verifyNumbers } from '../src/shared/verify-numbers';
 import { fixtureLedger } from './helpers';
 
@@ -37,44 +38,34 @@ describe('verifyNumbers', () => {
     ).toEqual([]);
   });
 
-  it('matches a whole percent to a percentile figure', () => {
+  it('matches a rank figure by its position and its field size', () => {
     const l = fixtureLedger();
     l.add({
-      id: 'p',
-      value: 94.74,
+      id: 'r',
+      value: 3,
+      outOf: 39,
       label: 'Liquidity',
-      unit: 'percentile',
+      unit: 'rank',
       source: { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' },
     });
-    expect(verifyNumbers('beats 95% of peers', l)).toEqual([]);
-    expect(verifyNumbers('beats 90% of peers', l)).toHaveLength(1);
+    expect(verifyNumbers('ranks #3 of 39', l)).toEqual([]);
+    expect(verifyNumbers('ranks #2 of 39', l)).toHaveLength(1);
+    expect(verifyNumbers('ranks #3 of 40', l)).toHaveLength(1);
   });
 
-  it('refuses a plain percent backed only by a percentile', () => {
-    const l = fixtureLedger();
+  it('refuses a rank written as a percent, a dollar or a decimal', () => {
+    const l = new EvidenceLedger();
     l.add({
-      id: 'p',
-      value: 94.74,
+      id: 'r',
+      value: 3,
+      outOf: 39,
       label: 'Liquidity',
-      unit: 'percentile',
+      unit: 'rank',
       source: { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' },
     });
-    expect(verifyNumbers('Price is up 95% today', l)).toHaveLength(1);
-    expect(verifyNumbers('beats 95.0% of peers', l)).toHaveLength(1);
-    expect(verifyNumbers('up 31.5% of peers', l)).toHaveLength(1);
-  });
-
-  it('accepts only the percentile the display shows at a tie', () => {
-    const l = fixtureLedger();
-    l.add({
-      id: 'p',
-      value: 94.5,
-      label: 'Liquidity',
-      unit: 'percentile',
-      source: { endpoint: '/x', fetchedAt: '2026-12-11T00:00:00.000Z' },
-    });
-    expect(verifyNumbers('beats 95% of peers', l)).toEqual([]);
-    expect(verifyNumbers('beats 94% of peers', l)).toHaveLength(1);
+    expect(verifyNumbers('up 3%', l)).toHaveLength(1);
+    expect(verifyNumbers('worth $39', l)).toHaveLength(1);
+    expect(verifyNumbers('about 3.0', l)).toHaveLength(1);
   });
 
   it('fails an invented figure with its position', () => {

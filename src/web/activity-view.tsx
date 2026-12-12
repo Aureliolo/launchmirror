@@ -1,5 +1,5 @@
 import { shortMint, type ActivityRow } from '../shared/activity';
-import { formatTime } from './ui';
+import { formatUtc } from '../shared/cohort-wording';
 
 export function ActivityView({
   rows,
@@ -13,7 +13,7 @@ export function ActivityView({
       <ul class="activity">
         {rows.map((row, index) => (
           <li key={`${row.at}${row.mint}${String(index)}`}>
-            <span class="muted">{formatTime(row.at)}</span>{' '}
+            <span class="muted">{formatUtc(row.at)}</span>{' '}
             <a href={`/?mint=${row.mint}`}>{shortMint(row.mint)}</a>: {row.text}
           </li>
         ))}
