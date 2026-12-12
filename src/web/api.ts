@@ -1,4 +1,4 @@
-import type { Figure } from '../shared/evidence';
+import type { Figure, Source } from '../shared/evidence';
 import type { ActivityRow } from '../shared/activity';
 import type { Alert, Snapshot } from '../shared/watch-diff';
 
@@ -20,6 +20,13 @@ export interface Mirror {
   } | null;
   readonly figures: readonly Figure[];
   readonly skipped: readonly string[];
+  readonly chart?: Chart | null;
+}
+
+export interface Chart {
+  /** Unix seconds and USD close, oldest first. */
+  readonly points: readonly (readonly [number, number])[];
+  readonly source: Source;
 }
 
 export interface CohortResult {

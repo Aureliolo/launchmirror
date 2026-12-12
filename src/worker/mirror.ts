@@ -1,4 +1,4 @@
-import { sourcePage, type Figure } from '../shared/evidence';
+import { sourcePage, type Figure, type Source } from '../shared/evidence';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv, type CgResponse } from './coingecko';
 
@@ -22,7 +22,24 @@ export interface Mirror {
   } | null;
   readonly figures: Figure[];
   readonly skipped: string[];
+  readonly chart: Chart | null;
 }
+
+/** The main pool's last 24 hours as 15-minute closes, oldest first. */
+export interface Chart {
+  /** Unix seconds and USD close. */
+  readonly points: readonly (readonly [number, number])[];
+  readonly source: Source;
+}
+
+// Empty intervals are filled between trades only, so toChart still cuts the span to 24 hours.
+const CHART_QUERY = {
+  aggregate: 15,
+  limit: 96,
+  include_empty_intervals: 'true',
+} as const;
+const MIN_CHART_POINTS = 2;
+const DAY_SECONDS = 86_400;
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -118,7 +135,8 @@ export async function buildMirror(
 ): Promise<Mirror> {
   if (!isValidMint(mint)) throw new RangeError('invalid mint');
   const token = `/onchain/networks/solana/tokens/${mint}`;
-  const get = (path: string) => cachedGet(env.WATCH, env, path, {}, fetchFn);
+  const get = (path: string, query: Record<string, string | number> = {}) =>
+    cachedGet(env.WATCH, env, path, query, fetchFn);
   const info = await get(`${token}/info`);
   const [pools, holders] = await Promise.all([
     get(`${token}/pools`),
@@ -198,6 +216,13 @@ export async function buildMirror(
   const infoAttrs = dig(info.data, 'data', 'attributes');
   const completed = dig(infoAttrs, 'launchpad_details', 'completed');
   const poolAddress = str(attrs('address'));
+  // The chart only decorates the page, so any failure leaves it out.
+  const ohlcv = poolAddress
+    ? await get(`/onchain/networks/solana/pools/${poolAddress}/ohlcv/minute`, {
+        ...CHART_QUERY,
+        token: mint,
+      }).catch(() => null)
+    : null;
   return {
     mint,
     name: str(dig(infoAttrs, 'name')),
@@ -216,6 +241,25 @@ export async function buildMirror(
       : null,
     figures,
     skipped,
+    chart: ohlcv === null ? null : toChart(ohlcv, page),
+  };
+}
+
+function toChart(ohlcv: CgResponse, page: string): Chart | null {
+  const points: [number, number][] = [];
+  const oldest = Date.parse(ohlcv.fetchedAt) / 1000 - DAY_SECONDS;
+  for (const row of array(
+    dig(ohlcv.data, 'data', 'attributes', 'ohlcv_list'),
+  )) {
+    const [time, close] = [num(array(row)[0]), num(array(row)[4])];
+    if (time !== undefined && close !== undefined && time >= oldest)
+      points.push([time, close]);
+  }
+  if (points.length < MIN_CHART_POINTS) return null;
+  points.sort((a, b) => a[0] - b[0]);
+  return {
+    points,
+    source: { endpoint: ohlcv.endpoint, fetchedAt: ohlcv.fetchedAt, page },
   };
 }
 

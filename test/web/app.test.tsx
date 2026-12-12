@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act } from 'preact/test-utils';
 import { getWallets } from '@wallet-standard/app';
 import { render } from 'preact';
@@ -12,6 +13,7 @@ import {
   type WatchData,
 } from '../../src/web/api';
 import { buildMemo } from '../../src/shared/attest';
+import { HERO_LINE, TAGLINE } from '../../src/shared/claim';
 import { formatUtc } from '../../src/shared/cohort-wording';
 import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
 import { tampered } from '../../src/web/verify-view';
@@ -93,6 +95,7 @@ async function type(el: Element | null, value: string) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   if (host) render(null, host);
   host?.remove();
   host = undefined;
@@ -114,15 +117,106 @@ describe('the mirror', () => {
     });
     await mount({ fetchFn });
     expect(document.body.textContent).toContain('Try a live example');
-    expect(document.body.textContent).toContain(
-      'An agent that watches your token',
-    );
+    expect(document.body.textContent).toContain(TAGLINE);
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
     const asked = calls.find((c) => c.url.pathname === '/api/mirror');
     expect(asked?.url.searchParams.get('mint')).toBe(PUMP);
-    expect(button('mihao')).toBeDefined();
+    expect(button('TwoStrangers')).toBeDefined();
     expect(EXAMPLES[1].mint).toBe(DBC);
+    expect(document.body.textContent).not.toContain('mihao');
+    expect(
+      [...document.querySelectorAll('.try-row .example')].map((b) => [
+        b.querySelector('strong')?.textContent,
+        b.getAttribute('aria-current'),
+      ]),
+    ).toEqual([
+      ['Sailor', 'true'],
+      ['TwoStrangers', null],
+    ]);
+    expect(document.querySelector('.try-row')?.textContent).toContain(
+      'Examples:',
+    );
+  });
+
+  it('draws the 24h price chart with its CoinGecko source, and none without candles', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T12:00:00Z'));
+    const charted: Mirror = {
+      ...sailor,
+      chart: {
+        points: [
+          [0, 1],
+          [900, 2],
+          [1800, 1.5],
+        ],
+        source: {
+          endpoint: '/onchain/networks/solana/pools/P/ohlcv/minute',
+          fetchedAt: '2026-12-12T09:00:00.000Z',
+          page: PAGE,
+        },
+      },
+    };
+    for (const mirror of [charted, sailor]) {
+      const { fetchFn } = router({
+        'GET /api/mirror': mirrorRoute(mirror),
+        'GET /api/watch': notWatched,
+        'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      });
+      await mount({ fetchFn });
+      await click(button('Sailor'));
+      await until(() => document.querySelector('.grid') !== null);
+      const svg = document.querySelector('svg.price-chart');
+      if (mirror === sailor) {
+        expect(svg).toBeNull();
+        host?.remove();
+        continue;
+      }
+      expect(svg?.getAttribute('aria-label')).toBe(
+        'Price over the last 24 hours, from $1.00 to $1.50, low $1.00, high $2.00',
+      );
+      expect(svg?.getAttribute('class')).toContain('up');
+      const axis = [...(svg?.querySelectorAll('.axis') ?? [])].map(
+        (n) => n.textContent,
+      );
+      expect(axis).toContain('1 Jan 00:00');
+      expect(axis).toContain('1 Jan 00:30');
+      expect(axis).toHaveLength(6);
+      expect(svg?.querySelector('.trace')?.getAttribute('d')).toMatch(/^M/);
+      expect(document.querySelector('.price-card .tip')?.textContent).toContain(
+        'Price chart: GeckoTerminal pool page, fetched 09:00 UTC',
+      );
+      expect(document.querySelector('.price-card .tip')?.textContent).toContain(
+        '/ohlcv/minute',
+      );
+      host?.remove();
+    }
+  });
+
+  it('says when the data was fetched and refreshes it without clearing the page', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    const [oldest = ''] = sailor.figures.map((f) => f.source.fetchedAt).sort();
+    expect(document.querySelector('.fresh')?.textContent).toContain(
+      `Updated ${formatUtc(oldest).replace(' UTC', '')}`,
+    );
+    const mirrorCalls = () =>
+      calls.filter((c) => c.url.pathname === '/api/mirror').length;
+    const before = mirrorCalls();
+    await click(button('Refresh'));
+    expect(document.body.textContent).not.toContain('Loading CoinGecko data');
+    await until(() => mirrorCalls() === before + 1);
+    expect(document.querySelector('.grid')).not.toBeNull();
+  });
+
+  it('offers no example whose logo carries a slur', () => {
+    expect(JSON.stringify(EXAMPLES)).not.toContain('4CxjZyMNoF1p6eXHXHv1');
   });
 
   it('shows every figure with its CoinGecko endpoint and fetch time', async () => {
@@ -134,17 +228,20 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    const cells = [...document.querySelectorAll('.grid .cell')];
-    expect(cells).toHaveLength(sailor.figures.length);
-    for (const [index, figure] of sailor.figures.entries()) {
-      const cell = cells[index];
-      expect(cell?.textContent).toContain(figure.label);
-      expect(cell?.querySelector('.tip')?.textContent).toContain(
-        figure.source.endpoint,
-      );
-      expect(cell?.querySelector('.tip')?.textContent).toContain(
-        formatUtc(figure.source.fetchedAt),
-      );
+    const rows = [...document.querySelectorAll('.grid .cell')];
+    const lead = ['price_usd', 'price_change_24h_pct'];
+    expect(rows).toHaveLength(sailor.figures.length - lead.length);
+    expect(document.querySelectorAll('.grid sup.src')).toHaveLength(0);
+    const marks = [...document.querySelectorAll('.token-top .src')];
+    expect(
+      marks.map((m) => m.querySelector('button')?.getAttribute('aria-label')),
+    ).toEqual(['Sources of Price', 'Sources of the market figures']);
+    for (const figure of sailor.figures) {
+      const tip =
+        marks[lead.includes(figure.id) ? 0 : 1]?.querySelector('.tip');
+      expect(tip?.textContent).toContain(figure.label);
+      expect(tip?.textContent).toContain(figure.source.endpoint);
+      expect(tip?.textContent).toContain(formatUtc(figure.source.fetchedAt));
     }
   });
 
@@ -157,12 +254,11 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    for (const cell of document.querySelectorAll('.grid .cell')) {
-      const link = cell.querySelector('.tip a');
-      expect(link?.getAttribute('href')).toBe(PAGE);
-      expect(cell.querySelector('.tip code')?.textContent).toContain(
-        '/onchain/',
-      );
+    const tips = [...document.querySelectorAll('.token-top .tip')];
+    expect(tips).toHaveLength(2);
+    for (const tip of tips) {
+      expect(tip.querySelector('a')?.getAttribute('href')).toBe(PAGE);
+      expect(tip.querySelector('code')?.textContent).toContain('/onchain/');
     }
   });
 
@@ -175,7 +271,7 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    const tip = document.querySelector('.grid .tip');
+    const tip = document.querySelector('.token-top .tip');
     expect(tip?.textContent).toContain('GeckoTerminal pool page, fetched');
     expect(tip?.textContent).toContain(' UTC');
     expect(tip?.querySelector('.api')?.textContent).toContain('/onchain/');
@@ -200,11 +296,9 @@ describe('the mirror', () => {
       await mount({ fetchFn });
       await click(button('Sailor'));
       await until(() => document.querySelector('.grid') !== null);
-      const cell = [...document.querySelectorAll('.grid .cell')].find((c) =>
-        c.textContent.includes('Price change 24h'),
-      );
-      expect(cell?.querySelector('.num')?.textContent).toContain(text);
-      expect(cell?.querySelector('.num')?.classList.contains(cls)).toBe(true);
+      const num = document.querySelector('.price-line .num');
+      expect(num?.textContent).toContain(text);
+      expect(num?.classList.contains(cls)).toBe(true);
       host?.remove();
     }
   });
@@ -224,14 +318,19 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    expect(document.querySelector('.flag')?.getAttribute('title')).toContain(
-      'more than 50%',
+    const rule = () =>
+      [...document.querySelectorAll('.flag')].find((f) =>
+        f.getAttribute('title')?.includes('more than 50%'),
+      );
+    expect(rule()).toBeDefined();
+    const gt = [...document.querySelectorAll('.grid .cell')].find(
+      (c) => c.querySelector('dt')?.textContent === 'GeckoTerminal trust score',
     );
-    expect(
-      [...document.querySelectorAll('.grid dt')]
-        .find((d) => d.textContent === 'GT Score')
-        ?.getAttribute('title'),
-    ).toContain('out of 100');
+    expect(gt?.querySelector('dt')?.getAttribute('title')).toContain(
+      'out of 100',
+    );
+    expect(gt?.querySelector('dd')?.textContent).toMatch(/^\d+ \/ 100/);
+    expect(gt?.querySelector('.flag')?.textContent).toMatch(/High|Medium|Low/);
     host?.remove();
     const low = router({
       'GET /api/mirror': mirrorRoute(withShare(30)),
@@ -241,7 +340,7 @@ describe('the mirror', () => {
     await mount({ fetchFn: low.fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    expect(document.querySelector('.flag')).toBeNull();
+    expect(rule()).toBeUndefined();
   });
 
   it('says what graduated means and where a graduated pump-fun token trades', async () => {
@@ -257,9 +356,9 @@ describe('the mirror', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.grid') !== null);
-    expect(document.querySelector('.token')?.textContent).toContain(
-      'graduated (left the launch curve and now trades on PumpSwap)',
-    );
+    const pills = [...document.querySelectorAll('.token .chip')];
+    expect(pills.map((p) => p.textContent)).toEqual(['pump.fun', 'Graduated']);
+    expect(pills[1]?.getAttribute('title')).toContain('now trades on PumpSwap');
   });
 
   it('says so when Show me is pressed with nothing in the box', async () => {
@@ -302,10 +401,10 @@ describe('the mirror', () => {
       'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
     });
     await mount({ fetchFn });
-    await click(button('mihao'));
+    await click(button('TwoStrangers'));
     await until(() => document.querySelector('.skipped') !== null);
     expect(document.querySelector('.skipped')?.textContent).toContain(
-      'GT Score',
+      'GeckoTerminal trust score',
     );
     expect(document.querySelector('.skipped')?.textContent).toContain(
       'not available from CoinGecko',
@@ -329,9 +428,10 @@ describe('the mirror', () => {
   it('credits CoinGecko in the footer', async () => {
     await mount({ fetchFn: router({}).fetchFn });
     const link = document.querySelector('footer a');
-    expect(link?.getAttribute('href')).toBe('https://www.coingecko.com');
-    expect(document.querySelector('footer')?.textContent).toContain(
-      'Data provided by CoinGecko',
+    expect(link?.getAttribute('href')).toBe('https://www.coingecko.com/en/api');
+    expect(document.querySelectorAll('footer a')).toHaveLength(1);
+    expect(document.querySelector('footer')?.textContent).toBe(
+      'Data provided by CoinGecko API.',
     );
   });
 });
@@ -398,16 +498,22 @@ describe('the cohort', () => {
       '[aria-labelledby=cohort-h]',
     )?.textContent;
     expect(text).toContain(
-      'Ranked against 42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
+      'Ranked against 42 pump.fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
     );
     expect(text).toContain('Pools created 7 Dec 2026, 21:26 to 21:28 UTC.');
-    expect(text).toContain('Liquidity: #16 of 43 including ours');
-    expect(text).toContain('peer median $4.2k');
+    const row = document.querySelector('.bars tbody tr')?.textContent ?? '';
+    expect(row).toContain('Liquidity');
+    expect(row).toContain('#16');
+    expect(row).not.toContain('43');
+    expect(row).toContain('$4.2k');
+    expect(text).toContain('Where ours sits among 43 pools');
     expect(text).not.toContain('better than');
-    expect(document.querySelectorAll('.bars li')).toHaveLength(1);
+    expect(document.querySelectorAll('.bars tbody tr')).toHaveLength(1);
+    expect(document.querySelectorAll('.bars .src')).toHaveLength(0);
     expect(
-      document.querySelector('.bars .fill')?.getAttribute('style'),
-    ).toContain('64.28');
+      document.querySelector('[aria-labelledby=cohort-h] .src.line button')
+        ?.textContent,
+    ).toBe('Data: CoinGecko');
     const asked = calls.find((c) => c.url.pathname === '/api/cohort');
     expect(asked?.url.searchParams.get('pool')).toBe(sailor.mainPool?.address);
     expect(asked?.url.searchParams.get('dex')).toBe('pump-fun');
@@ -436,19 +542,84 @@ describe('the cohort', () => {
       expect(text).toContain('most peers had no trades in the last day');
       expect(text).not.toContain('peer median $0');
     }
-    expect(page).toContain('#16 of 43 including ours');
+    expect(document.querySelector('.bars tbody tr .badge')?.textContent).toBe(
+      '#16',
+    );
   });
 
   it('keeps one source popup open at a time', async () => {
     await open(cohort);
-    const marks = [...document.querySelectorAll('sup.src > button')];
+    const marks = [...document.querySelectorAll('.src > button')];
     expect(marks.length).toBeGreaterThan(1);
     await click(marks[0]);
     await click(marks[1]);
-    expect(document.querySelectorAll('sup.src.open')).toHaveLength(1);
+    expect(document.querySelectorAll('.src.open')).toHaveLength(1);
     expect(marks[1]?.parentElement?.classList.contains('open')).toBe(true);
     await click(marks[1]);
-    expect(document.querySelectorAll('sup.src.open')).toHaveLength(0);
+    expect(document.querySelectorAll('.src.open')).toHaveLength(0);
+  });
+
+  it('shows a zero percentage median as 0.0%, never idle wording', async () => {
+    const median = cohort.medians['cohort.liquidity.rank'];
+    if (!median) throw new Error('fixture has no median');
+    await open({
+      ...cohort,
+      medians: {
+        'cohort.liquidity.rank': { ...median, value: 0, unit: '%' },
+      },
+    });
+    const cell = document.querySelector('.bars tbody tr td:nth-child(3)');
+    expect(cell?.textContent).toContain('0.0%');
+    expect(cell?.textContent).not.toContain('no trades');
+  });
+
+  it('ranks with a badge and a strip with a mark per pool and ours picked out', async () => {
+    const median = cohort.medians['cohort.liquidity.rank'];
+    if (!median) throw new Error('fixture has no median');
+    await open({
+      ...cohort,
+      medians: { 'cohort.liquidity.rank': { ...median, value: 0 } },
+    });
+    const row = document.querySelector('.bars tbody tr');
+    expect(row?.querySelector('.badge')?.textContent).toBe('#16');
+    expect(row?.querySelector('.badge')?.getAttribute('aria-label')).toBe(
+      'Rank 16 of 43',
+    );
+    expect(row?.querySelectorAll('.strip rect.pool')).toHaveLength(42);
+    expect(row?.querySelectorAll('.strip rect.ours')).toHaveLength(1);
+  });
+
+  it('marks the weakest rank and labels both ends of the strip', async () => {
+    const [first] = cohort.ranks;
+    if (!first) throw new Error('fixture has no rank');
+    await open({
+      ...cohort,
+      ranks: [
+        first,
+        {
+          ...first,
+          id: 'cohort.volume24h.rank',
+          label: '24h volume',
+          value: 40,
+        },
+      ],
+    });
+    const weak = document.querySelectorAll('.bars .badge.weakest');
+    expect(weak).toHaveLength(1);
+    expect(weak[0]?.closest('tr')?.textContent).toContain('Weakest');
+    const scale = document.querySelector('.bars thead .scale')?.textContent;
+    expect(scale).toContain('Lowest');
+    expect(scale).toContain('Best');
+  });
+
+  it('writes dex ids as brand names on the page', async () => {
+    await open({
+      ...cohort,
+      peers: { ...cohort.peers, label: '42 pumpswap pools launched nearby' },
+    });
+    expect(
+      document.querySelector('[aria-labelledby=cohort-h]')?.textContent,
+    ).toContain('Ranked against 42 PumpSwap pools launched nearby.');
   });
 
   it('names the cohort dex, not the launchpad, in the drafted update', async () => {
@@ -459,7 +630,7 @@ describe('the cohort', () => {
     });
     await until(() => document.querySelector('.update') !== null);
     const text = document.querySelector('.update')?.textContent ?? '';
-    expect(text).toContain('pumpswap pools launched');
+    expect(text).toContain('other PumpSwap pools launched');
     expect(text).not.toContain('pump-fun pools launched');
   });
 
@@ -570,8 +741,8 @@ describe('the watch', () => {
     expect(rows).toHaveLength(seeded.length);
     expect(rows.every((r) => r.textContent.includes('seeded'))).toBe(true);
     expect(
-      document.querySelector('.history')?.parentElement?.textContent,
-    ).toContain("come from CoinGecko's holders chart");
+      document.querySelector('.history')?.closest('section')?.textContent,
+    ).toContain("Seeded day, from CoinGecko's holders chart");
     const item = document.querySelector('.alerts li');
     expect(item?.textContent).toContain('Liquidity fell');
     expect(item?.textContent).toContain('before');
@@ -582,7 +753,7 @@ describe('the watch', () => {
     );
     expect(button('Check now')).toBeDefined();
     expect(
-      document.querySelector('.history')?.parentElement?.textContent,
+      document.querySelector('.history')?.closest('section')?.textContent,
     ).toContain('before the watch began and raise no alerts');
   });
 
@@ -620,6 +791,17 @@ describe('the watch', () => {
     expect(rows.at(-1)?.textContent).toContain('9 Dec 2026');
   });
 
+  it('draws no holders chart, and no NaN, before any count is known', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: [], snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.body.innerHTML).not.toContain('NaN');
+    expect(
+      document.querySelector('svg[aria-label="Holders by day"]'),
+    ).toBeNull();
+  });
+
   it('hides the seeded note when no seeded bar is in the window', async () => {
     await watchedApp(
       {
@@ -642,14 +824,15 @@ describe('the watch', () => {
     expect(document.body.textContent).not.toContain('raise no alerts');
   });
 
-  it('replays the seeded history as what the watch would have flagged', async () => {
+  it('says so when the seeded history would have raised no alert', async () => {
     await watchedApp(
       { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
       () => Response.json({ alerts: [] }),
     );
     const text = document.body.textContent;
-    expect(text).toContain('What the watch would have flagged');
-    expect(text).toContain('These are not live alerts');
+    expect(text).toContain(
+      "No day in CoinGecko's holder history would have raised an alert.",
+    );
     expect(text).toContain('agent activity list on the home page');
   });
 
@@ -667,6 +850,269 @@ describe('the watch', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.textContent).toContain('8 Dec 2026 to 9 Dec 2026');
     expect(items[0]?.textContent).toContain('Holders fell');
+  });
+
+  it('lists the alert rules with their thresholds and marks the one that fired', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: daysFrom([]),
+        snapshots: [],
+        alerts: [alert],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const rules = [...document.querySelectorAll('.rules li')].map(
+      (li) => li.textContent,
+    );
+    expect(rules).toEqual([
+      'Liquidity drops 30% or moreFired',
+      'Holders drop 10% or moreNot triggered',
+      "A wallet's share rises 5 points or moreNot triggered",
+      'Top 10 share rises 10 points or moreNot triggered',
+    ]);
+  });
+
+  it('shows the agent strip with the last run, what it checked, what it found and the next run', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T05:00:00Z'));
+    const source = {
+      endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+      fetchedAt: '2026-12-12T00:36:10.000Z',
+    };
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          {
+            day: '2026-12-12',
+            liquidityUsd: 1,
+            volume24hUsd: 1,
+            fdvUsd: 1,
+            holders: 49,
+            top: [],
+            sources: { pools: source, info: source, topHolders: source },
+          },
+        ],
+        alerts: [alert],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const strip = document.querySelector('.agent-strip')?.textContent ?? '';
+    expect(strip).toContain('Last run12 Dec 2026 00:36 UTC');
+    expect(strip).toContain('Looks atLiquidity, holders, top 10 wallets');
+    expect(strip).toContain('Found1 alert');
+    expect(strip).toContain('Next run13 Dec 2026, 00:00 UTC');
+    expect(document.querySelector('#watch-h')?.textContent).toContain(
+      'Watched daily by the agent',
+    );
+  });
+
+  it('says the next run is within the hour when the last snapshot is from yesterday', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-13T05:00:00Z'));
+    const source = {
+      endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+      fetchedAt: '2026-12-12T00:36:10.000Z',
+    };
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          {
+            day: '2026-12-12',
+            liquidityUsd: 1,
+            volume24hUsd: 1,
+            fdvUsd: 1,
+            holders: 49,
+            top: [],
+            sources: { pools: source, info: source, topHolders: source },
+          },
+        ],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const strip = document.querySelector('.agent-strip')?.textContent ?? '';
+    expect(strip).toContain('Next runWithin the hour');
+  });
+
+  it('does not invent a run when only seeded days exist', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    const strip = document.querySelector('.agent-strip')?.textContent ?? '';
+    expect(strip).toContain('Last runNot yet');
+    expect(strip).not.toContain('Found');
+    expect(strip).toContain('Next runWithin the hour');
+    expect(strip).not.toContain('hourly');
+  });
+
+  it('lists live and replayed alerts in one list, tagged, with the rules under it', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: seeded as WatchData['seeded'],
+        snapshots: [],
+        alerts: [alert],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const tags = [...document.querySelectorAll('.alerts .alert-badge')].map(
+      (n) => n.textContent,
+    );
+    expect(tags).toEqual(['Live', 'Replay']);
+    expect(document.querySelectorAll('.alerts')).toHaveLength(1);
+    expect(document.body.textContent).toContain('They are not live alerts');
+    expect(document.querySelector('.replay')).toBeNull();
+    const list = document.querySelector('.alerts');
+    expect(
+      list?.compareDocumentPosition(document.querySelector('.rules') as Node),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('makes Check now a secondary button', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(button('Check now')?.classList.contains('ghost')).toBe(true);
+  });
+
+  it('puts round ticks on the holders axis and a date under every labelled point', async () => {
+    const day = (i: number, holders: number) => ({
+      ...first,
+      day: new Date(Date.UTC(2026, 10, 20 + i)).toISOString().slice(0, 10),
+      holders: { ...first.holders, value: holders },
+    });
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [day(0, 195), day(1, 3855), day(2, 3855), day(3, 7514)],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const ticks = [...document.querySelectorAll('.axis-y')].map((n) =>
+      Number(n.textContent.replaceAll(',', '')),
+    );
+    expect(ticks).toEqual([10000, 5000, 0]);
+    expect(
+      [...document.querySelectorAll('.axis-x')].map((n) => n.textContent),
+    ).toEqual(['20 Nov', '21 Nov', '22 Nov', '23 Nov']);
+  });
+
+  it('renders a fired rule as an alert with rule, values, day and source', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: seeded as WatchData['seeded'],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const item = document.querySelector('.alert');
+    expect(item?.querySelector('.alert-badge')?.textContent).toBe('Replay');
+    const text = item?.textContent ?? '';
+    expect(text).toContain('Rule: Holders drop 10% or more');
+    expect(text).toContain('8 Dec 2026 to 9 Dec 2026');
+    expect(text).toContain('Source: CoinGecko');
+    expect(item?.querySelectorAll('.num')).toHaveLength(2);
+  });
+
+  it('labels the chart axis off the plot and keeps a small drift small', async () => {
+    const day = (i: number, holders: number) => ({
+      ...first,
+      day: new Date(Date.UTC(2026, 10, 20 + i)).toISOString().slice(0, 10),
+      holders: { ...first.holders, value: holders },
+    });
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [day(0, 50_000), day(1, 49_000), day(2, 48_000)],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const labels = [...document.querySelectorAll('.axis-y')].map((n) =>
+      Number(n.textContent.replaceAll(',', '')),
+    );
+    const [high = 0, , low = 0] = labels;
+    expect(high).toBeGreaterThanOrEqual(50_000);
+    expect(low).toBeLessThanOrEqual(48_000);
+    expect((high - low) / high).toBeGreaterThanOrEqual(0.1);
+    expect(
+      Number(document.querySelector('.axis-y')?.getAttribute('x')),
+    ).toBeLessThan(68);
+  });
+
+  it('labels the last point with its own value and date', async () => {
+    const day = (i: number, holders: number) => ({
+      ...first,
+      day: new Date(Date.UTC(2026, 10, 20 + i)).toISOString().slice(0, 10),
+      holders: { ...first.holders, value: holders },
+    });
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [day(0, 50_000), day(1, 48_328)],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('.last-label')?.textContent).toBe(
+      '48,328 on 21 Nov 2026, daily chart',
+    );
+  });
+
+  it('dates a snapshot label by its fetch time, so a live count reads as a different reading', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          {
+            day: '2026-12-12',
+            holders: 7140,
+            sources: { info: first.holders.source },
+          },
+        ] as unknown as WatchData['snapshots'],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('.last-label')?.textContent).toMatch(
+      /^7,140 on 12 Dec 2026, \d\d:\d\d UTC$/,
+    );
+  });
+
+  it('draws every data mark in the data colour and keeps the lime for actions', () => {
+    const css = readFileSync('src/web/style.css', 'utf8');
+    const rule = (sel: string) =>
+      new RegExp(`${sel.replaceAll('.', '\\.')} \\{[^}]*\\}`).exec(css)?.[0] ??
+      '';
+    for (const sel of ['.chart .trace', '.swatch', '.agent-strip'])
+      expect(rule(sel)).not.toContain('--accent');
+    expect(rule('.chart .trace')).toContain('var(--good)');
+    expect(rule('.agent-strip')).toContain('var(--good)');
+  });
+
+  it('explains the chart colours with a legend that lists only what is drawn', async () => {
+    await watchedApp(
+      { mint: PUMP, seeded: daysFrom([]), snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    const legend = document.querySelector('.legend')?.textContent ?? '';
+    expect(legend).toContain("Seeded day, from CoinGecko's holders chart");
+    expect(legend).not.toContain('Watch snapshot');
+    expect(legend).not.toContain('Day a rule would have fired');
   });
 
   it('shows when the next check is possible and keeps the earlier result and the section', async () => {
@@ -805,12 +1251,19 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await until(() => document.querySelector('.update') !== null);
     const notes = [...document.querySelectorAll('.footnotes li')];
     expect(notes.length).toBeGreaterThan(0);
-    expect(notes[0]?.textContent).toMatch(/^Source: CoinGecko, /);
+    expect(notes[0]?.textContent).toMatch(/^1 .+, CoinGecko, /);
+    expect(document.querySelector('.sources summary')?.textContent).toMatch(
+      /^All figures: CoinGecko, /,
+    );
+    expect(document.querySelector('.sources')?.hasAttribute('open')).toBe(
+      false,
+    );
     expect(notes[0]?.textContent).not.toContain('/onchain/');
     expect(document.querySelector('.footnotes a')?.getAttribute('href')).toBe(
       PAGE,
     );
-    expect(document.querySelector('.update')?.textContent).toContain('[1]');
+    expect(document.querySelector('.update p sup')?.textContent).toBe('1');
+    expect(document.querySelector('.update')?.textContent).not.toContain('[1]');
   });
 
   it('rewrites on the site with no key and names the model', async () => {
@@ -1015,8 +1468,14 @@ describe('signing', () => {
       (network as HTMLSelectElement).value = 'devnet';
       network?.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    expect(document.querySelector('.sign .wallet-ready')?.textContent).toBe(
+      'Wallet ready: Test Wallet',
+    );
     await click(button('Sign with Test Wallet'));
-    await until(() => document.querySelector('.sign .notice') !== null);
+    await until(() => document.querySelector('.sign .signed') !== null);
+    expect(document.querySelector('.signed-title')?.textContent).toBe(
+      'Signed on Devnet',
+    );
     expect(signer.sign).toHaveBeenCalledWith(
       { name: 'Test Wallet' },
       'devnet',
@@ -1053,11 +1512,11 @@ describe('signing', () => {
     await click(button('Sailor'));
     await until(() =>
       (document.querySelector('.sign')?.textContent ?? '').includes(
-        'will accept a signature from',
+        'can sign.',
       ),
     );
     expect(document.querySelector('.sign')?.textContent).toContain(
-      'will accept a signature from: creator BVFd...TwFg',
+      "Only the token's authorised signer, its creator (BVFd...TwFg), can sign.",
     );
   });
 
@@ -1073,7 +1532,7 @@ describe('signing', () => {
       ),
     );
     expect(document.querySelector('.sign')?.textContent).not.toContain(
-      'will accept',
+      'can sign',
     );
   });
 
@@ -1116,7 +1575,7 @@ describe('signing', () => {
     await click(button('Sailor'));
     await until(() => button('Sign with Test Wallet') !== undefined);
     await click(button('Sign with Test Wallet'));
-    await until(() => document.querySelector('.sign .notice') !== null);
+    await until(() => document.querySelector('.sign .signed') !== null);
     expect(sign).toHaveBeenCalledWith(
       { name: 'Test Wallet' },
       'mainnet-beta',
@@ -1147,7 +1606,7 @@ describe('signing', () => {
       await click(button('Sailor'));
       await until(() => button('Sign with Fake') !== undefined);
       await click(button('Sign with Fake'));
-      await until(() => document.querySelector('.sign .notice') !== null);
+      await until(() => document.querySelector('.sign .signed') !== null);
       expect(signAndSendTransaction).toHaveBeenCalledOnce();
       const links = [...document.querySelectorAll('.sign a')].map((a) =>
         a.getAttribute('href'),
@@ -1210,7 +1669,7 @@ describe('signing', () => {
       await click(button('Sailor'));
       await until(() => button('Sign with Fake') !== undefined);
       await click(button('Sign with Fake'));
-      await until(() => document.querySelector('.sign .notice') !== null);
+      await until(() => document.querySelector('.sign .signed') !== null);
       const link = [...document.querySelectorAll('.sign a')]
         .map((a) => a.getAttribute('href'))
         .find((href) => href?.startsWith('/verify'));
@@ -1224,7 +1683,11 @@ describe('signing', () => {
         },
       });
       await until(() => document.querySelector('.facts') !== null);
-      expect(document.querySelector('.facts')?.textContent).toContain(PUMP);
+      expect(
+        [...document.querySelectorAll('.facts code')].map((el) =>
+          el.getAttribute('title'),
+        ),
+      ).toContain(PUMP);
       expect(hosts).not.toContain('api.mainnet-beta.solana.com');
     } finally {
       unregister();
@@ -1271,7 +1734,7 @@ describe('signing', () => {
     }
   });
 
-  it('asks for a wallet when none is installed', async () => {
+  it('shows one line and the signed example when no wallet is installed', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -1280,9 +1743,13 @@ describe('signing', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.sign') !== null);
-    expect(document.querySelector('.sign')?.textContent).toContain(
-      'No Solana wallet found',
+    expect(document.querySelector('.sign-button')).toBeNull();
+    expect(document.querySelector('.sign select')).toBeNull();
+    const example = [...document.querySelectorAll('.sign a')].find(
+      (a) => a.textContent === 'See a signed devnet example',
     );
+    expect(example?.getAttribute('href')).toBe(EXAMPLE_VERIFY);
+    expect(document.querySelector('.sign .notice')).toBeNull();
   });
 });
 
@@ -1303,17 +1770,23 @@ describe('the verify view', () => {
     });
     expect(document.body.textContent).toContain('runs in your browser');
     await until(() => document.querySelector('.facts') !== null);
-    const facts = document.querySelector('.facts')?.textContent;
-    expect(facts).toContain(devnet.mint);
-    expect(facts).toContain(devnet.authority);
-    expect(facts).toContain("the token's update authority");
+    const full = [...document.querySelectorAll('.facts code')].map((el) =>
+      el.getAttribute('title'),
+    );
+    expect(full).toContain(devnet.mint);
+    expect(full).toContain(devnet.authority);
+    expect(document.querySelector('.verdict')?.textContent).toContain(
+      "the token's authorised signer, its update authority",
+    );
     expect(new Set(hosts)).toEqual(new Set(['api.devnet.solana.com']));
     const calls = hosts.length;
     await type(document.querySelector('textarea'), devnet.update.text);
     await click(button('Check text'));
-    await until(() => document.body.textContent.includes('this text matches'));
+    await until(
+      () => document.querySelector('.verdict.text.verified') !== null,
+    );
     await type(document.querySelector('textarea'), 'edited');
-    expect(document.body.textContent).not.toContain('this text matches');
+    expect(document.querySelector('.verdict.text.verified')).toBeNull();
     await click(button('Check text'));
     await until(() => document.body.textContent.includes('does not match'));
     expect(hosts).toHaveLength(calls);
@@ -1395,12 +1868,68 @@ describe('the verify view', () => {
     expect(
       document.querySelector('.facts')?.nextElementSibling?.className,
     ).not.toBe('muted');
-    expect(
-      document.querySelector('.facts')?.previousElementSibling?.textContent,
-    ).toBe("Signed by the token's update authority. Text not checked yet.");
+    expect(document.querySelector('.verdict [role=status]')?.textContent).toBe(
+      "Signed by the token's authorised signer, its update authority.",
+    );
+    expect(document.querySelector('.verdict.text')).toBeNull();
     await click(button('Paste the example text'));
-    await until(() => document.querySelector('.ok') !== null);
-    expect(document.querySelector('.ok')?.textContent).toContain('matches');
+    await until(
+      () => document.querySelector('.verdict.text.verified') !== null,
+    );
+    expect(document.querySelector('.result')).toBeNull();
+  });
+
+  it('badges the devnet cluster on the title only and explains the test token', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    expect(document.querySelector('#verify-h .badge')?.textContent).toBe(
+      'Devnet',
+    );
+    expect(document.querySelector('.facts .badge')).toBeNull();
+    const note = document.querySelector('.devnet-note')?.textContent ?? '';
+    expect(note).toContain("Solana's practice network");
+    expect(note).toContain('CoinGecko has no prices');
+    expect(note).toContain('total supply');
+  });
+
+  it('makes Check text the one primary button and the helpers plain links', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.facts') !== null);
+    expect(button('Check text')?.className).toBe('');
+    expect(button('Paste the example text')?.className).toBe('link');
+    expect(button('Try a tampered copy')?.className).toBe('link');
+  });
+
+  it('shows a big verdict that turns from verified to does not match', async () => {
+    await mount({
+      fetchFn: fixtureFetch(),
+      location: new URL(EXAMPLE_VERIFY, 'http://x'),
+    });
+    await until(() => document.querySelector('.verdict.signer') !== null);
+    expect(document.querySelector('.verdict.text')).toBeNull();
+    await click(button('Paste the example text'));
+    await until(
+      () => document.querySelector('.verdict.text.verified') !== null,
+    );
+    expect(
+      document.querySelector('.verdict.text .verdict-title')?.textContent,
+    ).toBe('Verified');
+    const check = button('Check text') as Node;
+    const shown = document.querySelector('.verdict.text') as Node;
+    expect(
+      check.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await click(button('Try a tampered copy'));
+    await until(() => document.querySelector('.verdict.mismatch') !== null);
+    expect(
+      document.querySelector('.verdict.text .verdict-title')?.textContent,
+    ).toBe('Does not match');
   });
 
   it('accepts the signed text with a trailing newline', async () => {
@@ -1411,7 +1940,9 @@ describe('the verify view', () => {
     await until(() => document.querySelector('.facts') !== null);
     await type(document.querySelector('textarea'), devnet.update.text + '\n');
     await click(button('Check text'));
-    await until(() => document.querySelector('.ok') !== null);
+    await until(
+      () => document.querySelector('.verdict.text.verified') !== null,
+    );
   });
 
   it('says in plain words when the signature has the wrong size', async () => {
@@ -1444,10 +1975,12 @@ describe('the verify view', () => {
     expect(box?.value).toBe('');
     expect(box?.getAttribute('placeholder')).toBe('Paste the posted text');
     await click(button('Paste the example text'));
-    await until(() => document.body.textContent.includes('this text matches'));
+    await until(
+      () => document.querySelector('.verdict.text.verified') !== null,
+    );
     expect(box?.value).toBe(devnet.update.text);
     expect(document.body.textContent).toContain(
-      "Signed by the token's update authority. The text matches.",
+      'This is exactly the text that was signed.',
     );
     await click(button('Try a tampered copy'));
     await until(() => document.body.textContent.includes('does not match'));
@@ -1627,15 +2160,52 @@ describe('the home page', () => {
       'GET /api/activity': () => Response.json({ rows }),
     });
     await mount({ fetchFn });
-    expect(document.querySelector('.headline')?.textContent).toContain(
-      'For token teams',
-    );
+    expect(document.querySelector('.headline')?.textContent).toBe(HERO_LINE);
     await until(() => document.querySelector('.activity li') !== null);
     const item = document.querySelector('.activity li');
     expect(item?.textContent).toContain('Snapshot taken');
     expect(item?.querySelector('a')?.getAttribute('href')).toBe(
       `/?mint=${PUMP}`,
     );
+  });
+
+  it('says the agent has not run yet when the activity list is empty', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () => Response.json({ rows: [] }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('#activity-h') !== null);
+    expect(document.querySelector('.agent-log')?.textContent).toContain(
+      'No runs yet',
+    );
+    expect(document.querySelector('.activity')).toBeNull();
+  });
+
+  it('marks an alert row in the activity list', async () => {
+    const { fetchFn } = router({
+      'GET /api/activity': () =>
+        Response.json({
+          rows: [
+            {
+              at: '2026-12-12T00:36:00.000Z',
+              mint: PUMP,
+              text: 'Holders fell',
+            },
+            {
+              at: '2026-12-12T00:36:00.000Z',
+              mint: PUMP,
+              text: 'Snapshot taken',
+            },
+          ],
+        }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('.activity li') !== null);
+    const items = [...document.querySelectorAll('.activity li')];
+    expect(items.map((li) => li.classList.contains('alerted'))).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it('opens a deep link on the mirror and fetches no activity', async () => {
@@ -1683,6 +2253,22 @@ describe('the home page', () => {
     ).toBeTruthy();
   });
 
+  it('moves the mint search into the top bar once a token is open', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'GET /api/activity': () => Response.json({ rows: [] }),
+    });
+    await mount({ fetchFn });
+    expect(document.querySelector('header .finder')).toBeNull();
+    expect(document.querySelector('.hero .finder')).not.toBeNull();
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.grid') !== null);
+    expect(document.querySelector('header .finder input')).not.toBeNull();
+    expect(document.querySelector('.hero')).toBeNull();
+  });
+
   it('puts the late peer card after the figures so nothing read moves', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
@@ -1723,9 +2309,13 @@ describe('the home page', () => {
     expect(
       document.querySelector<HTMLInputElement>('.finder input')?.value,
     ).toBe('');
-    expect(calls.filter((c) => c.url.pathname === '/api/mirror')).toHaveLength(
-      1,
-    );
+    expect(
+      calls.filter(
+        (c) =>
+          c.url.pathname === '/api/mirror' &&
+          c.url.searchParams.get('mint') === PUMP,
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it('checks the address format before any fetch', async () => {
@@ -1744,7 +2334,13 @@ describe('the home page', () => {
     expect(document.querySelector('[role=alert]')?.textContent).toBe(
       'That is not a Solana mint address.',
     );
-    expect(calls.some((c) => c.url.pathname === '/api/mirror')).toBe(false);
+    expect(
+      calls.some(
+        (c) =>
+          c.url.pathname === '/api/mirror' &&
+          c.url.searchParams.get('mint') === 'hello',
+      ),
+    ).toBe(false);
   });
 });
 

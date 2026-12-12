@@ -9,9 +9,12 @@ import {
   type Cluster,
   type MemoSigner,
 } from './api';
+import { shortMint } from '../shared/activity';
+import { HERO_LINE, TAGLINE } from '../shared/claim';
+import { formatFigure } from '../shared/format';
 import { ActivityView } from './activity-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
-import { Async, useRemote } from './ui';
+import { Async, FigureValue, useRemote } from './ui';
 import { UpdateView } from './update-view';
 import { VerifyStart, VerifyView } from './verify-view';
 import { walletSigner } from './wallet-signer';
@@ -19,12 +22,12 @@ import { WatchView } from './watch-view';
 
 export const EXAMPLES = [
   {
-    name: 'Sailor, a new pump-fun token',
+    name: 'Sailor, a new pump.fun token',
     mint: 'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump',
   },
   {
-    name: 'mihao, a pump-fun token now on PumpSwap',
-    mint: '4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump',
+    name: 'TwoStrangers, a pump.fun token now on PumpSwap',
+    mint: '7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump',
   },
 ] as const;
 
@@ -51,10 +54,6 @@ function Footer() {
     <footer>
       <p>
         Data provided by{' '}
-        <a href="https://www.coingecko.com" target="_blank" rel="noreferrer">
-          CoinGecko
-        </a>
-        . Powered by{' '}
         <a
           href="https://www.coingecko.com/en/api"
           target="_blank"
@@ -74,7 +73,11 @@ function Mirrored(props: {
   readonly signer: MemoSigner;
 }) {
   const { mint, fetchFn, signer } = props;
-  const [mirror] = useRemote(mint, () => getMirror(fetchFn, mint));
+  const [mirror, refreshMirror] = useRemote(
+    mint,
+    () => getMirror(fetchFn, mint),
+    true,
+  );
   const pool = mirror.status === 'ok' ? mirror.data.mainPool : null;
   const launchpad = mirror.status === 'ok' && mirror.data.launchpad.dexId;
   const cohortKey =
@@ -88,22 +91,18 @@ function Mirrored(props: {
     <Async remote={mirror} what="CoinGecko data">
       {(data) => (
         <>
-          <MirrorView
-            mirror={data}
-            peers={
-              cohortKey === null ? (
-                data.launchpad.dexId === null ? (
-                  <NoPeers />
-                ) : null
-              ) : (
-                <div class="peers">
-                  <Async remote={cohort} what="peer comparison">
-                    {(c) => (c === null ? null : <CohortView cohort={c} />)}
-                  </Async>
-                </div>
-              )
-            }
-          />
+          <MirrorView mirror={data} onRefresh={refreshMirror} />
+          <div class="peers">
+            {cohortKey === null ? (
+              data.launchpad.dexId === null ? (
+                <NoPeers />
+              ) : null
+            ) : (
+              <Async remote={cohort} what="peer comparison">
+                {(c) => (c === null ? null : <CohortView cohort={c} />)}
+              </Async>
+            )}
+          </div>
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
@@ -131,6 +130,59 @@ function Mirrored(props: {
   );
 }
 
+function Logo() {
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <rect width="24" height="24" rx="6" fill="var(--accent)" />
+      <path d="M12 4v16" stroke="#fff" stroke-width="1.5" opacity=".55" />
+      <path
+        d="M5 16l4-4 3 3 7-8"
+        stroke="#fff"
+        stroke-width="2"
+        fill="none"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ExampleCard(props: {
+  readonly example: (typeof EXAMPLES)[number];
+  readonly fetchFn: typeof fetch;
+  readonly onOpen: () => void;
+}) {
+  const { example, fetchFn, onOpen } = props;
+  const [title = '', ...rest] = example.name.split(', ');
+  const [remote] = useRemote(example.mint, () =>
+    Promise.resolve().then(() => getMirror(fetchFn, example.mint)),
+  );
+  const mirror = remote.status === 'ok' ? remote.data : null;
+  const price = mirror?.figures.find((f) => f.id === 'price_usd');
+  const change = mirror?.figures.find((f) => f.id === 'price_change_24h_pct');
+  return (
+    <button type="button" class="example" onClick={onOpen}>
+      {mirror?.image ? (
+        <img src={mirror.image} alt="" width="44" height="44" />
+      ) : (
+        <span class="example-logo" aria-hidden="true" />
+      )}
+      <span class="example-text">
+        <strong>{title}</strong>
+        <span>{rest.join(', ')}</span>
+        <code>{shortMint(example.mint)}</code>
+      </span>
+      <span class="example-quote">
+        {price !== undefined && <span class="num">{formatFigure(price)}</span>}
+        {change !== undefined && (
+          <FigureValue figure={change} change mark={false} />
+        )}
+        <span class="open-cue">Open &rarr;</span>
+      </span>
+    </button>
+  );
+}
+
 export function App(props: AppProps) {
   const fetchFn = props.fetchFn ?? defaultFetch;
   const signer = props.signer ?? walletSigner(fetchFn);
@@ -141,6 +193,7 @@ export function App(props: AppProps) {
   const [mint, setMint] = useState<string | null>(
     linked !== null && isAddress(linked) ? linked : null,
   );
+  const [editing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(
     linked !== null && !isAddress(linked) ? NOT_A_MINT : null,
   );
@@ -182,22 +235,86 @@ export function App(props: AppProps) {
   const sig = params.get('sig');
   const cluster = parseCluster(params.get('cluster'));
 
+  const finder = (compact: boolean) => (
+    <form
+      class={compact ? 'finder compact' : 'finder'}
+      onSubmit={(e) => {
+        e.preventDefault();
+        show(draft, true);
+      }}
+    >
+      <label>
+        <span class={compact ? 'sr-only' : undefined}>
+          Your token's mint address
+        </span>
+        <input
+          value={
+            compact && !editing && draft === mint ? shortMint(draft) : draft
+          }
+          onFocus={() => {
+            setEditing(true);
+          }}
+          onBlur={() => {
+            setEditing(false);
+          }}
+          placeholder="Paste a Solana mint address"
+          spellcheck={false}
+          onInput={(e) => {
+            setDraft(e.currentTarget.value);
+          }}
+        />
+      </label>
+      <button type="submit">Show me</button>
+    </form>
+  );
+  const examples = (
+    <div class="examples">
+      {EXAMPLES.map((example) => {
+        const [title = '', ...rest] = example.name.split(', ');
+        return (
+          <button
+            type="button"
+            class={example.mint === mint ? 'example active' : 'example'}
+            aria-current={example.mint === mint ? 'true' : undefined}
+            key={example.mint}
+            onClick={() => {
+              show(example.mint, true);
+            }}
+          >
+            <strong>{title}</strong>
+            <span>{rest.join(', ')}</span>
+            <code>{shortMint(example.mint)}</code>
+          </button>
+        );
+      })}
+    </div>
+  );
+  const alertText =
+    problem === null ? null : (
+      <p class="error" role="alert">
+        {problem}
+      </p>
+    );
+
   return (
     <>
-      <header>
-        <h1>
-          <a href="/">Launchmirror</a>
-        </h1>
-        <p class="tagline">
-          An agent that watches your token and shows it the way traders see it.
-        </p>
-        <p>
-          {verifying ? (
-            <a href="/">Check a token</a>
-          ) : (
-            <a href="/verify">Verify an update</a>
-          )}
-        </p>
+      <header class="topbar">
+        <div class="bar">
+          <h1>
+            <a href="/">
+              <Logo />
+              Launchmirror
+            </a>
+          </h1>
+          {!verifying && mint !== null && finder(true)}
+          <p class="nav">
+            {verifying ? (
+              <a href="/">Check a token</a>
+            ) : (
+              <a href="/verify">Verify an update</a>
+            )}
+          </p>
+        </div>
       </header>
       <main>
         {verifying ? (
@@ -231,50 +348,34 @@ export function App(props: AppProps) {
           </>
         ) : (
           <>
-            <p class="headline">
-              For token teams: rank against your launch peers, get alerts when
-              things move, post a signed update holders can check.
-            </p>
-            <form
-              class="finder"
-              onSubmit={(e) => {
-                e.preventDefault();
-                show(draft, true);
-              }}
-            >
-              <label>
-                Your token's mint address
-                <input
-                  value={draft}
-                  placeholder="Solana mint address"
-                  spellcheck={false}
-                  onInput={(e) => {
-                    setDraft(e.currentTarget.value);
-                  }}
-                />
-              </label>
-              <button type="submit">Show me</button>
-            </form>
-            <p class="muted">Try a live example (public tokens, not ours)</p>
-            <div class="examples">
-              {EXAMPLES.map((example) => (
-                <button
-                  type="button"
-                  class="example"
-                  key={example.mint}
-                  onClick={() => {
-                    show(example.mint, true);
-                  }}
-                >
-                  {example.name}
-                </button>
-              ))}
-            </div>
-            {problem !== null && (
-              <p class="error" role="alert">
-                {problem}
-              </p>
+            {mint === null && (
+              <div class="hero">
+                <p class="tagline">{TAGLINE}</p>
+                <p class="headline">{HERO_LINE}</p>
+                {finder(false)}
+                {alertText}
+                <p class="muted try">Try a live example</p>
+                <div class="examples">
+                  {EXAMPLES.map((example) => (
+                    <ExampleCard
+                      key={example.mint}
+                      example={example}
+                      fetchFn={fetchFn}
+                      onOpen={() => {
+                        show(example.mint, true);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
             )}
+            {mint !== null && (
+              <div class="try-row">
+                <span class="muted">Examples:</span>
+                {examples}
+              </div>
+            )}
+            {mint !== null && alertText}
             {mint === null && activity.status === 'ok' && (
               <ActivityView rows={activity.data.rows} />
             )}

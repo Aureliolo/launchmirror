@@ -12,12 +12,37 @@ import {
 import type { Cluster } from './api';
 import { Async, message, useRemote } from './ui';
 
-const MATCH_TEXT: Readonly<Record<SignerMatch, string>> = {
-  update_authority: "Yes, the signer is the token's update authority.",
-  mint_authority: "Yes, the signer is the token's mint authority.",
-  creator: "Yes, the signer is the token's creator.",
-  none: "No, the signer is none of the token's update authority, mint authority or creator.",
-};
+const short = (value: string) => `${value.slice(0, 4)}...${value.slice(-4)}`;
+
+function Value(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly href?: string;
+}) {
+  const { label, value, href } = props;
+  const [copied, setCopied] = useState(false);
+  const shown = <code title={value}>{short(value)}</code>;
+  return (
+    <dd>
+      {href === undefined ? shown : <a href={href}>{shown}</a>}
+      <button
+        type="button"
+        class="copy"
+        aria-label={`Copy ${label}`}
+        onClick={() => {
+          navigator.clipboard.writeText(value).then(
+            () => {
+              setCopied(true);
+            },
+            () => undefined,
+          );
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    </dd>
+  );
+}
 
 const FIGURE = /\d{1,3}(?:,\d{3})+/;
 
@@ -30,20 +55,37 @@ export function tampered(text: string): string {
   return /\d/.test(text) ? bump(text) : `${text}.`;
 }
 
-const verdictOf = (match: SignerMatch, checked: boolean | null) => {
-  const who =
-    match === 'none'
-      ? "The signer is not this token's update authority, mint authority or creator."
-      : `Signed by the token's ${SIGNER_ROLE[match]}.`;
-  if (checked === null) return `${who} Text not checked yet.`;
-  return `${who} ${checked ? 'The text matches.' : 'The text does not match.'}`;
+/** The one name for the role that may sign, shared with the sign panel. */
+export const SIGNER = 'authorised signer';
+
+const signerVerdict = (match: SignerMatch) =>
+  match === 'none'
+    ? `The signer is not this token's ${SIGNER}, which is its update authority, mint authority or creator.`
+    : `Signed by the token's ${SIGNER}, its ${SIGNER_ROLE[match]}.`;
+
+type TextState = 'verified' | 'mismatch' | 'unsigned';
+
+const TEXT_TITLE: Readonly<Record<TextState, string>> = {
+  verified: 'Verified',
+  mismatch: 'Does not match',
+  unsigned: 'Text matches, signer not recognised',
 };
+
+const TEXT_BODY: Readonly<Record<TextState, string>> = {
+  verified: 'This is exactly the text that was signed.',
+  mismatch:
+    'This text does not match what was signed. Even one changed character fails.',
+  unsigned: 'This is the text that was signed, but not by a recognised signer.',
+};
+
+const textState = (match: SignerMatch, matches: boolean): TextState =>
+  !matches ? 'mismatch' : match === 'none' ? 'unsigned' : 'verified';
 
 /** The bare verify page: what to paste, the example, and the form. */
 export function VerifyStart(props: { readonly example: string }) {
   const [empty, setEmpty] = useState(false);
   return (
-    <section aria-labelledby="verify-h">
+    <section class="card" aria-labelledby="verify-h">
       <h2 id="verify-h">Check a signed update</h2>
       <p>
         Paste the signature the team posts with its update to see who signed it
@@ -55,7 +97,9 @@ export function VerifyStart(props: { readonly example: string }) {
         </a>
       </p>
       <p class="muted">
-        It is a devnet test token signed by its own update authority.
+        The example is a devnet test token signed by its own update authority.
+        Devnet is Solana's practice network, so the update holds one on-chain
+        figure, its total supply, rather than CoinGecko figures.
       </p>
       <form
         class="verify-form"
@@ -126,42 +170,58 @@ export function VerifyView(props: {
   };
 
   return (
-    <section aria-labelledby="verify-h">
-      <h2 id="verify-h">Check a signed update</h2>
+    <section class="card" aria-labelledby="verify-h">
+      <h2 id="verify-h" class="page-title">
+        Check a signed update
+        {cluster === 'devnet' && <span class="badge devnet">Devnet</span>}
+      </h2>
       <p class="muted">
         This check runs in your browser, straight against Solana's public RPC.
       </p>
+      {cluster === 'devnet' && (
+        <p class="devnet-note">
+          Devnet is Solana's practice network. Its tokens are free test tokens
+          with no market, so CoinGecko has no prices for them.
+          {exampleText !== undefined &&
+            " This example signs one figure, the token's total supply, read from devnet. On mainnet the same check covers the CoinGecko figures in an update."}
+        </p>
+      )}
       <Async remote={remote} what="the transaction">
         {(result: VerifyResult) => (
           <>
-            <p class={matches === false ? 'error' : undefined} role="status">
-              <strong>{verdictOf(result.signerMatches, matches)}</strong>
-            </p>
+            <div
+              class={`verdict signer ${result.signerMatches === 'none' ? 'unknown' : 'verified'}`}
+            >
+              <p class="verdict-title">
+                {result.signerMatches === 'none'
+                  ? 'Signer not recognised'
+                  : 'Signer recognised'}
+              </p>
+              <p role="status">
+                <strong>{signerVerdict(result.signerMatches)}</strong>
+              </p>
+            </div>
             <dl class="facts">
               <dt>Transaction</dt>
-              <dd>
-                <a href={explorerTxUrl(sig, cluster)}>
-                  <code class="wrap">{sig}</code>
-                </a>
-              </dd>
+              <Value
+                label="transaction signature"
+                value={sig}
+                href={explorerTxUrl(sig, cluster)}
+              />
               <dt>Token</dt>
-              <dd>
-                <a href={explorerAddressUrl(result.memo.mint, cluster)}>
-                  <code class="wrap">{result.memo.mint}</code>
-                </a>
-              </dd>
-              <dt>Update hash (SHA-256)</dt>
-              <dd>
-                <code class="wrap">{result.memo.textHash}</code>
-              </dd>
+              <Value
+                label="token address"
+                value={result.memo.mint}
+                href={explorerAddressUrl(result.memo.mint, cluster)}
+              />
               <dt>Signed by</dt>
-              <dd>
-                <a href={explorerAddressUrl(result.signer, cluster)}>
-                  <code class="wrap">{result.signer}</code>
-                </a>
-              </dd>
-              <dt>Signer matches the token</dt>
-              <dd>{MATCH_TEXT[result.signerMatches]}</dd>
+              <Value
+                label="signer address"
+                value={result.signer}
+                href={explorerAddressUrl(result.signer, cluster)}
+              />
+              <dt>Update hash (SHA-256)</dt>
+              <Value label="update hash" value={result.memo.textHash} />
             </dl>
             {result.signerMatches === 'none' && (
               <p class="muted">{result.note}</p>
@@ -170,7 +230,7 @@ export function VerifyView(props: {
             <label>
               Paste the update text exactly as posted
               <textarea
-                rows={8}
+                rows={Math.min(14, Math.max(3, pasted.split('\n').length))}
                 placeholder="Paste the posted text"
                 value={pasted}
                 onInput={(e) => {
@@ -179,52 +239,60 @@ export function VerifyView(props: {
                 }}
               />
             </label>
-            <button
-              type="button"
-              disabled={pasted === ''}
-              onClick={() => {
-                check(pasted, result.memo);
-              }}
-            >
-              Check text
-            </button>
-            {exampleText !== undefined && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPasted(exampleText);
-                    check(exampleText, result.memo);
-                  }}
-                >
-                  Paste the example text
-                </button>{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const copy = tampered(exampleText);
-                    setPasted(copy);
-                    check(copy, result.memo);
-                  }}
-                >
-                  Try a tampered copy
-                </button>
-              </>
+            <div class="check-actions">
+              <button
+                type="button"
+                disabled={pasted === ''}
+                onClick={() => {
+                  check(pasted, result.memo);
+                }}
+              >
+                Check text
+              </button>
+              {exampleText !== undefined && (
+                <span class="try">
+                  Try it:
+                  <button
+                    type="button"
+                    class="link"
+                    onClick={() => {
+                      setPasted(exampleText);
+                      check(exampleText, result.memo);
+                    }}
+                  >
+                    Paste the example text
+                  </button>
+                  <button
+                    type="button"
+                    class="link"
+                    onClick={() => {
+                      const copy = tampered(exampleText);
+                      setPasted(copy);
+                      check(copy, result.memo);
+                    }}
+                  >
+                    Try a tampered copy
+                  </button>
+                </span>
+              )}
+            </div>
+            {matches !== null && (
+              <div
+                class={`verdict text ${textState(result.signerMatches, matches)}`}
+              >
+                <p class="verdict-title">
+                  {TEXT_TITLE[textState(result.signerMatches, matches)]}
+                </p>
+                <p role="status">
+                  <strong>
+                    {TEXT_BODY[textState(result.signerMatches, matches)]}
+                  </strong>
+                </p>
+              </div>
             )}
             {failure !== null && (
               <p class="error" role="alert">
                 {failure}
-              </p>
-            )}
-            {matches === true && (
-              <p class="ok" role="status">
-                Yes, this text matches the signed hash.
-              </p>
-            )}
-            {matches === false && (
-              <p class="error" role="status">
-                No, this text does not match the signed hash.
               </p>
             )}
           </>

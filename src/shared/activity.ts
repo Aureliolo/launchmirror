@@ -2,6 +2,8 @@ import type { Alert, AlertKind } from './watch-diff';
 
 export const ACTIVITY_LIMIT = 10;
 
+export const SNAPSHOT_TEXT = 'Snapshot taken';
+
 export const ALERT_TEXT: Readonly<Record<AlertKind, string>> = {
   'wallet-share-up': 'A wallet now holds a larger share',
   'liquidity-down': 'Liquidity fell',
@@ -23,7 +25,7 @@ export function activityRows(
   alerts: readonly Alert[],
 ): ActivityRow[] {
   return [
-    { at, mint, text: 'Snapshot taken' },
+    { at, mint, text: SNAPSHOT_TEXT },
     ...alerts.map((alert) => ({ at, mint, text: ALERT_TEXT[alert.kind] })),
   ];
 }

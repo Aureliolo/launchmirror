@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftFromTemplate, render } from '../src/shared/draft';
+import { draftFromTemplate, render, weakestRank } from '../src/shared/draft';
 import { formatUtc } from '../src/shared/cohort-wording';
 import { EvidenceLedger } from '../src/shared/evidence';
 import { verifyNumbers } from '../src/shared/verify-numbers';
@@ -77,13 +77,34 @@ describe('draftFromTemplate and render', () => {
     ).toEqual([]);
   });
 
-  it('renders values with compact numbered footnotes', () => {
+  it('renders values with superscript markers and one summary line', () => {
     const rendered = render(draftFromTemplate(input), fixtureLedger());
-    expect(rendered.body).toContain('Liquidity $5.26k [1]');
-    expect(rendered.footnotes).toEqual([
-      `Source: CoinGecko, ${formatUtc(liquidity.source.fetchedAt)}`,
+    expect(rendered.body).toContain('Liquidity $5.26k¹');
+    expect(rendered.body).not.toContain('[1]');
+    const when = formatUtc(liquidity.source.fetchedAt);
+    expect(rendered.summary).toBe(`All figures: CoinGecko, ${when}`);
+    expect(rendered.footnotes.slice(0, 2)).toEqual([
+      `¹ Liquidity, CoinGecko, ${when}`,
+      `² ${holderCount.label}, CoinGecko, ${when}`,
     ]);
+    expect(rendered.text).toContain(`\n${rendered.summary}\n¹ Liquidity`);
     expect(rendered.text).not.toContain('/onchain/');
+  });
+
+  it('writes two digits as one marker', () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      ...liquidity,
+      id: `f${String(i)}`,
+      label: `Figure ${'abcdefghijk'[i] ?? ''}`,
+      value: i + 1000,
+    }));
+    const ledger = new EvidenceLedger();
+    for (const f of many) ledger.add(f);
+    const draft = {
+      ...draftFromTemplate(input),
+      lines: [many.map((f) => `{fig:${f.id}}`).join(' ')],
+    };
+    expect(render(draft, ledger).lines[0]).toMatch(/\$1\.01k¹¹$/);
   });
 
   it('passes its own number check', () => {
@@ -110,13 +131,43 @@ describe('draftFromTemplate and render', () => {
   it('names the cohort once with positions and sources every number', () => {
     const { draft, ledger, rendered } = withRanks();
     expect(rendered.body).toContain(
-      'Against 38 [3] pump-fun pools launched within a minute either side of ours: our 24h volume ranks #1 of 39 [',
+      'Against 38 other pump.fun pools launched within a minute either side of ours, we are #1 of 39³ for 24h volume.',
     );
-    expect(rendered.body).toContain('our liquidity ranks #3 of 39 [');
+    expect(rendered.body).toContain('Our liquidity ranks #3 of 39⁴.');
     expect(rendered.body).not.toContain('beats');
     expect(rendered.body).not.toContain('yours');
-    expect(rendered.body.match(/pump-fun/g)).toHaveLength(1);
+    expect(rendered.body.match(/pump\.fun/g)).toHaveLength(1);
+    expect(rendered.body).not.toContain('pump-fun');
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
+  });
+
+  it('merges the ranks we lead into one sentence and sources each', () => {
+    const { draft, ledger, rendered } = withRanks([
+      rank('liquidity', 'Liquidity', 4),
+      rank('volume24h', '24h volume', 1),
+      rank('transactions24h', '24h transaction count', 1),
+      rank('traders24h', '24h trader count', 1),
+    ]);
+    expect(rendered.body).toContain(
+      'we are #1 of 39³ for 24h volume, 24h transaction count⁴ and 24h trader count⁵.',
+    );
+    expect(rendered.body.match(/#1 of 39/g)).toHaveLength(1);
+    expect(rendered.body).toContain(
+      'Our weakest rank: our liquidity ranks #4 of 39',
+    );
+    expect(
+      rendered.footnotes.filter((n) => n.includes(' rank, ')),
+    ).toHaveLength(4);
+    expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
+  });
+
+  it('writes no weakest line when every rank is first', () => {
+    const { rendered } = withRanks([
+      rank('liquidity', 'Liquidity', 1),
+      rank('volume24h', '24h volume', 1),
+    ]);
+    expect(rendered.body).toContain('for liquidity and 24h volume');
+    expect(rendered.body).not.toContain('weakest');
   });
 
   it('says what a zero peer median means and keeps the rank sourced', () => {
@@ -143,9 +194,10 @@ describe('draftFromTemplate and render', () => {
     for (const f of [peers, ...ranks]) ledger.add(f);
     const { body } = render(draft, ledger);
     expect(body).toMatch(
-      /our 24h volume ranks #1 of 39 \[\d+\] \(most peers had no trades in the last day\)/,
+      /we are #1 of 39\S+ for 24h volume\. Most peers had no trades in the last day\./,
     );
-    expect(body).not.toContain('peer median');
+    expect(body.match(/Most peers had no trades/g)).toHaveLength(1);
+    expect(body).not.toContain('eer median');
   });
 
   it('states the peer median beside each rank and only as its own figure', () => {
@@ -173,10 +225,8 @@ describe('draftFromTemplate and render', () => {
     expect(() => render(draft, ledger)).toThrow(/cohort.volume24h.median/);
     for (const f of Object.values(medians)) ledger.add(f);
     const { body } = render(draft, ledger);
-    expect(body).toMatch(
-      /our 24h volume ranks #1 of 39 \[\d+\] \(peer median \$120.40 \[\d+\]\)/,
-    );
-    expect(body).toMatch(/Our weakest rank: .*\(peer median \$120.40/);
+    expect(body).toMatch(/Peer median: 24h volume \$120\S/);
+    expect(body).toMatch(/Our weakest rank: .*\(peer median \$120/);
     const owns = Object.fromEntries(
       ranks.map((r) => [
         r.id,
@@ -200,13 +250,13 @@ describe('draftFromTemplate and render', () => {
     expect(() => render(withOwn, ledger)).toThrow(/cohort.volume24h.own/);
     for (const f of Object.values(owns)) ledger.add(f);
     expect(render(withOwn, ledger).body).toMatch(
-      /our 24h volume ranks #1 of 39 \[\d+\] \(\$783.00 \[\d+\] vs peer median \$120.40 \[\d+\]\)/,
+      /Ours against the peer median: 24h volume \$783\S+ vs \$120\S/,
     );
     expect(verifyNumbers(body, ledger, draft.literals)).toEqual([]);
-    const forged = body.replace('$120.40', '$999.00');
+    const forged = body.replace('$120', '$999');
     expect(
       verifyNumbers(forged, ledger, draft.literals).map((n) => n.text),
-    ).toEqual(['$999.00']);
+    ).toEqual(['$999']);
   });
 
   it('keeps a fetch time per source when the sources were read at different times', () => {
@@ -226,9 +276,73 @@ describe('draftFromTemplate and render', () => {
       ledger,
     );
     expect(footnotes).toEqual([
-      `[1] CoinGecko, fetched ${formatUtc(liquidity.source.fetchedAt)}`,
-      '[2] CoinGecko, fetched 11 Dec 2026 18:45 UTC',
+      `¹ Liquidity, CoinGecko, ${formatUtc(liquidity.source.fetchedAt)}`,
+      `² ${holderCount.label}, CoinGecko, 11 Dec 2026 18:45 UTC`,
     ]);
+  });
+
+  it('footnotes a value once even when two figures show it', () => {
+    const own: Figure = { ...liquidity, id: 'cohort.liquidity.own' };
+    const draft = {
+      ...draftFromTemplate(input),
+      lines: ['Now {fig:liquidity_usd}, ours {fig:cohort.liquidity.own}.'],
+    };
+    const ledger = fixtureLedger();
+    ledger.add(own);
+    const { lines, footnotes } = render(draft, ledger);
+    expect(lines[0]).toBe('Now $5.26k¹, ours $5.26k.');
+    expect(footnotes).toHaveLength(1);
+  });
+
+  it('keeps separate footnotes for different figures that print alike', () => {
+    const a: Figure = { ...change, value: 0 };
+    const b: Figure = {
+      ...change,
+      id: 'cohort.change.median',
+      label: 'Peer median 24h price change',
+      value: 0,
+      source,
+    };
+    const ledger = new EvidenceLedger();
+    ledger.add(a);
+    ledger.add(b);
+    const draft = {
+      ...draftFromTemplate(input),
+      lines: ['{fig:change_h24} vs {fig:cohort.change.median}'],
+    };
+    const { lines, footnotes } = render(draft, ledger);
+    expect(lines[0]).toBe('0.0%¹ vs 0.0%²');
+    expect(footnotes.filter((n) => /^[¹²] /.test(n))).toHaveLength(2);
+  });
+
+  it('leaves the peer count unmarked, since the rank footnotes source it', () => {
+    const { rendered } = withRanks();
+    expect(rendered.body).toContain('Against 38 other');
+    expect(rendered.footnotes.join('\n')).not.toContain('Peer pools');
+  });
+
+  it('spells the dex as the dex does', () => {
+    const { rendered } = withRanks();
+    const named = (launchpad: string) =>
+      draftFromTemplate({
+        ...input,
+        cohort: [rank('volume24h', '24h volume', 1)],
+        launchpad,
+        peers,
+        window,
+      }).lines.join(' ');
+    expect(named('pumpswap')).toContain('other PumpSwap pools');
+    expect(rendered.body).not.toContain('pumpswap');
+  });
+
+  it('keeps a separate footnote for each rank', () => {
+    const { rendered } = withRanks([
+      rank('liquidity', 'Liquidity', 1),
+      rank('volume24h', '24h volume', 1),
+    ]);
+    expect(
+      rendered.footnotes.filter((n) => n.includes(' rank, ')),
+    ).toHaveLength(2);
   });
 
   it('blocks an unsourced position in the cohort line', () => {
@@ -255,15 +369,13 @@ describe('draftFromTemplate and render', () => {
     expect(text).toContain('launched around the same time as ours');
   });
 
-  it('opens without naming CoinGecko and keeps the attribution in the footer', () => {
+  it('opens without naming CoinGecko and keeps the attribution in the summary', () => {
     const rendered = render(draftFromTemplate(input), fixtureLedger());
     expect(rendered.lines[0]).toBe(
       'Sailor update: here is how traders see us right now.',
     );
-    expect(rendered.lines[0]).not.toContain('CoinGecko');
-    expect(rendered.lines.at(-1)).toBe(
-      'Every number is footnoted with its CoinGecko source.',
-    );
+    expect(rendered.lines.join(' ')).not.toContain('CoinGecko');
+    expect(rendered.summary).toMatch(/^All figures: CoinGecko, /);
   });
 
   it('always states the top 10 holder share with a footnote', () => {
@@ -276,7 +388,7 @@ describe('draftFromTemplate and render', () => {
     });
     const rendered = render(draft, fixtureLedger());
     expect(rendered.body).toContain(
-      'Concentration: Top 10 holders 91.6% [2], not counting pool wallets.',
+      'Concentration: Top 10 holders 91.6%², not counting pool wallets.',
     );
     expect(
       verifyNumbers(rendered.body, fixtureLedger(), draft.literals),
@@ -286,7 +398,7 @@ describe('draftFromTemplate and render', () => {
   it('names the truly lowest rank as weakest and never repeats it in the opening', () => {
     const { draft, ledger, rendered } = withRanks();
     expect(rendered.body).toContain(
-      'Our weakest rank: our 24h transaction count ranks #20 of 39 [',
+      'Our weakest rank: our 24h transaction count ranks #20 of 39',
     );
     const [opening] = rendered.lines.filter((l) => l.startsWith('Against'));
     expect(opening).not.toContain('transaction count');
@@ -295,7 +407,7 @@ describe('draftFromTemplate and render', () => {
 
   it('keeps a lone rank in the opening and writes no weakest line', () => {
     const { rendered } = withRanks([rank('liquidity', 'Liquidity', 3)]);
-    expect(rendered.body).toContain('our liquidity ranks #3 of 39 [');
+    expect(rendered.body).toContain('Our liquidity ranks #3 of 39');
     expect(rendered.body).not.toContain('weakest');
   });
 
@@ -308,7 +420,7 @@ describe('draftFromTemplate and render', () => {
       rank('e', '24h price change', 38),
     ];
     const { rendered } = withRanks(many);
-    const opening = rendered.lines.find((l) => l.startsWith('Against')) ?? '';
+    const opening = rendered.lines.find((l) => l.startsWith('Our ')) ?? '';
     expect(opening.indexOf('liquidity')).toBeLessThan(
       opening.indexOf('volume'),
     );
@@ -324,7 +436,7 @@ describe('draftFromTemplate and render', () => {
       fixtureLedger(),
     );
     expect(rendered.text).not.toContain('CoinGecko');
-    expect(rendered.lines.at(-1)).toContain('its Solana devnet RPC source');
+    expect(rendered.summary).toMatch(/^All figures: Solana devnet RPC, /);
     expect(rendered.footnotes[0]).toContain('Solana devnet RPC');
   });
 
@@ -335,5 +447,56 @@ describe('draftFromTemplate and render', () => {
     expect(() =>
       draftFromTemplate({ ...input, mirror: [{ ...fdv, id: 'a b' }] }),
     ).toThrow();
+  });
+});
+
+describe('weakestRank', () => {
+  it('keeps the first of tied lowest ranks', () => {
+    const a = rank('liquidity', 'Liquidity', 4, 64);
+    const b = rank('fdv', 'Fully diluted value', 4, 64);
+    const c = rank('volume24h', '24h volume', 1, 64);
+    expect(weakestRank([c, a, b])).toBe(a);
+  });
+  it('names none when the lowest rank is #1 or there is only one', () => {
+    const a = rank('liquidity', 'Liquidity', 1, 64);
+    const b = rank('fdv', 'Fully diluted value', 1, 64);
+    expect(weakestRank([a, b])).toBeUndefined();
+    expect(weakestRank([rank('x', 'X', 3)])).toBeUndefined();
+  });
+  it('skips a #1 in a smaller field and names the worst of the rest', () => {
+    const holders = rank('holders', 'Holders', 1, 11);
+    const volume = rank('volume24h', '24h volume', 2, 64);
+    expect(weakestRank([holders, volume])).toBe(volume);
+  });
+  it('drafts the same weakest rank on a tie', () => {
+    const ranks = [
+      rank('liquidity', 'Liquidity', 4, 64),
+      rank('fdv', 'Fully diluted value', 4, 64),
+      rank('volume24h', '24h volume', 1, 64),
+    ];
+    const peers: Figure = {
+      id: 'cohort.peers',
+      value: 63,
+      label: 'x',
+      unit: 'pools',
+      source,
+    };
+    const ledger = fixtureLedger();
+    for (const f of [peers, ...ranks]) ledger.add(f);
+    const draft = draftFromTemplate({
+      name: 'T',
+      launchpad: 'pumpswap',
+      mirror: [liquidity, holderCount],
+      alerts: [],
+      cohort: ranks,
+      peers,
+      window: {
+        from: '2026-12-07T21:26:10.000Z',
+        to: '2026-12-07T21:28:10.000Z',
+      },
+    });
+    expect(render(draft, ledger).body).toMatch(
+      /Our weakest rank: our liquidity/i,
+    );
   });
 });

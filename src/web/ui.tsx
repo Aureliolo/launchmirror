@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useState } from 'preact/hooks';
-import type { Figure } from '../shared/evidence';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import type { Figure, Source } from '../shared/evidence';
 import { formatFetched } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 
@@ -17,16 +17,24 @@ export const message = (error: unknown): string =>
 export function useRemote<T>(
   key: string | null,
   load: () => Promise<T>,
+  /** Keeps showing the last answer while a reload runs. */
+  keep = false,
 ): [Remote<T>, () => void] {
   const [remote, setRemote] = useState<Remote<T>>({ status: 'idle' });
   const [tick, setTick] = useState(0);
+  const loadedKey = useRef<string | null>(null);
   useEffect(() => {
     if (key === null) {
+      loadedKey.current = null;
       setRemote({ status: 'idle' });
       return;
     }
     let current = true;
-    setRemote({ status: 'loading' });
+    const reloading = loadedKey.current === key;
+    loadedKey.current = key;
+    setRemote((last) =>
+      keep && reloading && last.status === 'ok' ? last : { status: 'loading' },
+    );
     load().then(
       (data) => {
         if (current) setRemote({ status: 'ok', data });
@@ -72,7 +80,41 @@ export function Async<T>(props: {
 
 let closeOpenMark: (() => void) | undefined;
 
-export function SourceMark({ figure }: { readonly figure: Figure }) {
+interface SourceEntry {
+  readonly label: string;
+  readonly source: Source;
+}
+
+function sourceLine(source: Source) {
+  const fetched = `fetched ${formatFetched(source.fetchedAt)}`;
+  return source.page === undefined ? (
+    `CoinGecko data, ${fetched}`
+  ) : (
+    <>
+      <a href={source.page} target="_blank" rel="noreferrer">
+        {source.page.includes('/pools/')
+          ? 'GeckoTerminal pool page'
+          : 'GeckoTerminal token page'}
+      </a>
+      , {fetched}
+    </>
+  );
+}
+
+/** The hover text for one figure's source, for rows that share a section source line. */
+export const sourceTitle = (source: Source): string =>
+  `CoinGecko data, fetched ${formatFetched(source.fetchedAt)}`;
+
+/**
+ * A popup of every distinct source behind the entries. By default a small CG
+ * mark after a figure. With line it is the section's "Data: CoinGecko" line.
+ */
+export function SourcesMark(props: {
+  readonly entries: readonly SourceEntry[];
+  readonly ariaLabel: string;
+  readonly line?: boolean;
+}) {
+  const { entries, ariaLabel, line = false } = props;
   const [open, setOpen] = useState(false);
   const close = useCallback(() => {
     setOpen(false);
@@ -83,14 +125,21 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
     },
     [close],
   );
-  const { page, endpoint, fetchedAt } = figure.source;
-  const fetched = `fetched ${formatFetched(fetchedAt)}`;
+  const groups = new Map<string, { labels: string[]; source: Source }>();
+  for (const { label, source } of entries) {
+    const key = `${source.endpoint}|${source.fetchedAt}|${source.page ?? ''}`;
+    const group = groups.get(key);
+    if (group) group.labels.push(label);
+    else groups.set(key, { labels: [label], source });
+  }
+  const named = entries.length > 1;
+  const Wrapper = line ? 'span' : 'sup';
   return (
-    <sup class={open ? 'src open' : 'src'}>
+    <Wrapper class={`src${line ? ' line' : ''}${open ? ' open' : ''}`}>
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`Source of ${figure.label}`}
+        aria-label={ariaLabel}
         onClick={() => {
           if (open) {
             closeOpenMark = undefined;
@@ -102,40 +151,44 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
           setOpen(true);
         }}
       >
-        CG
+        {line ? 'Data: CoinGecko' : 'CG'}
       </button>
       <span class="tip" role="tooltip">
-        {page === undefined ? (
-          `CoinGecko data, ${fetched}`
-        ) : (
-          <>
-            <a href={page} target="_blank" rel="noreferrer">
-              {page.includes('/pools/')
-                ? 'GeckoTerminal pool page'
-                : 'GeckoTerminal token page'}
-            </a>
-            , {fetched}
-          </>
-        )}
-        <code class="api">{endpoint}</code>
+        {[...groups.values()].map(({ labels, source }) => (
+          <span class="src-group" key={source.endpoint + source.fetchedAt}>
+            {named && <strong>{labels.join(', ')}: </strong>}
+            {sourceLine(source)}
+            <code class="api">{source.endpoint}</code>
+          </span>
+        ))}
       </span>
-    </sup>
+    </Wrapper>
   );
 }
 
-/** change shows a sign and green or red, for a move that can go either way. */
+export function SourceMark({ figure }: { readonly figure: Figure }) {
+  return (
+    <SourcesMark
+      ariaLabel={`Source of ${figure.label}`}
+      entries={[{ label: figure.label, source: figure.source }]}
+    />
+  );
+}
+
+/** change shows a sign and green or red, for a move that can go either way. A caller that shows its own source mark passes mark={false}. */
 export function FigureValue(props: {
   readonly figure: Figure;
   readonly change?: boolean;
+  readonly mark?: boolean;
 }) {
-  const { figure, change = false } = props;
+  const { figure, change = false, mark = true } = props;
   const text = formatFigure(figure);
   const direction =
     figure.value > 0 ? 'up' : figure.value < 0 ? 'down' : 'flat';
   return (
     <span class={change ? `num ${direction}` : 'num'}>
       {change && figure.value > 0 ? `+${text}` : text}
-      <SourceMark figure={figure} />
+      {mark && <SourceMark figure={figure} />}
     </span>
   );
 }

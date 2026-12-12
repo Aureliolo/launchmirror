@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { CLAIM } from '../src/shared/claim';
 
 const readme = readFileSync('README.md', 'utf8');
 
@@ -27,9 +28,28 @@ test('README starts with the no-key mock run and says where to open it', () => {
 });
 
 test('README says wrangler dev needs a login and names the --local run', () => {
-  expect(readme).toContain('will not start until you run `npx wrangler login`');
+  expect(readme).toContain('needs `npx wrangler login` for the AI binding');
   expect(readme).toContain('npx wrangler dev --local');
   expect(readme).not.toContain('the rewrite fails and the page shows');
+});
+
+test('README opens with the claim, the two-click try line and the authority check', () => {
+  const lines = readme.split('\n');
+  expect(lines[2]).toBe(CLAIM);
+  expect(lines[4]).toContain(
+    '/?mint=7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump',
+  );
+  expect(lines[4]).toContain('/verify?sig=');
+  expect(
+    readme.indexOf('update authority, mint authority or creator'),
+  ).toBeLessThan(readme.indexOf('## What it does'));
+});
+
+test('README names its example rank with token, metric and date, and no removed token', () => {
+  expect(readme).not.toMatch(/mihao/i);
+  expect(readme).toMatch(
+    /TwoStrangers[^\n]*12 Dec 2026[^\n]*#1 of 64[^\n]*24h volume/,
+  );
 });
 
 test('README carries what the contest requires', () => {

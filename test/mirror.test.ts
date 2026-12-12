@@ -102,6 +102,89 @@ describe('buildMirror', () => {
     }
   });
 
+  const ohlcvFetch = (list: unknown[] | 'fail') =>
+    vi.fn((url: URL | string) => {
+      const { pathname } = new URL(url);
+      if (pathname.includes('/ohlcv/'))
+        return Promise.resolve(
+          list === 'fail'
+            ? new Response('{}', { status: 500 })
+            : Response.json({ data: { attributes: { ohlcv_list: list } } }),
+        );
+      const name = pathname.split('/').pop() ?? '';
+      return Promise.resolve(Response.json(fixture(PUMP, name)));
+    });
+
+  it('adds the main pool 15-minute price chart, oldest first, with its source', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const fetchFn = ohlcvFetch([
+      [now - 1800, 1, 3, 1, 2.5, 10],
+      [now - 2700, 1, 2, 1, 1.5, 10],
+      [now - 900, 1, 4, 1, 3, 10],
+    ]);
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.chart?.points).toEqual([
+      [now - 2700, 1.5],
+      [now - 1800, 2.5],
+      [now - 900, 3],
+    ]);
+    expect(mirror.chart?.source.endpoint).toBe(
+      '/onchain/networks/solana/pools/8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy/ohlcv/minute',
+    );
+    expect(mirror.chart?.source.page).toBe(
+      'https://www.geckoterminal.com/solana/pools/8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
+    );
+    const asked = fetchFn.mock.calls
+      .map(([url]) => new URL(url))
+      .find((url) => url.pathname.includes('/ohlcv/'));
+    expect(asked?.searchParams.get('aggregate')).toBe('15');
+    expect(asked?.searchParams.get('limit')).toBe('96');
+    expect(asked?.searchParams.get('include_empty_intervals')).toBe('true');
+    expect(asked?.searchParams.get('token')).toBe(PUMP);
+  });
+
+  it('drops candles older than 24 hours, which a thin token has a week back', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const week = 7 * 86_400;
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(
+        ohlcvFetch([
+          [now - week, 1, 1, 1, 9, 1],
+          [now - week + 900, 1, 1, 1, 9, 1],
+          [now - 3600, 1, 1, 1, 2, 1],
+          [now - 1800, 1, 1, 1, 3, 1],
+        ]),
+      ),
+    );
+    expect(mirror.chart?.points).toEqual([
+      [now - 3600, 2],
+      [now - 1800, 3],
+    ]);
+  });
+
+  it('leaves the chart out when candles fail, are too few or are all older than a day', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    for (const list of [
+      'fail',
+      [],
+      [[now - 900, 1, 1, 1, 1, 1]],
+      [
+        [now - 200_000, 1, 1, 1, 1, 1],
+        [now - 199_000, 1, 1, 1, 1, 1],
+      ],
+    ] as const) {
+      const mirror = await buildMirror(
+        makeEnv(),
+        PUMP,
+        asFetch(ohlcvFetch(list as unknown[] | 'fail')),
+      );
+      expect(mirror.chart).toBeNull();
+      expect(mirror.figures.length).toBeGreaterThan(5);
+    }
+  });
+
   it('works for a meteora-dbc token', async () => {
     const mirror = await buildMirror(
       makeEnv(),

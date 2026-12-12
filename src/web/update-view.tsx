@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { draftFromTemplate, render, type RenderedDraft } from '../shared/draft';
+import devnet from '../../deployments/devnet.json';
+import {
+  draftFromTemplate,
+  MARKERS,
+  markerNumber,
+  render,
+  type RenderedDraft,
+} from '../shared/draft';
 import { EvidenceLedger, type Figure } from '../shared/evidence';
 import type { Alert } from '../shared/watch-diff';
 import {
@@ -16,6 +23,7 @@ import {
   type MintInspection,
 } from '../shared/verify';
 import { Async, message, useRemote } from './ui';
+import { SIGNER } from './verify-view';
 
 const PREFERRED = ['liquidity_usd', 'holders_count', 'fdv_usd'];
 const CONCENTRATION = 'top10_holder_share_pct';
@@ -35,6 +43,18 @@ function concentrationOf(figures: readonly Figure[]): {
 
 const URL_IN_NOTE = /(https:\/\/\S+)/;
 
+/** The signed text carries Unicode superscripts, which read as small raised digits here. */
+const marked = (text: string) =>
+  text
+    .split(MARKERS)
+    .map((part, i) =>
+      i % 2 === 1 ? (
+        <sup key={`${String(i)}${part}`}>{markerNumber(part)}</sup>
+      ) : (
+        part
+      ),
+    );
+
 /** Makes the source pages in a footnote clickable. */
 const linked = (note: string) =>
   note.split(URL_IN_NOTE).map((part, i) =>
@@ -43,22 +63,25 @@ const linked = (note: string) =>
         {part}
       </a>
     ) : (
-      part
+      marked(part)
     ),
   );
 
 function UpdateText({ rendered }: { readonly rendered: RenderedDraft }) {
   return (
     <article class="update">
-      <h3>{rendered.title}</h3>
+      <h2 id="update-h">{rendered.title}</h2>
       {rendered.lines.map((line, index) => (
-        <p key={`${String(index)}${line}`}>{line}</p>
+        <p key={`${String(index)}${line}`}>{marked(line)}</p>
       ))}
-      <ol class="footnotes">
-        {rendered.footnotes.map((note) => (
-          <li key={note}>{linked(note)}</li>
-        ))}
-      </ol>
+      <details class="sources">
+        <summary>{rendered.summary}</summary>
+        <ol class="footnotes" aria-label="Sources">
+          {rendered.footnotes.map((note) => (
+            <li key={note}>{linked(note)}</li>
+          ))}
+        </ol>
+      </details>
     </article>
   );
 }
@@ -136,7 +159,7 @@ export function UpdateView(props: {
 
   if (base === null)
     return (
-      <section aria-labelledby="update-h">
+      <section class="card" aria-labelledby="update-h">
         <h2 id="update-h">Community update</h2>
         <p class="notice">
           CoinGecko returned no figures for this token, so there is nothing to
@@ -170,115 +193,120 @@ export function UpdateView(props: {
   };
 
   return (
-    <section aria-labelledby="update-h">
-      <h2 id="update-h">Community update</h2>
-      <UpdateText rendered={base.rendered} />
-      <p class="muted">
-        {useAi
-          ? 'The AI version is the signed text.'
-          : 'This is the text you sign.'}
-      </p>
-      {rewrite === null && busy && (
-        <p class="muted" role="status">
-          Writing an AI version beside it...
-        </p>
-      )}
-      {aiVersion !== null && (
-        <>
-          <h3>AI version</h3>
-          <UpdateText rendered={aiVersion.rendered} />
-          <p class="muted">
-            Reworded by {aiVersion.by}. Every number checked against CoinGecko.{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setUseAi(!useAi);
-              }}
-            >
-              {useAi ? 'Use the original draft' : 'Use the AI version'}
-            </button>
-          </p>
-        </>
-      )}
-      {rewrite?.source === 'template' && rewrite.reason !== '' && (
-        <div class="notice" role="status">
-          <p>
-            The AI rewrite was not used, so this is the original draft.{' '}
-            {rewrite.reason}
-          </p>
-          {rewrite.blocked.length > 0 && (
-            <p>
-              Blocked numbers:{' '}
-              {rewrite.blocked.map((b, i) => (
-                <code key={`${b.text}${String(i)}`}>{b.text} </code>
-              ))}
+    <section class="card" aria-labelledby="update-h">
+      <div class="update-grid">
+        <div class="doc-col">
+          <UpdateText rendered={shown} />
+          {rewrite === null && busy && (
+            <p class="muted" role="status">
+              Writing an AI version beside it...
             </p>
           )}
+          {aiVersion !== null && (
+            <div class="ai-row">
+              <p class="muted">
+                Reworded by {aiVersion.by}. Every number checked against
+                CoinGecko.
+              </p>
+              <button
+                type="button"
+                class="secondary"
+                onClick={() => {
+                  setUseAi(!useAi);
+                }}
+              >
+                {useAi ? 'Use the original draft' : 'Use the AI version'}
+              </button>
+            </div>
+          )}
+          {rewrite?.source === 'template' && rewrite.reason !== '' && (
+            <div class="notice" role="status">
+              <p>
+                The AI rewrite was not used, so this is the original draft.{' '}
+                {rewrite.reason}
+              </p>
+              {rewrite.blocked.length > 0 && (
+                <p>
+                  Blocked numbers:{' '}
+                  {rewrite.blocked.map((b, i) => (
+                    <code key={`${b.text}${String(i)}`}>{b.text} </code>
+                  ))}
+                </p>
+              )}
+            </div>
+          )}
+          <details>
+            <summary>Reword with your own Anthropic or OpenAI key</summary>
+            <div class="row">
+              <label>
+                Provider
+                <select
+                  value={provider}
+                  onChange={(e) => {
+                    setProvider(
+                      e.currentTarget.value === 'openai'
+                        ? 'openai'
+                        : 'anthropic',
+                    );
+                  }}
+                >
+                  <option value="anthropic">Anthropic</option>
+                  <option value="openai">OpenAI</option>
+                </select>
+              </label>
+              <label>
+                API key
+                <input
+                  type="password"
+                  autocomplete="off"
+                  value={apiKey}
+                  onInput={(e) => {
+                    setApiKey(e.currentTarget.value);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                class="secondary"
+                disabled={busy || apiKey === ''}
+                onClick={() => {
+                  reword(
+                    rewriteDraft({
+                      provider,
+                      apiKey,
+                      draft: base.draft,
+                      ledger: base.ledger,
+                      fetchFn,
+                    }),
+                  );
+                }}
+              >
+                {busy ? 'Rewording...' : 'Reword'}
+              </button>
+            </div>
+            <p class="muted">
+              Your key stays in this browser tab and goes only to that provider.
+            </p>
+          </details>
         </div>
-      )}
-      <details>
-        <summary>Reword with your own AI key</summary>
-        <div class="row">
-          <label>
-            Provider
-            <select
-              value={provider}
-              onChange={(e) => {
-                setProvider(
-                  e.currentTarget.value === 'openai' ? 'openai' : 'anthropic',
-                );
-              }}
-            >
-              <option value="anthropic">Anthropic</option>
-              <option value="openai">OpenAI</option>
-            </select>
-          </label>
-          <label>
-            API key
-            <input
-              type="password"
-              autocomplete="off"
-              value={apiKey}
-              onInput={(e) => {
-                setApiKey(e.currentTarget.value);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={busy || apiKey === ''}
-            onClick={() => {
-              reword(
-                rewriteDraft({
-                  provider,
-                  apiKey,
-                  draft: base.draft,
-                  ledger: base.ledger,
-                  fetchFn,
-                }),
-              );
-            }}
-          >
-            {busy ? 'Rewording...' : 'Reword'}
-          </button>
-        </div>
-        <p class="muted">
-          Your key stays in this browser tab and goes only to that provider.
-        </p>
-      </details>
-      <SignView
-        key={shown.text}
-        mint={mirror.mint}
-        text={shown.text}
-        signer={signer}
-        fetchFn={fetchFn}
-      />
+        <SignView
+          key={shown.text}
+          mint={mirror.mint}
+          text={shown.text}
+          signer={signer}
+          fetchFn={fetchFn}
+        />
+      </div>
     </section>
   );
 }
 
 const EXPLORER = 'https://explorer.solana.com/tx/';
 const COPIED_MS = 2000;
+const CLUSTER_NAME: Readonly<Record<Cluster, string>> = {
+  'mainnet-beta': 'Mainnet',
+  devnet: 'Devnet',
+};
 
 const short = (address: string) =>
   `${address.slice(0, 4)}...${address.slice(-4)}`;
@@ -297,21 +325,22 @@ function Accepts(props: {
       {(inspection: MintInspection) => {
         const accepted = acceptedSigners(inspection);
         return accepted.length === 0 ? (
-          <p class="notice" role="status">
+          <p class="sign-note" role="status">
             No wallet can match this token. Its update authority and mint
             authority are revoked or held by a program, and no creator was
             found, so the verify page will say No to any signature.
           </p>
         ) : (
-          <p role="status">
-            The verify page will accept a signature from:{' '}
+          <p class="sign-note" role="status">
+            Only the token's {SIGNER}, its{' '}
             {accepted.map((who, i) => (
               <span key={who.role}>
                 {i > 0 && ' or '}
                 {SIGNER_ROLE[who.role]}{' '}
-                <code title={who.address}>{short(who.address)}</code>
+                <code title={who.address}>({short(who.address)})</code>
               </span>
             ))}
+            , can sign.
           </p>
         );
       }}
@@ -374,106 +403,120 @@ function SignView(props: {
       ? ''
       : `${EXPLORER}${signature}${cluster === 'devnet' ? '?cluster=devnet' : ''}`;
 
+  const copyAndText = (
+    <div class="post">
+      <button
+        type="button"
+        class="secondary"
+        onClick={() => {
+          navigator.clipboard.writeText(text).then(
+            () => {
+              setCopied(true);
+            },
+            () => undefined,
+          );
+        }}
+      >
+        {copied ? 'Copied' : 'Copy text'}
+      </button>
+      <details>
+        <summary>Show exact signed text</summary>
+        <textarea
+          readOnly
+          rows={8}
+          value={text}
+          aria-label="Exact text that gets signed"
+        />
+      </details>
+    </div>
+  );
+
+  if (wallet === undefined) {
+    return (
+      <div class="sign panel">
+        <h3>Sign this update</h3>
+        <Accepts mint={mint} cluster={cluster} fetchFn={fetchFn} />
+        <p class="sign-note">
+          <a href={devnet.update.verify}>See a signed devnet example</a>
+        </p>
+        {copyAndText}
+      </div>
+    );
+  }
+
   return (
-    <div class="sign">
+    <div class="sign panel connected">
       <h3>Sign this update</h3>
+      <p class="wallet-ready">
+        <span class="dot" aria-hidden="true" />
+        Wallet ready: {wallet.name}
+      </p>
       <p class="muted">
         Your wallet signs a memo holding the token and a hash of this exact
         text. Post exactly this text, because the verify page checks it.
       </p>
-      <label>
-        Exact text that gets signed
-        <textarea readOnly rows={8} value={text} />
-      </label>
-      <p>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard.writeText(text).then(
-              () => {
-                setCopied(true);
-              },
-              () => undefined,
-            );
-          }}
-        >
-          {copied ? 'Copied' : 'Copy text'}
-        </button>
-      </p>
-      {wallet === undefined ? (
-        <p class="notice">
-          No Solana wallet found in this browser. Install one such as Phantom or
-          Solflare, reload, and connect it here.
-        </p>
-      ) : (
-        <div class="row">
-          {wallets.length > 1 && (
-            <label>
-              Wallet
-              <select
-                value={String(pick)}
-                onChange={(e) => {
-                  setPick(Number(e.currentTarget.value));
-                }}
-              >
-                {wallets.map((w, i) => (
-                  <option key={w.name} value={String(i)}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+      <Accepts mint={mint} cluster={cluster} fetchFn={fetchFn} />
+      <div class="row">
+        {wallets.length > 1 && (
           <label>
-            Network
+            Wallet
             <select
-              value={cluster}
+              value={String(pick)}
               onChange={(e) => {
-                setCluster(
-                  e.currentTarget.value === 'devnet'
-                    ? 'devnet'
-                    : 'mainnet-beta',
-                );
+                setPick(Number(e.currentTarget.value));
               }}
             >
-              <option value="mainnet-beta">Mainnet</option>
-              <option value="devnet">Devnet</option>
+              {wallets.map((w, i) => (
+                <option key={w.name} value={String(i)}>
+                  {w.name}
+                </option>
+              ))}
             </select>
           </label>
-          {cluster === 'devnet' && (
-            <p class="muted">
-              A devnet signature verifies only a devnet token.
-            </p>
-          )}
-          <button type="button" disabled={busy} onClick={sign}>
-            {busy ? 'Waiting for wallet...' : `Sign with ${wallet.name}`}
-          </button>
-        </div>
+        )}
+        <label>
+          Network
+          <select
+            value={cluster}
+            onChange={(e) => {
+              setCluster(
+                e.currentTarget.value === 'devnet' ? 'devnet' : 'mainnet-beta',
+              );
+            }}
+          >
+            <option value="mainnet-beta">Mainnet</option>
+            <option value="devnet">Devnet</option>
+          </select>
+        </label>
+      </div>
+      {cluster === 'devnet' && (
+        <p class="muted">A devnet signature verifies only a devnet token.</p>
       )}
-      <Accepts mint={mint} cluster={cluster} fetchFn={fetchFn} />
+      <button type="button" class="sign-button" disabled={busy} onClick={sign}>
+        {busy ? 'Waiting for wallet...' : `Sign with ${wallet.name}`}
+      </button>
       {failure !== null && (
         <p class="error" role="alert">
           {failure}
         </p>
       )}
       {signature !== null && (
-        <div class="notice" role="status">
+        <div class="signed" role="status">
+          <p class="signed-title">Signed on {CLUSTER_NAME[cluster]}</p>
           <p>
-            Signed. Signature: <code class="wrap">{signature}</code>
+            <code title={signature}>{short(signature)}</code>
           </p>
-          <p>
+          <p class="links">
+            <a class="button" href={`/verify?${query}`}>
+              Open the verify page
+            </a>
             <a href={explorer} target="_blank" rel="noreferrer">
               View on Solana Explorer
             </a>
           </p>
-          <p>
-            Share:{' '}
-            <a href={`/verify?${query}`}>
-              {new URL(`/verify?${query}`, window.location.origin).href}
-            </a>
-          </p>
         </div>
       )}
+      {copyAndText}
     </div>
   );
 }

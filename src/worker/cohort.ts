@@ -1,4 +1,5 @@
 import { poolPage, type Figure, type Source } from '../shared/evidence';
+import { dexName } from '../shared/format';
 import { medianOf, rankAmong } from '../shared/rank';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
@@ -101,7 +102,7 @@ function describe(
   halfMinutes: number,
   truncated: boolean,
 ): string {
-  const what = `${dex} pools launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  const what = `${dexName(dex)} pools launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
   return truncated
     ? `the newest ${String(count)} of the ${what}`
     : `${String(count)} ${what}`;

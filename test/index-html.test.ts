@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { CLAIM } from '../src/shared/claim';
 
 const html = readFileSync('index.html', 'utf8');
 
@@ -11,7 +12,8 @@ it('tells a crawler what the page is, without running scripts', () => {
   expect(body).toContain('CoinGecko');
 });
 
-it('describes the watch as the daily snapshot it is', () => {
+it('says the one claim in the description and never calls the watch hourly', () => {
   expect(html).not.toMatch(/hourly/i);
-  expect(html).toContain('daily snapshot');
+  expect(html).toContain(`content="${CLAIM}"`);
+  expect(html).not.toContain('traders see');
 });

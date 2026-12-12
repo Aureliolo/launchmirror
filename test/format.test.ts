@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { dexName, formatFigure } from '../src/shared/format';
+
+const usd = (value: number) =>
+  formatFigure({
+    id: 'x',
+    value,
+    label: 'X',
+    unit: 'USD',
+    source: { endpoint: '/x', fetchedAt: '2026-12-12T00:00:00.000Z' },
+  });
+
+describe('formatFigure for USD', () => {
+  it('prints every amount of a dollar or more to three significant figures', () => {
+    expect(usd(99_110)).toBe('$99.1k');
+    expect(usd(1_300)).toBe('$1.3k');
+    expect(usd(1_150)).toBe('$1.15k');
+    expect(usd(533.56)).toBe('$534');
+    expect(usd(5_420)).toBe('$5.42k');
+    expect(usd(1_370_000)).toBe('$1.37M');
+    expect(usd(12.34)).toBe('$12.3');
+    expect(usd(1.5)).toBe('$1.50');
+    expect(usd(999.6)).toBe('$1k');
+  });
+
+  it('keeps four significant digits below a dollar so meme prices stay readable', () => {
+    expect(usd(0.001424)).toBe('$0.001424');
+    expect(usd(0)).toBe('$0');
+  });
+});
+
+describe('dexName', () => {
+  it('spells each venue one way and leaves an unknown id alone', () => {
+    expect(dexName('pump-fun')).toBe('pump.fun');
+    expect(dexName('pumpswap')).toBe('PumpSwap');
+    expect(dexName('somenewdex')).toBe('somenewdex');
+  });
+});

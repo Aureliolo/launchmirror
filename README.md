@@ -1,19 +1,23 @@
 # Launchmirror
 
-Token teams post numbers in Telegram and on X. Holders cannot tell when those numbers were taken, where they came from, or whether the team really posted them. Launchmirror shows a Solana token the way traders see it, with a source on every number. The team signs an update on Solana, and holders can check it.
+Launchmirror is a daily agent for a Solana token's team: it drafts a market update from CoinGecko data, ranks the token against pools launched beside it, and the team signs it so any holder can check onchain that the token's own authority posted it.
+
+See it in two clicks: [open a live token](https://launchmirror.auroso.workers.dev/?mint=7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump), then the [devnet verify link](https://launchmirror.auroso.workers.dev/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet) and press "Paste the example text".
+
+**What sets it apart.** Anyone can sign a memo. Launchmirror's verify page also checks who signed. The signer must be the token's update authority, mint authority or creator. Any other wallet is reported as none of them.
 
 Live demo: https://launchmirror.auroso.workers.dev
 
-Try it with a public token I did not create: mihao, `4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump`.
+The example token is TwoStrangers, a pump.fun token I did not create. On 12 Dec 2026 it ranked #1 of 64 PumpSwap pools by 24h volume ($1.71M), and #4 by liquidity ($106k). Pools are the ones launched within 2 hours 29 minutes either side of it.
 
 ![Token page with its figures](docs/screenshots/token-page.png)
 
 ## What it does
 
-- **Mirror.** Price, fully diluted value, liquidity, 24h volume, buys, sells, traders, holders, top 10 share and GT Score. Each figure has a CG badge that shows its source.
-- **Peers.** The token's rank among pools on the same dex launched within 12 hours of it, for example #1 of 59, with the peer median beside each rank.
-- **Watch.** The watch is the agent. It takes one snapshot of each watched token a day, with no one pressing a button. A Check now button takes one on demand, at most once an hour per token. The watch compares each snapshot with the one before and raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points. Alerts appear on the page and in the activity list. Nothing is sent anywhere else.
-- **Update.** A community update drafted from the figures above.
+- **Mirror.** Ten market figures from CoinGecko, each with a CG badge naming its source.
+- **Peers.** The token's rank among pools on the same dex launched around the same time, with the peer median beside each rank.
+- **Watch.** The agent takes one snapshot of each watched token a day, with no one pressing a button. It raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points. A Check now button takes one on demand, at most once an hour per token.
+- **Update.** A community update drafted from the figures. Each figure has a footnote with its fetch time and GeckoTerminal page.
 - **Sign and verify.** The team signs the update in its wallet. Anyone can check it on the verify page.
 
 ![Peer ranks and the daily watch](docs/screenshots/peers-watch.png)
@@ -26,12 +30,11 @@ All market data comes from the CoinGecko onchain API (Pro key, Analyst plan). Th
 | --- | --- |
 | `/onchain/networks/solana/tokens/{mint}/info` | Name, image, holders, GT Score, launchpad details |
 | `/onchain/networks/solana/tokens/{mint}/pools` | Price, fully diluted value, liquidity, 24h volume, price change, buys, sells and traders of the main pool |
-| `/onchain/networks/solana/tokens/{mint}/top_holders` | Top 10 holder share |
+| `/onchain/networks/solana/tokens/{mint}/top_holders` | Top 10 holder share, leaving out labelled pool and vault wallets |
 | `/onchain/networks/solana/tokens/{mint}/holders_chart` | Holder history, read once when a token joins the watch list |
 | `/onchain/networks/solana/pools/{pool}` | The main pool's dex and creation time |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | The 24-hour price chart: 15-minute closes of the main pool |
 | `/onchain/pools/megafilter` | The peer set: pools on the same dex created around the token's pool, with at least 1,000 USD liquidity |
-
-In the update, each figure has a footnote with its fetch time and GeckoTerminal page.
 
 Peers are pools launched within 12 hours either side of the token's pool. The worker reads at most 200 pools, so in a busy hour it narrows the window, down to one minute, until every pool in it is counted.
 
@@ -51,13 +54,13 @@ The verify page runs in the visitor's browser against Solana RPC. It reads the m
 
 The result says which one matched, or that none did.
 
-Devnet example, for a test token I created: [verify it](https://launchmirror.auroso.workers.dev/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet) and press "Paste the example text", or open it on [Solana Explorer](https://explorer.solana.com/tx/21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm?cluster=devnet). Details are in `deployments/devnet.json`.
+The devnet example is signed for a test token I created, so it shows the mechanism and not a team using it. [Verify it](https://launchmirror.auroso.workers.dev/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet), or open it on [Solana Explorer](https://explorer.solana.com/tx/21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm?cluster=devnet). Details are in `deployments/devnet.json`.
 
 ![The devnet example verified](docs/screenshots/verify-devnet.png)
 
 ## AI rewrite
 
-Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the update. The rest stays word for word. It needs no key, is capped at 100 new rewrites a day, and each rewrite is cached for a week. A visitor can use their own Anthropic or OpenAI key instead. The key stays in the browser and goes only to that provider. Either way the browser rejects the rewrite if it changes any other line or writes a number of its own.
+Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the update. The browser rejects the rewrite if it changes any other line or adds a number.
 
 ## Setup
 
@@ -81,7 +84,7 @@ npm run build
 npx wrangler dev
 ```
 
-Open http://localhost:8787. Without a key the page says that `CG_API_KEY` is not set. The AI binding always runs on Cloudflare, even locally, so `npx wrangler dev` will not start until you run `npx wrangler login`. It then uses the account's Workers AI allowance. To run without a Cloudflare login, use `npx wrangler dev --local`. The AI rewrite is not available there, so the page shows the original update.
+Open http://localhost:8787. Without a key the page says that `CG_API_KEY` is not set. `npx wrangler dev` needs `npx wrangler login` for the AI binding. `npx wrangler dev --local` runs without it and skips the rewrite.
 
 The key goes in `.dev.vars`. `.env.example` lists the same variable for tools that expect that name.
 

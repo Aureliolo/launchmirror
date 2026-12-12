@@ -130,7 +130,7 @@ describe('rewriteDraft', () => {
       fetchFn,
     });
     expect(result.source).toBe('llm');
-    expect(result.rendered.lines[0]).toContain('Liquidity sits at $5.26k [1]');
+    expect(result.rendered.lines[0]).toContain('Liquidity sits at $5.26k¹');
     const [url, init] = fetchFn.mock.calls[0] as unknown as [
       string,
       RequestInit,

@@ -42,7 +42,7 @@ function labelRanges(
   return found;
 }
 
-const FIG_TOKEN = /\{fig:[A-Za-z0-9_.-]+\}/g;
+const FIG_TOKEN = /\{(?:fig|src):[A-Za-z0-9_.-]+\}/g;
 const DIGITS = /[\p{Nd}\p{No}]+/gu;
 const NUMBER_WORDS =
   /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|dozens?|double[ds]?|triple[ds]?|half|halved|twice|thrice|quarters?|thirds?|fifths?|tenths?|\w+-?fold)\b/gi;

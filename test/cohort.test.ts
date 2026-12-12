@@ -3,6 +3,7 @@ import megaA from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megaf
 import poolA from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
 import megaB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/megafilter.json';
 import poolB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pool.json';
+import { dexName } from '../src/shared/format';
 import { RATE_LIMIT } from '../src/worker/cache';
 import { buildCohort, handleCohort, windowName } from '../src/worker/cohort';
 import {
@@ -232,7 +233,7 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(inWindow.some((a) => Date.parse(a.pool_created_at) > own)).toBe(
       true,
     );
-    const cohort = `${String(inWindow.length)} ${token.dex} pools launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
+    const cohort = `${String(inWindow.length)} ${dexName(token.dex)} pools launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
     expect(result.peers.value).toBe(inWindow.length);
     expect(result.peers.label).toBe(cohort);
