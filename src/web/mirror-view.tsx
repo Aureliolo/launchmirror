@@ -25,7 +25,7 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   gt_score: 'GeckoTerminal trust score',
 };
 
-/** The figures that lead the header; the rest go in the pool info panel. */
+/** The figures that lead the header. The market panel shows the rest. */
 const HEADLINE = ['price_usd', 'price_change_24h_pct'];
 
 /** Top 10 holders above this share of supply get a plain warning. */
