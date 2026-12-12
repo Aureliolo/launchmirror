@@ -18,9 +18,13 @@ export interface DraftInput {
   readonly medians?: Readonly<Record<string, Figure>>;
   /** Our own value per rank, keyed by the rank figure id, stated beside the peer median. */
   readonly owns?: Readonly<Record<string, Figure>>;
-  /** The peer count and launch window, named once in the cohort line. */
+  /** The peers that traded in the last day, and the window they launched in, named once in the cohort line. */
   readonly peers?: Figure;
+  /** Every peer launched in the window, idle ones included. */
+  readonly launched?: Figure;
   readonly window?: { readonly from: string; readonly to: string };
+  /** The peer read stopped before it reached our pool, so the cause of no rank is the read, not thin trading. */
+  readonly incomplete?: boolean;
   readonly alerts: readonly Figure[];
   /** Top 10 holder share, always stated when known. */
   readonly concentration?: Figure;
@@ -42,7 +46,7 @@ export interface RenderedDraft {
   readonly lines: readonly string[];
   /** One line naming the provider and the fetch time of every figure. */
   readonly summary: string;
-  /** One line per figure, led by its superscript marker. */
+  /** One line per figure with its value and fetch time, then the source pages. */
   readonly footnotes: readonly string[];
   /** Title and lines only, the part that gets number-verified. */
   readonly body: string;
@@ -50,19 +54,9 @@ export interface RenderedDraft {
   readonly text: string;
 }
 
-/** {fig:id} prints the figure and its marker. {src:id} prints only the marker, for a claim whose value is already stated. */
+/** {fig:id} prints the figure. {src:id} prints nothing but lists the figure as a source, for a claim whose value is already stated. */
 const TOKEN = /\{(fig|src):([A-Za-z0-9_.-]+)\}/g;
 const MAX_PER_GROUP = 3;
-
-const SUPERSCRIPTS = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
-/** Matches a run of marker digits, as one capture group. */
-export const MARKERS = new RegExp(`([${SUPERSCRIPTS.join('')}]+)`);
-
-const superscript = (n: number): string =>
-  Array.from(String(n), (d) => SUPERSCRIPTS[Number(d)] ?? d).join('');
-
-export const markerNumber = (marks: string): string =>
-  Array.from(marks, (c) => String(SUPERSCRIPTS.indexOf(c))).join('');
 
 export function tokenIds(text: string): string[] {
   return [...text.matchAll(TOKEN)].flatMap((m) => (m[2] ? [m[2]] : []));
@@ -89,20 +83,24 @@ const lowerFirst = (text: string): string =>
 const upperFirst = (text: string): string =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
-const marker = (f: Figure): string => token(f).replace('fig:', 'src:');
+const source = (f: Figure): string => token(f).replace('fig:', 'src:');
 
 const sentence = (text: string): string => `${upperFirst(text)}.`;
 
 /** Lower position over field size is better. */
 const standing = (f: Figure): number => f.value / (f.outOf ?? f.value);
 
-/** The one rank the page badges and the draft calls weakest: the lowest standing, first on a tie, never a #1. */
+const TOP_TENTH = 0.1;
+
+/** The rank the draft calls weakest: the lowest standing, first on a tie, never a #1, and none when it still sits in the top tenth. */
 export function weakestRank(figures: readonly Figure[]): Figure | undefined {
   if (figures.length < 2) return undefined;
   const behind = figures.filter((f) => f.value !== 1);
-  return behind.length === 0
-    ? undefined
-    : behind.reduce((a, b) => (standing(b) > standing(a) ? b : a));
+  const weakest =
+    behind.length === 0
+      ? undefined
+      : behind.reduce((a, b) => (standing(b) > standing(a) ? b : a));
+  return weakest && standing(weakest) > TOP_TENTH ? weakest : undefined;
 }
 
 /** Best first. */
@@ -162,17 +160,27 @@ function cohortLines(
   middle: readonly Figure[],
   weakest: Figure | undefined,
 ): string[] {
-  if (firsts.length + middle.length === 0 && weakest === undefined) return [];
-  const { peers, window } = input;
+  const { peers, launched, window } = input;
+  if (firsts.length + middle.length === 0 && weakest === undefined) {
+    if (input.incomplete && window)
+      return [
+        `The list of ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours was too long to read to the end, so we claim no rank.`,
+      ];
+    return peers && launched && window
+      ? [
+          `Only {fig:${peers.id}} of the {fig:${launched.id}} ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours traded in the last day, so we claim no rank.`,
+        ]
+      : [];
+  }
   const lead =
     peers && window
-      ? `Against {fig:${peers.id}} other ${peerName} pools launched ${windowPhrase(window.from, window.to)} ours`
+      ? `Against {fig:${peers.id}} other ${peerName} pools that traded in the last day${launched ? `, out of {fig:${launched.id}} launched ${windowPhrase(window.from, window.to)} ours` : ` and launched ${windowPhrase(window.from, window.to)} ours`}`
       : `Against other ${peerName} pools`;
   const [head, ...others] = firsts;
   const lead1 = head
     ? `${lead}, we are ${token(head)} for ${listed([
         lowerFirst(head.label),
-        ...others.map((f) => `${lowerFirst(f.label)}${marker(f)}`),
+        ...others.map((f) => `${lowerFirst(f.label)}${source(f)}`),
       ])}.`
     : `${lead}.`;
   const idle = firsts.some((f) => {
@@ -268,9 +276,8 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
       // The peer count is the field size of every rank less our own place, so the rank footnotes source it.
       if (figure.unit === 'pools') return shown;
       const key = keyOf(figure);
-      if (numbered.has(key)) return shown;
-      numbered.set(key, order.push(figure));
-      return `${shown}${superscript(order.length)}`;
+      if (!numbered.has(key)) numbered.set(key, order.push(figure));
+      return shown;
     });
   const title = replace(draft.title);
   const lines = draft.lines.map(replace);
@@ -282,8 +289,8 @@ export function render(draft: Draft, ledger: EvidenceLedger): RenderedDraft {
   const summary = `All figures: ${draft.provider}, ${span.join(' to ')}`;
   const footnotes = [
     ...order.map(
-      (f, i) =>
-        `${superscript(i + 1)} ${nameOf(f)}, ${draft.provider}, ${formatUtc(f.source.fetchedAt)}`,
+      (f) =>
+        `${nameOf(f)} ${formatFigure(f)}, ${draft.provider}, ${formatUtc(f.source.fetchedAt)}`,
     ),
     ...(pages.length > 0 ? [`Sources: ${pages.join(' ')}`] : []),
   ];

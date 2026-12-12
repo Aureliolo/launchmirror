@@ -1,0 +1,10 @@
+# Recorded CoinGecko responses carry public Solana addresses and transaction hashes, which the
+# low-confidence generic-api-key rule reads as keys. Every rule for a known key shape still applies.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "public addresses in recorded API responses"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)test/fixtures/.+\.json$''']

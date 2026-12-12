@@ -151,7 +151,7 @@ export function SourcesMark(props: {
           setOpen(true);
         }}
       >
-        {line ? 'Data: CoinGecko' : 'CG'}
+        {line ? 'Sources' : 'CG'}
       </button>
       <span class="tip" role="tooltip">
         {[...groups.values()].map(({ labels, source }) => (
@@ -176,14 +176,22 @@ export function SourceMark({ figure }: { readonly figure: Figure }) {
 }
 
 /** A value in the unit of a figure, for numbers a table or chart derives itself. */
+const valueFigure = (value: number, unit: string): Figure => ({
+  id: 'value',
+  value,
+  label: '',
+  unit,
+  source: { endpoint: '/', fetchedAt: '' },
+});
+
 export const formatValue = (value: number, unit: string): string =>
-  formatFigure({
-    id: 'value',
-    value,
-    label: '',
-    unit,
-    source: { endpoint: '/', fetchedAt: '' },
-  });
+  formatFigure(valueFigure(value, unit), true);
+
+/** The full digits of a price shown with a subscript count, for a hover title. */
+export const fullValue = (value: number, unit = 'USD'): string | undefined => {
+  const plain = formatFigure(valueFigure(value, unit));
+  return plain === formatValue(value, unit) ? undefined : plain;
+};
 
 /** A percentage move with its sign, green or red. */
 export function Change({ value }: { readonly value: number }) {
@@ -202,11 +210,14 @@ export function FigureValue(props: {
   readonly mark?: boolean;
 }) {
   const { figure, change = false, mark = true } = props;
-  const text = formatFigure(figure);
+  const text = formatFigure(figure, true);
   const direction =
     figure.value > 0 ? 'up' : figure.value < 0 ? 'down' : 'flat';
   return (
-    <span class={change ? `num ${direction}` : 'num'}>
+    <span
+      class={change ? `num ${direction}` : 'num'}
+      title={figure.unit === 'USD' ? fullValue(figure.value) : undefined}
+    >
       {change && figure.value > 0 ? `+${text}` : text}
       {mark && <SourceMark figure={figure} />}
     </span>

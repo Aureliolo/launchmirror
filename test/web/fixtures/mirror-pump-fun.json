@@ -44,6 +44,16 @@
       }
     },
     {
+      "id": "total_liquidity_usd",
+      "value": 5258.8754,
+      "label": "Liquidity, the 1 pool",
+      "unit": "USD",
+      "source": {
+        "endpoint": "/onchain/networks/solana/tokens/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools",
+        "fetchedAt": "2026-12-11T19:12:25.865Z"
+      }
+    },
+    {
       "id": "volume_24h_usd",
       "value": 2490.8269424486,
       "label": "Volume 24h",

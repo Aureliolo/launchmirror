@@ -16,6 +16,9 @@ import {
 import { buildMemo } from '../../src/shared/attest';
 import { HERO_LINE, TAGLINE } from '../../src/shared/claim';
 import { formatUtc } from '../../src/shared/cohort-wording';
+import type { CompareResult, ComparePool } from '../../src/shared/compare';
+import type { Figure } from '../../src/shared/evidence';
+import { formatFigure } from '../../src/shared/format';
 import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
 import { formatAge } from '../../src/web/trading-view';
 import { tampered } from '../../src/web/verify-view';
@@ -148,9 +151,9 @@ describe('the mirror', () => {
       ...sailor,
       chart: {
         points: [
-          [0, 1],
-          [900, 2],
-          [1800, 1.5],
+          [1_797_066_000 - 1800, 1],
+          [1_797_066_000 - 900, 2],
+          [1_797_066_000, 1.5],
         ],
         source: {
           endpoint: '/onchain/networks/solana/pools/P/ohlcv/minute',
@@ -181,9 +184,13 @@ describe('the mirror', () => {
       const axis = [...(svg?.querySelectorAll('.axis') ?? [])].map(
         (n) => n.textContent,
       );
-      expect(axis).toContain('00:00');
-      expect(axis).toContain('1 Jan');
-      expect(axis.filter((a) => a.startsWith('$'))).toHaveLength(5);
+      expect(axis).toContain('09:00');
+      expect(axis).toContain('12 Dec');
+      expect(axis.filter((a) => a.startsWith('$'))).toEqual([
+        '$1.00',
+        '$1.50',
+        '$2.00',
+      ]);
       expect(svg?.querySelector('.trace')?.getAttribute('d')).toMatch(/^M/);
       expect(document.querySelector('.price-card .tip')?.textContent).toContain(
         'Price chart: GeckoTerminal pool page, fetched 09:00 UTC',
@@ -232,7 +239,18 @@ describe('the mirror', () => {
     await until(() => document.querySelector('.grid') !== null);
     const rows = [...document.querySelectorAll('.grid .cell')];
     const lead = ['price_usd', 'price_change_24h_pct'];
-    expect(rows).toHaveLength(sailor.figures.length - lead.length);
+    const onPoolCard = [
+      'liquidity_usd',
+      'volume_24h_usd',
+      'buys_24h',
+      'sells_24h',
+      'unique_traders_24h',
+    ];
+    expect(rows).toHaveLength(
+      sailor.figures.filter(
+        (f) => !lead.includes(f.id) && !onPoolCard.includes(f.id),
+      ).length,
+    );
     expect(document.querySelectorAll('.grid sup.src')).toHaveLength(0);
     const marks = [...document.querySelectorAll('.token-top .src')];
     expect(
@@ -427,13 +445,13 @@ describe('the mirror', () => {
     );
   });
 
-  it('credits CoinGecko in the footer', async () => {
+  it('credits CoinGecko once on the page, in the footer', async () => {
     await mount({ fetchFn: router({}).fetchFn });
     const link = document.querySelector('footer a');
     expect(link?.getAttribute('href')).toBe('https://www.coingecko.com/en/api');
     expect(document.querySelectorAll('footer a')).toHaveLength(1);
     expect(document.querySelector('footer')?.textContent).toBe(
-      'Data provided by CoinGecko API.',
+      'Data: CoinGecko. Prices, pools and trades are provided by the CoinGecko API. Open Sources under a section to see the call and time behind each figure.',
     );
   });
 });
@@ -446,6 +464,16 @@ const cohort: CohortResult = {
     value: 42,
     label:
       '42 pump-fun pools launched within 1 minute of yours, each with at least $1,000 liquidity',
+    unit: 'pools',
+    source: {
+      endpoint: '/onchain/pools/megafilter',
+      fetchedAt: '2026-12-11T10:00:00.000Z',
+    },
+  },
+  launched: {
+    id: 'cohort.launched',
+    value: 60,
+    label: '60 pump-fun pools launched beside yours',
     unit: 'pools',
     source: {
       endpoint: '/onchain/pools/megafilter',
@@ -500,7 +528,7 @@ describe('the cohort', () => {
       '[aria-labelledby=cohort-h]',
     )?.textContent;
     expect(text).toContain(
-      'Ranked against 42 pump.fun pools launched within 1 minute of yours, each with at least $1,000 liquidity.',
+      'Ranked against 42 pump.fun pools that traded in the last day, out of 60 launched beside it.',
     );
     expect(text).toContain('Pools created 7 Dec 2026, 21:26 to 21:28 UTC.');
     const row = document.querySelector('.bars tbody tr')?.textContent ?? '';
@@ -515,7 +543,8 @@ describe('the cohort', () => {
     expect(
       document.querySelector('[aria-labelledby=cohort-h] .src.line button')
         ?.textContent,
-    ).toBe('Data: CoinGecko');
+    ).toBe('Sources');
+    expect(document.body.textContent.match(/Data: CoinGecko/g)).toHaveLength(1);
     const asked = calls.find((c) => c.url.pathname === '/api/cohort');
     expect(asked?.url.searchParams.get('pool')).toBe(sailor.mainPool?.address);
     expect(asked?.url.searchParams.get('dex')).toBe('pump-fun');
@@ -591,7 +620,7 @@ describe('the cohort', () => {
     expect(row?.querySelectorAll('.strip rect.ours')).toHaveLength(1);
   });
 
-  it('marks the weakest rank and labels both ends of the strip', async () => {
+  it('names the lowest rank in words, off the chip, and labels both ends of the strip', async () => {
     const [first] = cohort.ranks;
     if (!first) throw new Error('fixture has no rank');
     await open({
@@ -606,9 +635,13 @@ describe('the cohort', () => {
         },
       ],
     });
-    const weak = document.querySelectorAll('.bars .badge.weakest');
-    expect(weak).toHaveLength(1);
-    expect(weak[0]?.closest('tr')?.textContent).toContain('Weakest');
+    expect(document.querySelector('.bars .weak-tag')).toBeNull();
+    expect(document.querySelector('.bars')?.textContent).not.toContain(
+      'Weakest',
+    );
+    expect(
+      document.querySelector('[aria-labelledby=cohort-h]')?.textContent,
+    ).toContain('Our lowest standing is 24h volume, at #40 of 43.');
     const scale = document.querySelector('.bars thead .scale')?.textContent;
     expect(scale).toContain('Lowest');
     expect(scale).toContain('Best');
@@ -617,11 +650,11 @@ describe('the cohort', () => {
   it('writes dex ids as brand names on the page', async () => {
     await open({
       ...cohort,
-      peers: { ...cohort.peers, label: '42 pumpswap pools launched nearby' },
+      dex: 'pumpswap',
     });
     expect(
       document.querySelector('[aria-labelledby=cohort-h]')?.textContent,
-    ).toContain('Ranked against 42 PumpSwap pools launched nearby.');
+    ).toContain('Ranked against 42 PumpSwap pools that traded in the last day');
   });
 
   it('names the cohort dex, not the launchpad, in the drafted update', async () => {
@@ -632,8 +665,8 @@ describe('the cohort', () => {
     });
     await until(() => document.querySelector('.update') !== null);
     const text = document.querySelector('.update')?.textContent ?? '';
-    expect(text).toContain('other PumpSwap pools launched');
-    expect(text).not.toContain('pump-fun pools launched');
+    expect(text).toContain('other PumpSwap pools that traded in the last day');
+    expect(text).not.toContain('pump-fun pools that traded');
   });
 
   it('puts the concentration and weakest rank lines in the drafted update', async () => {
@@ -661,7 +694,7 @@ describe('the cohort', () => {
     await open({ ...cohort, ranks: [], status: 'too_small' });
     expect(
       document.querySelector('[aria-labelledby=cohort-h]')?.textContent,
-    ).toContain('Too few peers to rank');
+    ).toContain('Fewer than 3 peers traded');
     expect(document.querySelector('.bars')).toBeNull();
   });
 });
@@ -883,7 +916,7 @@ describe('the watch', () => {
       li.querySelector('.rule-state')?.textContent,
     ]);
     expect(rules).toEqual([
-      ['Liquidity drops 30% or more', 'Fired'],
+      ['Liquidity drops 30% or more', 'Fired 11 Dec 2026'],
       ['Holders drop 10% or more', 'Not triggered'],
       ["A wallet's share rises 5 points or more", 'Not triggered'],
       ['Top 10 share rises 10 points or more', 'Not triggered'],
@@ -914,10 +947,10 @@ describe('the watch', () => {
       (n) => n.textContent,
     );
     expect(now).toEqual([
-      'Now -4.0% of -30.0%',
-      'Now -5.0% of -10.0%',
-      'Now +2.0 pts of +5.0 pts',
-      'Now +2.0 pts of +10.0 pts',
+      'Down 4.0%. Fires on a drop of 30% or more',
+      'Down 5.0%. Fires on a drop of 10% or more',
+      'Up 2.0 pts. Fires on a rise of 5 pts or more',
+      'Up 2.0 pts. Fires on a rise of 10 pts or more',
     ]);
     const bars = [...document.querySelectorAll('.rules .meter span')].map(
       (n) => (n as HTMLElement).style.width,
@@ -926,6 +959,55 @@ describe('the watch', () => {
     expect(
       document.querySelector('.rules')?.nextElementSibling?.textContent,
     ).toBe('Snapshot of 11 Dec 2026 against 10 Dec 2026.');
+  });
+
+  it('words a rise against a drop rule as a rise and keeps its bar empty', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [
+          fullSnapshot('2026-12-10'),
+          fullSnapshot('2026-12-11', { liquidityUsd: 255_100 }),
+        ],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('.rules .rule-now')?.textContent).toBe(
+      'Up 155.1%. Fires on a drop of 30% or more',
+    );
+    const bar = document.querySelector('.rules .meter span');
+    expect((bar as HTMLElement).style.width).toBe('0%');
+  });
+
+  it('labels watched liquidity as the whole token', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [fullSnapshot('2026-12-10'), fullSnapshot('2026-12-11')],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.body.textContent).toContain('Liquidity (whole token)');
+  });
+
+  it('shows the four rules with current values on a token that is not watched yet', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(() => document.querySelector('.rules li') !== null);
+    expect(document.querySelectorAll('.rules li')).toHaveLength(4);
+    expect(document.querySelector('.rules')?.textContent).toContain(
+      'Liquidity (whole token) now $',
+    );
+    expect(document.body.textContent).toContain('Not watched yet');
   });
 
   it('says a rule needs two snapshots when there is only one', async () => {
@@ -939,7 +1021,9 @@ describe('the watch', () => {
       () => Response.json({ alerts: [] }),
     );
     const now = document.querySelector('.rules .rule-now')?.textContent;
-    expect(now).toBe('Needs two snapshots to measure');
+    expect(now).toBe(
+      'Liquidity (whole token) now $5.26k. Needs two snapshots to measure',
+    );
   });
 
   it('overlays holders, liquidity and top 10 share and reads every series for a hovered day', async () => {
@@ -968,7 +1052,7 @@ describe('the watch', () => {
       ),
     ).toEqual(['trace holders', 'trace liquidity', 'trace top10']);
     expect(svg?.getAttribute('aria-label')).toBe(
-      'Holders, Liquidity, Top 10 share by day',
+      'Holders, Liquidity (whole token), Top 10 share by day',
     );
     expect(document.querySelectorAll('.mark-live')).toHaveLength(1);
     expect(document.querySelector('.mark-live title')?.textContent).toContain(
@@ -1061,7 +1145,7 @@ describe('the watch', () => {
     );
   });
 
-  it('says the next run is within the hour when the last snapshot is from yesterday', async () => {
+  it('says the next run is the next hourly run when the last snapshot is from yesterday', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-13T05:00:00Z'));
     const source = {
@@ -1088,7 +1172,7 @@ describe('the watch', () => {
       () => Response.json({ alerts: [] }),
     );
     const strip = document.querySelector('.agent-strip')?.textContent ?? '';
-    expect(strip).toContain('Next runWithin the hour');
+    expect(strip).toContain('Next run13 Dec 2026, 06:00 UTC');
   });
 
   it('does not invent a run when only seeded days exist', async () => {
@@ -1099,8 +1183,7 @@ describe('the watch', () => {
     const strip = document.querySelector('.agent-strip')?.textContent ?? '';
     expect(strip).toContain('Last runNot yet');
     expect(strip).not.toContain('Found');
-    expect(strip).toContain('Next runWithin the hour');
-    expect(strip).not.toContain('hourly');
+    expect(strip).toMatch(/Next run\d+ \w+ 20\d\d, \d\d:00 UTC/);
   });
 
   it('lists live and replayed alerts in one list, tagged, with the rules under it', async () => {
@@ -1149,10 +1232,10 @@ describe('the watch', () => {
       },
       () => Response.json({ alerts: [] }),
     );
-    const ticks = [...document.querySelectorAll('.axis-y')].map((n) =>
-      Number(n.textContent.replaceAll(',', '')),
+    const ticks = [...document.querySelectorAll('.axis-y')].map(
+      (n) => n.textContent,
     );
-    expect(ticks).toEqual([10000, 5000, 0]);
+    expect(ticks).toEqual(['+5000%', '0%', '-5000%']);
     expect(
       [...document.querySelectorAll('.axis-x')].map((n) => n.textContent),
     ).toEqual(['20 Nov', '21 Nov', '22 Nov', '23 Nov']);
@@ -1193,15 +1276,120 @@ describe('the watch', () => {
       () => Response.json({ alerts: [] }),
     );
     const labels = [...document.querySelectorAll('.axis-y')].map((n) =>
-      Number(n.textContent.replaceAll(',', '')),
+      Number(n.textContent.replace('%', '').replace('+', '')),
     );
-    const [high = 0, , low = 0] = labels;
-    expect(high).toBeGreaterThanOrEqual(50_000);
-    expect(low).toBeLessThanOrEqual(48_000);
-    expect((high - low) / high).toBeGreaterThanOrEqual(0.1);
+    const high = Math.max(...labels);
+    const low = Math.min(...labels);
+    expect(high).toBeGreaterThanOrEqual(0);
+    expect(low).toBeLessThanOrEqual(-4);
+    expect(high - low).toBeGreaterThanOrEqual(10);
     expect(
       Number(document.querySelector('.axis-y')?.getAttribute('x')),
     ).toBeLessThan(68);
+  });
+
+  it('plots percent change from each first value and keeps the raw values in the read-out', async () => {
+    const day = (i: number, holders: number) => ({
+      ...first,
+      day: new Date(Date.UTC(2026, 10, 20 + i)).toISOString().slice(0, 10),
+      holders: { ...first.holders, value: holders },
+    });
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [day(0, 100), day(1, 150)],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const ticks = [...document.querySelectorAll('.axis-y')].map(
+      (n) => n.textContent,
+    );
+    expect(ticks).toContain('0%');
+    expect(ticks.every((tick) => tick.endsWith('%'))).toBe(true);
+    const readout = document.querySelector('.readout')?.textContent ?? '';
+    expect(readout).toContain('150');
+    expect(readout).toContain('+50.0% from first');
+  });
+
+  it('says when a watched token is waiting for its first snapshot, with the rules and their values', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T14:20:00Z'));
+    await watchedApp(
+      {
+        mint: PUMP,
+        since: '2026-12-11T09:30:00.000Z',
+        seeded: [],
+        snapshots: [],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const waiting = document.querySelector('.waiting')?.textContent;
+    expect(waiting).toBe(
+      'Watched since 11 Dec 2026. First snapshot 12 Dec 2026, 15:00 UTC.',
+    );
+    expect(document.body.textContent).not.toContain('Not watched yet');
+    expect(document.querySelectorAll('.rules li')).toHaveLength(4);
+    expect(document.querySelector('.rules')?.textContent).toContain(
+      'Liquidity (whole token) now $',
+    );
+  });
+
+  it('keeps the first-snapshot wording for a mint watched before the date was kept', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T23:40:00Z'));
+    await watchedApp(
+      { mint: PUMP, seeded: [], snapshots: [], alerts: [] },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('.waiting')?.textContent).toBe(
+      'Watched. First snapshot 13 Dec 2026, 00:00 UTC.',
+    );
+  });
+
+  it('shows what the server holds for a token watched before the date was kept', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T14:20:00Z'));
+    const source = {
+      endpoint: '/onchain/networks/solana/tokens/{mint}/info',
+      fetchedAt: '2026-12-12T00:00:19.351Z',
+    };
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: ['2026-12-09', '2026-12-10', '2026-12-11'].map((day) => ({
+          ...first,
+          day,
+        })),
+        snapshots: [
+          {
+            day: '2026-12-12',
+            liquidityUsd: 223_935,
+            volume24hUsd: 3_126_152,
+            fdvUsd: 1_391_768,
+            holders: 7181,
+            top: [],
+            sources: { pools: source, info: source, topHolders: source },
+          },
+        ],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    const strip = document.querySelector('.agent-strip')?.textContent ?? '';
+    expect(strip).toContain('Watched since12 Dec 2026');
+    expect(strip).toContain('Next run13 Dec 2026, 00:00 UTC');
+    expect(document.querySelector('#watch-h')?.textContent).toContain(
+      'Watched daily by the agent',
+    );
+    expect(document.body.textContent).not.toContain('Not watched yet');
+    expect(document.querySelectorAll('.rules li')).toHaveLength(4);
+    expect(document.querySelector('.rules')?.textContent).toContain(
+      'Liquidity (whole token) now $',
+    );
+    expect(document.querySelector('.watch')?.textContent).toContain('7,181');
   });
 
   it('labels the last point with its own value and date', async () => {
@@ -1398,7 +1586,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     return calls;
   };
 
-  it('numbers the footnotes of the drafted update', async () => {
+  it('lists the sources of the drafted update clean of marks', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(paged),
       'GET /api/watch': notWatched,
@@ -1409,9 +1597,12 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await until(() => document.querySelector('.update') !== null);
     const notes = [...document.querySelectorAll('.footnotes li')];
     expect(notes.length).toBeGreaterThan(0);
-    expect(notes[0]?.textContent).toMatch(/^1 .+, CoinGecko, /);
-    expect(document.querySelector('.sources summary')?.textContent).toMatch(
-      /^All figures: CoinGecko, /,
+    expect(notes[0]?.textContent).toMatch(/^[A-Z].+ .+, CoinGecko, /);
+    expect(document.querySelector('.sources summary')?.textContent).toBe(
+      'Sources',
+    );
+    expect(document.querySelector('.sources')?.textContent).toMatch(
+      /All figures: CoinGecko, /,
     );
     expect(document.querySelector('.sources')?.hasAttribute('open')).toBe(
       false,
@@ -1420,8 +1611,12 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.querySelector('.footnotes a')?.getAttribute('href')).toBe(
       PAGE,
     );
-    expect(document.querySelector('.update p sup')?.textContent).toBe('1');
-    expect(document.querySelector('.update')?.textContent).not.toContain('[1]');
+    expect(document.querySelector('.update p sup')).toBeNull();
+    expect(
+      [...document.querySelectorAll('.update > p')]
+        .map((p) => p.textContent)
+        .join(' '),
+    ).not.toMatch(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/);
   });
 
   it('rewrites on the site with no key and names the model', async () => {
@@ -1497,7 +1692,13 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.body.textContent).toContain(
       'Reworded by Test model on Cloudflare Workers AI. Every number checked against CoinGecko.',
     );
+    expect(document.querySelector('.version')?.textContent).toContain(
+      'Showing the original draft',
+    );
     await click(button('Use the AI version'));
+    expect(document.querySelector('.version')?.textContent).toContain(
+      'Showing the AI version',
+    );
     expect(signed()).not.toBe(original);
     expect(signed()).not.toContain('here is how traders see us');
     expect(signed()).toContain('Sailor is steady.');
@@ -1605,10 +1806,20 @@ describe('the update and the bring-your-own-key rewrite', () => {
   });
 });
 
+/** Presses Connect wallet to sign, which turns into the Sign button. */
+const connectAs = async (name: string) => {
+  await until(() => button('Connect wallet to sign') !== undefined);
+  await click(button('Connect wallet to sign'));
+  await until(() => button(`Sign with ${name}`) !== undefined);
+};
+
+const CREATOR = 'BVFdtmBqBkXdZVqQtRZpeJVDad6s6GQ56sUnNVGHTwFg';
+
 describe('signing', () => {
   const signature = '5'.repeat(88);
   const signer: MemoSigner = {
     wallets: () => [{ name: 'Test Wallet' }],
+    connect: vi.fn(() => Promise.resolve(CREATOR)),
     sign: vi.fn(() => Promise.resolve(signature)),
   };
 
@@ -1620,7 +1831,7 @@ describe('signing', () => {
     });
     await mount({ fetchFn, signer });
     await click(button('Sailor'));
-    await until(() => button('Sign with Test Wallet') !== undefined);
+    await connectAs('Test Wallet');
     const network = document.querySelector('.sign select');
     await act(() => {
       (network as HTMLSelectElement).value = 'devnet';
@@ -1694,6 +1905,51 @@ describe('signing', () => {
     );
   });
 
+  it('always shows Connect wallet to sign and names the wallets that work when none is installed', async () => {
+    await mount({
+      fetchFn: withRpc(sailor),
+      signer: { ...signer, wallets: () => [] },
+    });
+    await click(button('Sailor'));
+    await until(() => button('Connect wallet to sign') !== undefined);
+    expect(button('Connect wallet to sign')?.disabled).toBe(true);
+    expect(document.querySelector('.sign')?.textContent).toContain(
+      'Phantom, Solflare and Backpack work',
+    );
+  });
+
+  it('says when the connected wallet is not the token authority and holds back signing', async () => {
+    const other = { ...signer, connect: () => Promise.resolve('9'.repeat(44)) };
+    await mount({ fetchFn: withRpc(sailor), signer: other });
+    await click(button('Sailor'));
+    await until(() =>
+      (document.querySelector('.sign')?.textContent ?? '').includes(
+        'can sign.',
+      ),
+    );
+    await connectAs('Test Wallet');
+    expect(document.querySelector('.sign [role=alert]')?.textContent).toContain(
+      "is not this token's authority",
+    );
+    expect(document.querySelector('.sign [role=alert]')?.textContent).toContain(
+      'BVFd...TwFg',
+    );
+    expect(button('Sign with Test Wallet')?.disabled).toBe(true);
+  });
+
+  it('lets the token authority sign after connecting', async () => {
+    await mount({ fetchFn: withRpc(sailor), signer });
+    await click(button('Sailor'));
+    await until(() =>
+      (document.querySelector('.sign')?.textContent ?? '').includes(
+        'can sign.',
+      ),
+    );
+    await connectAs('Test Wallet');
+    expect(document.querySelector('.sign [role=alert]')).toBeNull();
+    expect(button('Sign with Test Wallet')?.disabled).toBe(false);
+  });
+
   it('shows Copied for two seconds after copying the text', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', {
@@ -1728,10 +1984,14 @@ describe('signing', () => {
     });
     await mount({
       fetchFn,
-      signer: { wallets: () => [{ name: 'Test Wallet' }], sign },
+      signer: {
+        wallets: () => [{ name: 'Test Wallet' }],
+        connect: () => Promise.resolve(CREATOR),
+        sign,
+      },
     });
     await click(button('Sailor'));
-    await until(() => button('Sign with Test Wallet') !== undefined);
+    await connectAs('Test Wallet');
     await click(button('Sign with Test Wallet'));
     await until(() => document.querySelector('.sign .signed') !== null);
     expect(sign).toHaveBeenCalledWith(
@@ -1743,7 +2003,7 @@ describe('signing', () => {
   });
 
   it('signs with a registered Wallet Standard wallet by default', async () => {
-    const { wallet, signAndSendTransaction } = fakeWallet();
+    const { wallet, signAndSendTransaction } = fakeWallet(CREATOR);
     const unregister = getWallets().register(wallet);
     try {
       const api = router({
@@ -1762,7 +2022,7 @@ describe('signing', () => {
           : api.fetchFn(input, init)) as typeof fetch;
       await mount({ fetchFn });
       await click(button('Sailor'));
-      await until(() => button('Sign with Fake') !== undefined);
+      await connectAs('Fake');
       await click(button('Sign with Fake'));
       await until(() => document.querySelector('.sign .signed') !== null);
       expect(signAndSendTransaction).toHaveBeenCalledOnce();
@@ -1778,7 +2038,7 @@ describe('signing', () => {
   });
 
   it('signs on mainnet and the share link verifies against a host that refuses browser origins on api.mainnet-beta', async () => {
-    const { wallet } = fakeWallet();
+    const { wallet } = fakeWallet(CREATOR);
     const unregister = getWallets().register(wallet);
     const hosts: string[] = [];
     const memoTx = structuredClone(
@@ -1825,7 +2085,7 @@ describe('signing', () => {
     try {
       const first = await mount({ fetchFn: hostAware });
       await click(button('Sailor'));
-      await until(() => button('Sign with Fake') !== undefined);
+      await connectAs('Fake');
       await click(button('Sign with Fake'));
       await until(() => document.querySelector('.sign .signed') !== null);
       const link = [...document.querySelectorAll('.sign a')]
@@ -1861,7 +2121,7 @@ describe('signing', () => {
     const warning = 'A devnet signature verifies only a devnet token.';
     await mount({ fetchFn, signer });
     await click(button('Sailor'));
-    await until(() => button('Sign with Test Wallet') !== undefined);
+    await connectAs('Test Wallet');
     expect(document.body.textContent).not.toContain(warning);
     const network = document.querySelector('.sign select');
     await act(() => {
@@ -1886,7 +2146,7 @@ describe('signing', () => {
       unregister = getWallets().register(fakeWallet().wallet);
     });
     try {
-      await until(() => button('Sign with Fake') !== undefined);
+      await connectAs('Fake');
     } finally {
       unregister?.();
     }
@@ -1901,8 +2161,7 @@ describe('signing', () => {
     await mount({ fetchFn });
     await click(button('Sailor'));
     await until(() => document.querySelector('.sign') !== null);
-    expect(document.querySelector('.sign-button')).toBeNull();
-    expect(document.querySelector('.sign select')).toBeNull();
+    expect(button('Connect wallet to sign')?.disabled).toBe(true);
     const example = [...document.querySelectorAll('.sign a')].find(
       (a) => a.textContent === 'See a signed devnet example',
     );
@@ -2287,6 +2546,7 @@ describe('review fixes', () => {
     let signed = '';
     const signer: MemoSigner = {
       wallets: () => [{ name: 'W' }],
+      connect: () => Promise.resolve(CREATOR),
       sign: (_w, _c, _m, text) => {
         signed = text;
         return Promise.resolve('5'.repeat(88));
@@ -2299,7 +2559,7 @@ describe('review fixes', () => {
     });
     await mount({ fetchFn, signer });
     await click(button('Sailor'));
-    await until(() => button('Sign with W') !== undefined);
+    await connectAs('W');
     await click(button('Sign with W'));
     await until(() => signed !== '');
     const field =
@@ -2327,6 +2587,48 @@ describe('the home page', () => {
     );
   });
 
+  it('lists the newest Solana launches, each opening its token page', async () => {
+    const source = {
+      endpoint: '/onchain/networks/solana/new_pools',
+      fetchedAt: '2026-12-12T10:00:00.000Z',
+    };
+    const launch = (mint: string, name: string) => ({
+      mint,
+      name,
+      symbol: name.slice(0, 3).toUpperCase(),
+      image: null,
+      dex: 'pump-fun',
+      createdAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+      liquidityUsd: 2100,
+      volume24hUsd: 0,
+      changeH24Pct: -4.2,
+    });
+    const { fetchFn } = router({
+      'GET /api/activity': () => Response.json({ rows: [] }),
+      'GET /api/launches': () =>
+        Response.json({
+          launches: [
+            launch(PUMP, 'Fresh Coin'),
+            launch(CLASSIC_MINT, 'Other Coin'),
+          ],
+          source,
+        }),
+    });
+    await mount({ fetchFn });
+    await until(() => document.querySelector('.launch-list a') !== null);
+    const links = [...document.querySelectorAll('.launch-list a')];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      `/?mint=${PUMP}`,
+      `/?mint=${CLASSIC_MINT}`,
+    ]);
+    expect(links[0]?.textContent).toContain('Fresh Coin');
+    expect(links[0]?.textContent).toContain('20 min ago');
+    expect(links[0]?.textContent).toContain('$2.1k liquidity');
+    expect(document.querySelector('.launches')?.textContent).toContain(
+      'New on Solana',
+    );
+  });
+
   it('says the agent has not run yet when the activity list is empty', async () => {
     const { fetchFn } = router({
       'GET /api/activity': () => Response.json({ rows: [] }),
@@ -2334,7 +2636,7 @@ describe('the home page', () => {
     await mount({ fetchFn });
     await until(() => document.querySelector('#activity-h') !== null);
     expect(document.querySelector('.agent-log')?.textContent).toContain(
-      'No runs yet',
+      'Nothing logged yet',
     );
     expect(document.querySelector('.activity')).toBeNull();
   });
@@ -2592,13 +2894,17 @@ describe('the page entry', () => {
 });
 
 const POOL = sailor.mainPool?.address ?? '';
+const SOL = 'So11111111111111111111111111111111111111112';
 const SRC = {
   endpoint: '/x',
   fetchedAt: '2026-12-12T09:00:00.000Z',
   page: PAGE,
 };
 const candles = (n: number, volume: number): Chart => ({
-  points: Array.from({ length: n }, (_, i) => [i * 3600, 1 + (i % 5) / 10]),
+  points: Array.from({ length: n }, (_, i) => [
+    Date.parse(SRC.fetchedAt) / 1000 - (n - 1 - i) * 3600,
+    1 + (i % 5) / 10,
+  ]),
   volumes: Array.from({ length: n }, () => volume),
   source: { ...SRC, endpoint: '/ohlcv/hour' },
 });
@@ -2639,6 +2945,8 @@ const detailed: Mirror = {
         trades24h: 4,
         changeH24Pct: 1,
         createdAt: '2026-12-07T21:27:50Z',
+        baseMint: PUMP,
+        quoteMint: 'ZecMint',
       },
       {
         address: 'OTHERPOOL',
@@ -2649,6 +2957,8 @@ const detailed: Mirror = {
         trades24h: null,
         changeH24Pct: null,
         createdAt: null,
+        baseMint: PUMP,
+        quoteMint: SOL,
       },
     ],
     source: SRC,
@@ -2684,7 +2994,7 @@ describe('the dashboard', () => {
     ).toContain('over the last 7 days');
     const dates = [...document.querySelectorAll('svg.price-chart .axis')]
       .map((n) => n.textContent)
-      .filter((t) => t.endsWith('Jan'));
+      .filter((t) => t.endsWith('Dec'));
     expect(new Set(dates).size).toBe(dates.length);
     await click(button('24h'));
     await click(button('7d'));
@@ -2818,6 +3128,87 @@ describe('the dashboard', () => {
     expect(rows[1]?.textContent).not.toContain('meteora-damm-v2');
   });
 
+  it('collapses quiet windows into one line above the 24h row', async () => {
+    const quiet = {
+      changePct: 0,
+      volumeUsd: 0,
+      buys: 0,
+      sells: 0,
+      buyers: 0,
+      sellers: 0,
+    };
+    const day = detailed.activity?.windows.find((w) => w.window === '24h');
+    if (!day || !detailed.activity) throw new Error('fixture needs a 24h row');
+    await openDetailed(() => Response.json({}), {
+      ...detailed,
+      activity: {
+        ...detailed.activity,
+        windows: [
+          ...['5m', '15m', '30m', '1h', '6h'].map((window) => ({
+            ...quiet,
+            window,
+          })),
+          day,
+        ],
+      },
+    });
+    const rows = [
+      ...(document.querySelectorAll('.data')[0]?.querySelectorAll('tbody tr') ??
+        []),
+    ];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('No trades in the last 6 hours');
+    expect(rows[1]?.textContent).toContain('24h');
+  });
+
+  it('lists the top 8 pools and offers the rest, and marks reversed pairs', async () => {
+    const [main, other] = detailed.pools?.pools ?? [];
+    if (!main || !other) throw new Error('fixture needs two pools');
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      ...other,
+      address: `P${String(i)}`,
+      liquidityUsd: 100 - i,
+    }));
+    await openDetailed(() => Response.json({}), {
+      ...detailed,
+      pools: {
+        source: SRC,
+        pools: [
+          { ...main, baseMint: 'ZecMint', quoteMint: sailor.mint },
+          ...many.slice(0, 9),
+        ],
+      },
+    });
+    const rows = () =>
+      document.querySelectorAll('.data')[1]?.querySelectorAll('tbody tr') ?? [];
+    expect(rows()).toHaveLength(8);
+    expect(rows()[0]?.textContent).toContain('reversed');
+    expect(rows()[0]?.textContent).toContain('other token');
+    await click(button('Show 2 more'));
+    expect(rows()).toHaveLength(10);
+    await click(button('Show fewer'));
+    expect(rows()).toHaveLength(8);
+  });
+
+  it('notes a non-SOL quote on a pump.fun pool', async () => {
+    await openDetailed(() => Response.json({}));
+    expect(
+      document
+        .querySelector('.note-mark')
+        ?.parentElement?.getAttribute('title'),
+    ).toContain('against ZEC');
+  });
+
+  it('shows the ticker chip and the mint once, the market totals and the chart change label', async () => {
+    await openDetailed(() => Response.json(candles(168, 10)));
+    await until(() => document.querySelector('svg.price-chart') !== null);
+    expect(document.querySelector('.sym')).not.toBeNull();
+    expect(document.querySelectorAll('code.mint')).toHaveLength(0);
+    const text = document.body.textContent;
+    expect(text).toContain('Market, whole token');
+    expect(text).toContain('Chart change');
+  });
+
   it('formats a pool age as its two largest units', () => {
     expect(formatAge('2026-12-01T00:00:00Z', '2026-12-05T16:30:00Z')).toBe(
       '4 d 16 h',
@@ -2849,5 +3240,130 @@ describe('the dashboard', () => {
     });
     await mount({ fetchFn });
     expect(document.querySelector('.home .hero .finder')).not.toBeNull();
+  });
+});
+
+describe('one value per metric', () => {
+  const figureOf = (id: string): Figure => {
+    const found = sailor.figures.find((f) => f.id === id);
+    if (!found) throw new Error(id);
+    return found;
+  };
+  const METRICS = [
+    ['liquidity_usd', 'liquidity', 'Liquidity'],
+    ['fdv_usd', 'fdv', 'Fully diluted value'],
+    ['price_change_24h_pct', 'priceChange24h', '24h price change'],
+  ] as const;
+  const stale = (id: string): Figure => {
+    const f = figureOf(id);
+    return { ...f, value: f.value === 0 ? 3.3 : f.value * 1.5 + 2 };
+  };
+  const rankFigure = (metric: string): Figure => ({
+    id: `cohort.${metric}.rank`,
+    value: 1,
+    outOf: 4,
+    label: metric,
+    unit: 'rank',
+    source: cohort.peers.source,
+  });
+  const own = (id: string, metric: string): Figure => ({
+    ...stale(id),
+    id: `cohort.${metric}.own`,
+  });
+  const median = (id: string, metric: string): Figure => ({
+    ...stale(id),
+    id: `cohort.${metric}.median`,
+    value: 1,
+  });
+  const peer = (n: number): ComparePool => ({
+    address: `Peer${String(n)}`,
+    name: `Peer${String(n)} / SOL`,
+    mint: null,
+    createdAt: '2026-12-07T21:27:50.000Z',
+    ours: false,
+    liquidity: 50 * n,
+    volume24h: 10 * n,
+    fdv: 5000 * n,
+    transactions24h: 5 * n,
+    uniqueTraders24h: n,
+    priceChange24h: n,
+  });
+  const ours: ComparePool = {
+    ...peer(0),
+    address: POOL,
+    name: 'Sailor / SOL',
+    ours: true,
+    liquidity: stale('liquidity_usd').value,
+    fdv: stale('fdv_usd').value,
+    priceChange24h: stale('price_change_24h_pct').value,
+  };
+  const served: CompareResult = {
+    pool: POOL,
+    window: cohort.window,
+    truncated: false,
+    pools: [ours, peer(1), peer(2), peer(3)],
+    selected: ['Peer1', 'Peer2', 'Peer3'],
+    series: [],
+    sources: { peers: cohort.peers.source, own: cohort.peers.source },
+    status: 'ok',
+  };
+  const ranked: CohortResult = {
+    ...cohort,
+    ranks: METRICS.map(([, metric]) => rankFigure(metric)),
+    owns: Object.fromEntries(
+      METRICS.map(([id, metric]) => [`cohort.${metric}.rank`, own(id, metric)]),
+    ),
+    medians: Object.fromEntries(
+      METRICS.map(([id, metric]) => [
+        `cohort.${metric}.rank`,
+        median(id, metric),
+      ]),
+    ),
+    peerValues: Object.fromEntries(
+      METRICS.map(([, metric]) => [`cohort.${metric}.rank`, [1, 2, 3]]),
+    ),
+  };
+
+  it('shows the same 24h change, liquidity and FDV in the header, peers, side by side and update', async () => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json(ranked),
+      'GET /api/compare': () => Response.json(served),
+    });
+    await mount({ fetchFn });
+    await click(button('Sailor'));
+    await until(
+      () =>
+        document.querySelector('.cmp-table') !== null &&
+        document.querySelector('#cohort-h') !== null &&
+        document
+          .querySelector('#update-h')
+          ?.closest('section')
+          ?.querySelector('textarea') != null,
+    );
+    const part = (selector: string) =>
+      document.querySelector(selector)?.closest('section')?.textContent ?? '';
+    const sections = {
+      peers: part('#cohort-h'),
+      table: document.querySelector('.cmp-table')?.textContent ?? '',
+      update:
+        document
+          .querySelector('#update-h')
+          ?.closest('section')
+          ?.querySelector('textarea')?.value ?? '',
+    };
+    for (const [id] of METRICS) {
+      const fresh = formatFigure(figureOf(id));
+      const old = formatFigure(stale(id));
+      expect(fresh).not.toBe(old);
+      expect(sections.peers).toContain(fresh);
+      expect(sections.table).toContain(fresh);
+      expect(document.body.textContent).not.toContain(old);
+      expect(sections.update).not.toContain(old);
+    }
+    expect(sections.update).toContain(formatFigure(figureOf('liquidity_usd')));
+    const rank = document.querySelector('.cmp-table tbody tr td')?.textContent;
+    expect(rank).toContain('of 4 in the set');
   });
 });

@@ -1,26 +1,25 @@
 import { poolPage } from '../shared/evidence';
+import { MIN_ACTIVE_PEERS, hasTraded } from '../shared/rank';
 import {
   MAX_COMPARED,
-  pickDefaults,
+  defaultCandidates,
   type ComparePool,
   type CompareResult,
   type CompareSeries,
 } from '../shared/compare';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError } from './coingecko';
-import {
-  MIN_PEERS,
-  readPeerSet,
-  type CohortEnv,
-  type PoolMetrics,
-} from './cohort';
+import { readPeerSet, type CohortEnv, type PoolMetrics } from './cohort';
 import { DAY_CANDLES, DAY_SECONDS, toChart } from './mirror';
 
+/** Candidates read for a chart while filling the default picks, so a run of peers without candles stays bounded. */
+const MAX_CHART_READS = 6;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 const toRow = (pool: PoolMetrics, ours: boolean): ComparePool => ({
   address: pool.address,
   name: pool.name,
+  mint: pool.baseToken ?? null,
   createdAt: new Date(pool.createdAtMs).toISOString(),
   ours,
   liquidity: pool.values.liquidity ?? null,
@@ -48,41 +47,60 @@ export async function buildCompare(
     (a, b) => (b.values.volume24h ?? -1) - (a.values.volume24h ?? -1),
   );
   const pools = [toRow(set.own, true), ...peers.map((p) => toRow(p, false))];
-  const usable = !set.missesToken && peers.length >= MIN_PEERS;
+  const usable =
+    !set.missesToken &&
+    peers.filter((p) => hasTraded(p.values)).length >= MIN_ACTIVE_PEERS;
   const known = new Set(peers.map((p) => p.address));
-  const selected = !usable
-    ? []
-    : requested === null
-      ? pickDefaults(pools)
-      : [...new Set(requested)]
-          .filter((address) => known.has(address))
-          .slice(0, MAX_COMPARED);
-
   const byAddress = new Map([set.own, ...peers].map((p) => [p.address, p]));
-  const charts = await Promise.all(
-    (usable ? [poolAddress, ...selected] : []).map(
-      async (address): Promise<CompareSeries | null> => {
-        const base = byAddress.get(address)?.baseToken;
-        const response = await cachedGet(
-          env.WATCH,
-          env,
-          `/onchain/networks/solana/pools/${address}/ohlcv/minute`,
-          base
-            ? { ...DAY_CANDLES.query, token: base }
-            : { ...DAY_CANDLES.query },
-          fetchFn,
-        ).catch((error: unknown) => {
-          if (error instanceof CoinGeckoError) return null;
-          throw error;
-        });
-        const chart =
-          response && toChart(response, poolPage(address), DAY_SECONDS);
-        return chart
-          ? { address, points: chart.points, source: chart.source }
-          : null;
-      },
-    ),
-  );
+  const readChart = async (address: string): Promise<CompareSeries | null> => {
+    const base = byAddress.get(address)?.baseToken;
+    const response = await cachedGet(
+      env.WATCH,
+      env,
+      `/onchain/networks/solana/pools/${address}/ohlcv/minute`,
+      base ? { ...DAY_CANDLES.query, token: base } : { ...DAY_CANDLES.query },
+      fetchFn,
+    ).catch((error: unknown) => {
+      if (error instanceof CoinGeckoError) return null;
+      throw error;
+    });
+    const chart = response && toChart(response, poolPage(address), DAY_SECONDS);
+    return chart
+      ? { address, points: chart.points, source: chart.source }
+      : null;
+  };
+  const ownChart = usable ? readChart(poolAddress) : Promise.resolve(null);
+
+  // The defaults skip a peer without candles for the next candidate, so the overlay has lines to draw.
+  const selected: string[] = [];
+  const series: CompareSeries[] = [];
+  if (usable && requested === null) {
+    const candidates = defaultCandidates(pools).slice(0, MAX_CHART_READS);
+    let next = 0;
+    while (selected.length < MAX_COMPARED && next < candidates.length) {
+      const batch = candidates.slice(
+        next,
+        next + MAX_COMPARED - selected.length,
+      );
+      next += batch.length;
+      const charts = await Promise.all(batch.map(readChart));
+      batch.forEach((address, k) => {
+        const chart = charts[k];
+        if (chart) {
+          selected.push(address);
+          series.push(chart);
+        }
+      });
+    }
+  } else if (usable) {
+    const asked = [...new Set(requested)]
+      .filter((address) => known.has(address))
+      .slice(0, MAX_COMPARED);
+    selected.push(...asked);
+    const charts = await Promise.all(asked.map(readChart));
+    series.push(...charts.flatMap((c) => c ?? []));
+  }
+  const own = await ownChart;
   return {
     pool: poolAddress,
     window: {
@@ -92,7 +110,7 @@ export async function buildCompare(
     truncated: set.truncated,
     pools,
     selected,
-    series: charts.flatMap((c) => c ?? []),
+    series: [...(own ? [own] : []), ...series],
     sources: {
       peers: set.source,
       own: {

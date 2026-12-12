@@ -2,6 +2,7 @@ import type { Figure, Source } from '../shared/evidence';
 import type { ActivityRow } from '../shared/activity';
 import type { Alert, Snapshot } from '../shared/watch-diff';
 import type { CompareResult } from '../shared/compare';
+import type { LaunchList } from '../shared/launches';
 
 export type Cluster = 'mainnet-beta' | 'devnet';
 
@@ -13,7 +14,15 @@ export interface Mirror {
   readonly launchpad: {
     readonly dexId: string | null;
     readonly graduated: boolean | null;
+    readonly graduationPct?: number | null;
   };
+  readonly links?: Links;
+  readonly safety?: {
+    readonly mintAuthority: Authority;
+    readonly freezeAuthority: Authority;
+    readonly source: Source;
+  };
+  readonly holders?: HolderList | null;
   readonly mainPool: {
     readonly address: string;
     readonly dex: string | null;
@@ -26,11 +35,57 @@ export interface Mirror {
   readonly pools?: PoolList | null;
 }
 
+export interface Authority {
+  readonly state: 'revoked' | 'present' | 'unknown';
+  readonly address: string | null;
+}
+
+export interface Links {
+  readonly websites: readonly string[];
+  readonly twitter: string | null;
+  readonly telegram: string | null;
+  readonly discord: string | null;
+}
+
+export interface HolderRow {
+  readonly rank: number;
+  readonly address: string;
+  readonly label: string | null;
+  readonly sharePct: number;
+}
+
+export interface HolderList {
+  readonly rows: readonly HolderRow[];
+  readonly source: Source;
+}
+
+export interface Trade {
+  readonly time: string;
+  readonly side: 'buy' | 'sell';
+  readonly usd: number | null;
+  readonly tokens: number | null;
+  readonly priceUsd: number | null;
+  readonly wallet: string;
+  readonly tx: string | null;
+}
+
+export interface TradeList {
+  readonly trades: readonly Trade[];
+  readonly source: Source;
+}
+
+export interface HolderTrend {
+  readonly points: readonly (readonly [string, number])[];
+  readonly source: Source;
+}
+
 export interface Chart {
   /** Unix seconds and USD close, oldest first. */
   readonly points: readonly (readonly [number, number])[];
   /** USD volume of each candle, in the order of points. */
   readonly volumes?: readonly number[];
+  /** Open, high and low of each candle, in the order of points. */
+  readonly ohlc?: readonly (readonly [number, number, number])[];
   readonly source: Source;
 }
 
@@ -59,6 +114,8 @@ export interface PoolRow {
   readonly trades24h: number | null;
   readonly changeH24Pct: number | null;
   readonly createdAt: string | null;
+  readonly baseMint: string | null;
+  readonly quoteMint: string | null;
 }
 
 export interface PoolList {
@@ -69,11 +126,15 @@ export interface PoolList {
 export interface CohortResult {
   readonly dex: string;
   readonly window: { readonly from: string; readonly to: string };
+  /** The peers that traded in the last day, which every rank is against. */
   readonly peers: Figure;
+  readonly launched: Figure;
   readonly capped: boolean;
+  readonly incomplete?: boolean;
   readonly ranks: readonly Figure[];
   readonly medians: Readonly<Record<string, Figure>>;
   readonly owns?: Readonly<Record<string, Figure>>;
+  readonly peerValues?: Readonly<Record<string, readonly number[]>>;
   readonly status: 'ranked' | 'too_small';
 }
 
@@ -85,6 +146,8 @@ export interface SeededPoint {
 
 export interface WatchData {
   readonly mint: string;
+  /** ISO time the token joined the watch, absent for tokens added before it was stored. */
+  readonly since?: string;
   readonly seeded: readonly SeededPoint[];
   readonly snapshots: readonly Snapshot[];
   readonly alerts: readonly Alert[];
@@ -99,6 +162,8 @@ export interface MemoSigner {
   readonly wallets: () => readonly WalletChoice[];
   /** Calls back when a wallet registers or leaves, and returns the unsubscribe. */
   readonly onWalletsChange?: (listener: () => void) => () => void;
+  /** Asks the wallet to connect and resolves the address it shares. */
+  readonly connect: (wallet: WalletChoice) => Promise<string>;
   /** Signs the memo for this mint and update text and resolves the base58 signature. */
   readonly sign: (
     wallet: WalletChoice,
@@ -164,12 +229,20 @@ const q = (params: Record<string, string>): string =>
 export const getMirror = (fetchFn: typeof fetch, mint: string) =>
   request<Mirror>(fetchFn, `/api/mirror?${q({ mint })}`);
 
-/** The main pool's last 7 days as hourly closes, null when the pool has too few candles. */
-export const getChart = (fetchFn: typeof fetch, mint: string, pool: string) =>
-  request<Chart | null>(
-    fetchFn,
-    `/api/chart?${q({ mint, pool, range: '7d' })}`,
-  );
+/** The main pool's last 7 days as hourly candles or 30 days as 4-hour ones, null when the pool has too few candles. */
+export const getChart = (
+  fetchFn: typeof fetch,
+  mint: string,
+  pool: string,
+  range: '7d' | '30d',
+) => request<Chart | null>(fetchFn, `/api/chart?${q({ mint, pool, range })}`);
+
+export const getTrades = (fetchFn: typeof fetch, mint: string, pool: string) =>
+  request<TradeList>(fetchFn, `/api/trades?${q({ mint, pool })}`);
+
+/** Null when CoinGecko has too few days of history. */
+export const getHolderTrend = (fetchFn: typeof fetch, mint: string) =>
+  request<HolderTrend | null>(fetchFn, `/api/holders-trend?${q({ mint })}`);
 
 /** Resolves null when the worker does not serve the cohort route, so the page hides the section. */
 export const getCohort = (
@@ -207,6 +280,9 @@ export async function getWatch(
     throw error;
   }
 }
+
+export const getLaunches = (fetchFn: typeof fetch) =>
+  request<LaunchList>(fetchFn, '/api/launches');
 
 export const getActivity = (fetchFn: typeof fetch) =>
   request<{ rows: readonly ActivityRow[] }>(fetchFn, '/api/activity');

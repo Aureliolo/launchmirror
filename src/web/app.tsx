@@ -4,6 +4,7 @@ import devnet from '../../deployments/devnet.json';
 import {
   getActivity,
   getCohort,
+  getLaunches,
   getMirror,
   getWatch,
   type Cluster,
@@ -13,7 +14,9 @@ import { shortMint } from '../shared/activity';
 import { HERO_LINE, TAGLINE } from '../shared/claim';
 import { formatFigure } from '../shared/format';
 import { ActivityView } from './activity-view';
+import type { CompareResult } from '../shared/compare';
 import { CompareView } from './compare-view';
+import { LaunchesView } from './launches-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
 import { Async, FigureValue, useRemote } from './ui';
 import { UpdateView } from './update-view';
@@ -54,7 +57,7 @@ function Footer() {
   return (
     <footer>
       <p>
-        Data provided by{' '}
+        Data: CoinGecko. Prices, pools and trades are provided by the{' '}
         <a
           href="https://www.coingecko.com/en/api"
           target="_blank"
@@ -62,7 +65,8 @@ function Footer() {
         >
           CoinGecko API
         </a>
-        .
+        . Open Sources under a section to see the call and time behind each
+        figure.
       </p>
     </footer>
   );
@@ -83,6 +87,7 @@ function Mirrored(props: {
   const launchpad = mirror.status === 'ok' && mirror.data.launchpad.dexId;
   const cohortKey =
     launchpad && pool?.dex && pool.createdAt ? pool.address : null;
+  const [compared, setCompared] = useState<CompareResult | null>(null);
   const [cohort] = useRemote(cohortKey, () =>
     pool ? getCohort(fetchFn, pool) : Promise.reject(new Error('no pool')),
   );
@@ -104,16 +109,25 @@ function Mirrored(props: {
               ) : null
             ) : (
               <Async remote={cohort} what="peer comparison">
-                {(c) => (c === null ? null : <CohortView cohort={c} />)}
+                {(c) =>
+                  c === null ? null : (
+                    <CohortView
+                      cohort={c}
+                      figures={data.figures}
+                      compare={compared}
+                    />
+                  )
+                }
               </Async>
             )}
           </div>
-          <CompareView mirror={data} fetchFn={fetchFn} />
+          <CompareView mirror={data} fetchFn={fetchFn} onData={setCompared} />
           <WatchView
             mint={mint}
             fetchFn={fetchFn}
             remote={watch}
             reload={reloadWatch}
+            figures={data.figures}
           />
           <UpdateView
             mirror={data}
@@ -179,7 +193,9 @@ function ExampleCard(props: {
         <code>{shortMint(example.mint)}</code>
       </span>
       <span class="example-quote">
-        {price !== undefined && <span class="num">{formatFigure(price)}</span>}
+        {price !== undefined && (
+          <span class="num">{formatFigure(price, true)}</span>
+        )}
         {change !== undefined && (
           <FigureValue figure={change} change mark={false} />
         )}
@@ -235,6 +251,9 @@ export function App(props: AppProps) {
   }, []);
   const [activity] = useRemote(mint === null ? 'home' : null, () =>
     getActivity(fetchFn),
+  );
+  const [launches] = useRemote(mint === null ? 'home' : null, () =>
+    getLaunches(fetchFn),
   );
 
   const verifying = where.pathname === '/verify';
@@ -377,21 +396,16 @@ export function App(props: AppProps) {
                     ))}
                   </div>
                 </div>
-                <div class="home-side">
+                <div class="home-log">
                   {activity.status === 'ok' && (
                     <ActivityView rows={activity.data.rows} />
                   )}
                 </div>
-                <section class="card home-inside" aria-labelledby="inside-h">
-                  <h2 id="inside-h">On every token page</h2>
-                  <ul class="inside">
-                    <li>A price chart with volume, for a day or a week</li>
-                    <li>Trading activity from 5 minutes to 24 hours</li>
-                    <li>Every pool of the token and its share of liquidity</li>
-                    <li>Rank against the pools launched beside it</li>
-                    <li>A daily watch with alerts, and a signed update</li>
-                  </ul>
-                </section>
+                <div class="home-side">
+                  {launches.status === 'ok' && (
+                    <LaunchesView list={launches.data} />
+                  )}
+                </div>
               </div>
             )}
             {mint !== null && (

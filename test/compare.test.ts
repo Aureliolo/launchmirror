@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import mega from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
+import { hasTraded } from '../src/shared/rank';
+import { tradedRecording } from './traded';
 import poolFixture from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
 import {
+  fdvBelowLiquidity,
   niceTicks,
   pickDefaults,
   percentSeries,
@@ -27,11 +30,7 @@ function fakeKv(): KVNamespace {
   } as unknown as KVNamespace;
 }
 
-interface Recording {
-  times: string[];
-  calls: { search: string; data: unknown }[];
-}
-const recording = mega as Recording;
+const recording = tradedRecording(mega);
 const OWN = (poolFixture.data.data as { attributes: { address: string } })
   .attributes.address;
 
@@ -85,10 +84,12 @@ describe('buildCompare', () => {
     expect(volumes).toEqual([...volumes].sort((a, b) => b - a));
     expect(result.selected).toHaveLength(3);
     expect(new Set(result.selected).size).toBe(3);
-    const top = Math.max(...result.pools.slice(1).map((p) => p.volume24h ?? 0));
+    const picked = result.selected.map((a) =>
+      result.pools.find((p) => p.address === a),
+    );
     expect(
-      result.pools.find((p) => p.address === result.selected[0])?.volume24h,
-    ).toBe(top);
+      picked.every((p) => p && hasTraded(p) && !fdvBelowLiquidity(p)),
+    ).toBe(true);
     expect(charts.sort()).toEqual([OWN, ...result.selected].sort());
     expect(result.series.map((s) => s.address).sort()).toEqual(
       [OWN, ...result.selected].sort(),
@@ -125,7 +126,7 @@ describe('buildCompare', () => {
     expect(charts).toEqual([OWN]);
   });
 
-  it('leaves out the line of a peer whose chart CoinGecko does not have', async () => {
+  it('picks the next peer when a default one has no chart', async () => {
     const probe = await buildCompare(
       env(),
       OWN,
@@ -141,9 +142,10 @@ describe('buildCompare', () => {
       server([gone]).fetchFn,
       clockOf(),
     );
-    expect(result.selected).toContain(gone);
+    expect(result.selected).not.toContain(gone);
+    expect(result.selected).toHaveLength(3);
     expect(result.series.map((s) => s.address)).not.toContain(gone);
-    expect(result.series).toHaveLength(3);
+    expect(result.series).toHaveLength(4);
   });
 
   it('serves a repeat from the cache without new chart calls', async () => {
@@ -172,45 +174,76 @@ describe('handleCompare', () => {
 
 const row = (
   address: string,
-  volume24h: number | null,
-  minute: number,
-  ours = false,
+  liquidity: number | null,
+  extra: Partial<ComparePool> = {},
 ): ComparePool => ({
   address,
   name: address,
-  createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
-  ours,
-  liquidity: 1000,
-  volume24h,
+  mint: `mint${address}`,
+  createdAt: new Date(Date.UTC(2026, 0, 1)).toISOString(),
+  ours: false,
+  liquidity,
+  volume24h: 10,
   fdv: null,
-  transactions24h: null,
+  transactions24h: 5,
   uniqueTraders24h: null,
   priceChange24h: null,
+  ...extra,
 });
 
 describe('pickDefaults', () => {
-  it('takes the leader, the nearest launch and the median volume, each once', () => {
+  const own = row('own', 1000, { ours: true });
+
+  it('takes the active pools just above and just below ours on liquidity', () => {
     const pools = [
-      row('own', 5, 100, true),
-      row('big', 1000, 0),
-      row('near', 10, 99),
-      row('mid', 50, 40),
-      row('low', 1, 10),
+      own,
+      row('far-up', 50_000),
+      row('up', 1200),
+      row('down', 900),
+      row('far-down', 20),
     ];
-    expect(pickDefaults(pools)).toEqual(['big', 'near', 'mid']);
+    expect(pickDefaults(pools)).toEqual(['up', 'down', 'far-down']);
   });
 
-  it('falls to the next pool when one pool wins two picks', () => {
+  it('leaves out idle pools, and pools whose FDV is below their liquidity', () => {
     const pools = [
-      row('own', 5, 100, true),
-      row('big', 1000, 99),
-      row('other', 3, 0),
+      own,
+      row('idle', 1010, { volume24h: 0, transactions24h: 0 }),
+      row('broken', 1020, { fdv: 30 }),
+      row('good', 1500, { fdv: 90_000 }),
     ];
-    expect(pickDefaults(pools)).toEqual(['big', 'other']);
+    expect(pickDefaults(pools)).toEqual(['good']);
+  });
+
+  it('counts a pool with trades but no volume figure as active', () => {
+    const pools = [own, row('busy', 800, { volume24h: null })];
+    expect(pickDefaults(pools)).toEqual(['busy']);
+  });
+
+  it('fills the rest by closeness when all sit on one side', () => {
+    const pools = [own, row('a', 3000), row('b', 1100), row('c', 2000)];
+    expect(pickDefaults(pools)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('falls back to volume when ours has no liquidity', () => {
+    const pools = [
+      row('own', null, { ours: true }),
+      row('small', 5, { volume24h: 1 }),
+      row('big', 5, { volume24h: 99 }),
+    ];
+    expect(pickDefaults(pools)).toEqual(['big', 'small']);
   });
 
   it('gives nothing for no peers', () => {
-    expect(pickDefaults([row('own', 5, 1, true)])).toEqual([]);
+    expect(pickDefaults([own])).toEqual([]);
+  });
+});
+
+describe('fdvBelowLiquidity', () => {
+  it('flags only a known FDV under a known liquidity', () => {
+    expect(fdvBelowLiquidity(row('a', 1000, { fdv: 34 }))).toBe(true);
+    expect(fdvBelowLiquidity(row('a', 1000, { fdv: 5000 }))).toBe(false);
+    expect(fdvBelowLiquidity(row('a', 1000, { fdv: null }))).toBe(false);
   });
 });
 

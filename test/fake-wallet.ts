@@ -3,9 +3,9 @@ import type { SigningWallet } from '../src/web/sign';
 
 export const PAYER = 'TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM';
 
-export function fakeWallet() {
+export function fakeWallet(address = PAYER) {
   const account = {
-    address: PAYER,
+    address,
     publicKey: new Uint8Array(32),
     chains: [],
     features: [],

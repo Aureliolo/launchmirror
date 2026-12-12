@@ -33,17 +33,14 @@ const peer = (n: number) => {
   return copy;
 };
 
-it('compare agrees with the cohort that three peers are too few', async () => {
+it('compare agrees with the cohort that two active peers are too few', async () => {
   const fetchFn = vi.fn((url: URL) => {
     if (url.pathname.includes('/ohlcv/'))
       return Promise.resolve(new Response('{}', { status: 404 }));
     if (url.pathname.includes('/megafilter'))
       return Promise.resolve(
         Response.json({
-          data:
-            url.searchParams.get('page') === '1'
-              ? [peer(1), peer(2), peer(3)]
-              : [],
+          data: url.searchParams.get('page') === '1' ? [peer(1), peer(2)] : [],
         }),
       );
     return Promise.resolve(Response.json(poolFixture.data));

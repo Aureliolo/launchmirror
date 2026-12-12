@@ -5,14 +5,24 @@ import { formatDate, formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 import {
   measure,
+  LIQUIDITY_LABEL,
   replayHolders,
   THRESHOLDS,
   topShare,
   type Alert,
   type AlertKind,
   type Measures,
+  type ReplayedAlert,
   type Snapshot,
 } from '../shared/watch-diff';
+import {
+  alertDay,
+  baseOf,
+  lastFired,
+  percentAxis,
+  percentFrom,
+  visibleSeeded,
+} from '../shared/watch-series';
 import { addWatch, ApiError, runWatch, type WatchData } from './api';
 import { Async, FigureValue, message, SourcesMark, type Remote } from './ui';
 
@@ -38,7 +48,7 @@ const SERIES: readonly {
   readonly label: string;
 }[] = [
   { key: 'holders', label: 'Holders' },
-  { key: 'liquidity', label: 'Liquidity' },
+  { key: 'liquidity', label: LIQUIDITY_LABEL },
   { key: 'top10', label: 'Top 10 share' },
 ];
 
@@ -68,7 +78,7 @@ function snapshotPoint(snapshot: Snapshot): HistoryPoint {
     ),
     liquidity: figure(
       'liquidity',
-      'Liquidity',
+      LIQUIDITY_LABEL,
       'USD',
       snapshot.liquidityUsd,
       snapshot.sources.pools,
@@ -191,6 +201,21 @@ const signedPct = (change: number): string => {
 const signedPoints = (rise: number): string =>
   `${rise > 0 ? '+' : ''}${(Math.round(rise * 10) / 10).toFixed(1)} pts`;
 
+const direction = (change: number, text: string): string => {
+  const rounded = Math.round(Math.abs(change) * 10) / 10;
+  return rounded === 0 ? 'Unchanged' : `${change > 0 ? 'Up' : 'Down'} ${text}`;
+};
+
+/** A drop rule measures the drop, so the move is its negative. */
+const movedPct = (drop: number): string =>
+  direction(
+    -drop * 100,
+    `${Math.abs(Math.round(drop * 1000) / 10).toFixed(1)}%`,
+  );
+
+const movedPoints = (rise: number): string =>
+  direction(rise, `${Math.abs(Math.round(rise * 10) / 10).toFixed(1)} pts`);
+
 interface Standing {
   readonly measures: Partial<Measures>;
   readonly basis: string;
@@ -233,40 +258,51 @@ const RULE_MEASURE: Readonly<
   'liquidity-down': {
     threshold: THRESHOLDS.liquidityDrop,
     value: (m) => m.liquidityDrop,
-    show: (drop) => signedPct(-drop),
-    limit: signedPct(-THRESHOLDS.liquidityDrop),
+    show: movedPct,
+    limit: `a drop of ${pct(THRESHOLDS.liquidityDrop)} or more`,
   },
   'holders-down': {
     threshold: THRESHOLDS.holdersDrop,
     value: (m) => m.holdersDrop,
-    show: (drop) => signedPct(-drop),
-    limit: signedPct(-THRESHOLDS.holdersDrop),
+    show: movedPct,
+    limit: `a drop of ${pct(THRESHOLDS.holdersDrop)} or more`,
   },
   'wallet-share-up': {
     threshold: THRESHOLDS.walletSharePoints,
     value: (m) => m.walletRise,
-    show: signedPoints,
-    limit: signedPoints(THRESHOLDS.walletSharePoints),
+    show: movedPoints,
+    limit: `a rise of ${String(THRESHOLDS.walletSharePoints)} pts or more`,
   },
   'top10-share-up': {
     threshold: THRESHOLDS.top10SharePoints,
     value: (m) => m.top10Rise,
-    show: signedPoints,
-    limit: signedPoints(THRESHOLDS.top10SharePoints),
+    show: movedPoints,
+    limit: `a rise of ${String(THRESHOLDS.top10SharePoints)} pts or more`,
   },
+};
+
+/** The figure of the token page that each rule watches, so the rules show a value before two snapshots exist. */
+const RULE_FIGURE: Readonly<Record<AlertKind, string | null>> = {
+  'liquidity-down': 'total_liquidity_usd',
+  'holders-down': 'holders_count',
+  'top10-share-up': 'top10_holder_share_pct',
+  'wallet-share-up': null,
 };
 
 function Rules(props: {
   readonly alerts: readonly Alert[];
   readonly standing: Standing | null;
+  readonly figures?: readonly Figure[];
 }) {
-  const { alerts, standing: now } = props;
+  const { alerts, standing: now, figures = [] } = props;
   return (
     <>
       <h3>Rules</h3>
       <ul class="rules">
         {RULE_KINDS.map((kind) => {
-          const fired = alerts.some((alert) => alert.kind === kind);
+          const firedOn = lastFired(alerts, kind);
+          const fired = firedOn !== undefined;
+          const current = figures.find((f) => f.id === RULE_FIGURE[kind]);
           const rule = RULE_MEASURE[kind];
           const value = now === null ? null : rule.value(now.measures);
           const near =
@@ -278,12 +314,24 @@ function Rules(props: {
             <li key={kind} class={fired ? 'fired' : ''}>
               <span>{RULE_TEXT[kind]}</span>
               <span class="rule-state">
-                {fired ? 'Fired' : 'Not triggered'}
+                {fired ? `Fired ${formatDate(firedOn)}` : 'Not triggered'}
               </span>
               <span class="rule-now">
-                {value === null || value === undefined
-                  ? 'Needs two snapshots to measure'
-                  : `Now ${rule.show(value)} of ${rule.limit}`}
+                {value === null || value === undefined ? (
+                  <>
+                    {current !== undefined && (
+                      <>
+                        {kind === 'liquidity-down'
+                          ? LIQUIDITY_LABEL
+                          : current.label}{' '}
+                        now <FigureValue figure={current} mark={false} />.{' '}
+                      </>
+                    )}
+                    Needs two snapshots to measure
+                  </>
+                ) : (
+                  `${rule.show(value)}. Fires on ${rule.limit}`
+                )}
               </span>
               <span class={`meter ${level}`} aria-hidden="true">
                 <span style={{ width: `${String(Math.round(near * 100))}%` }} />
@@ -300,9 +348,9 @@ function Rules(props: {
 /** Live alerts first, then what the same rules would have flagged in the seeded history. */
 function AlertList(props: {
   readonly alerts: readonly Alert[];
-  readonly seeded: WatchData['seeded'];
+  readonly replayed: readonly ReplayedAlert[];
 }) {
-  const replayed = replayHolders(props.seeded);
+  const replayed = props.replayed;
   return (
     <>
       <h3>Alerts</h3>
@@ -338,46 +386,15 @@ const CHART = {
   h: 340,
   left: 68,
   right: 16,
-  wide: 72,
   top: 16,
   bottom: 40,
 };
 
-/** The axis spans at least the rule's threshold, so a small drift stays small. */
-function axisSpan(
-  lo: number,
-  hi: number,
-  minSpan: number,
-): { lo: number; hi: number } {
-  const mid = (lo + hi) / 2;
-  const half = Math.max(hi - lo, minSpan) / 2;
-  const pad = half * 0.1;
-  return { lo: Math.max(0, mid - half - pad), hi: mid + half + pad };
-}
+const changeSuffix = (change: number | undefined) =>
+  change === undefined ? '' : ` (${signedPct(change / 100)} from first)`;
 
-interface Scale {
-  readonly lo: number;
-  readonly hi: number;
-}
-
-/** Three round ticks that cover the axis, so labels read 7,000 and 7,500 and never 7,514. */
-function niceAxis(lo: number, hi: number): Scale & { step: number } {
-  const raw = Math.max((hi - lo) / 2, 1);
-  const base = 10 ** Math.floor(Math.log10(raw));
-  let step = base * ([1, 2, 2.5, 5, 10].find((n) => n * base >= raw) ?? 10);
-  let floor = Math.floor(lo / step) * step;
-  while (floor + 2 * step < hi) {
-    step *= 2;
-    floor = Math.floor(lo / step) * step;
-  }
-  return { lo: floor, hi: floor + 2 * step, step };
-}
-
-const MIN_SPAN: Readonly<Record<SeriesKey, (hi: number) => number>> = {
-  holders: (hi) => hi * THRESHOLDS.holdersDrop,
-  liquidity: (hi) => hi * THRESHOLDS.liquidityDrop,
-  top10: () => THRESHOLDS.top10SharePoints,
-};
+const percentLabel = (value: number) =>
+  `${value > 0 ? '+' : ''}${String(Math.round(value))}%`;
 
 const shortDate = (iso: string) => formatDate(iso).replace(/ \d{4}$/, '');
 
@@ -390,15 +407,18 @@ interface Mark {
   readonly text: string;
 }
 
-/** Live alerts carry the day of their snapshot at the end of the figure id. */
+/** What the same rules would have flagged among the seeded days the table shows. */
+const replays = (data: WatchData) =>
+  replayHolders(visibleSeeded(data.seeded, data.snapshots));
+
 function alertMarks(data: WatchData): Mark[] {
   return [
     ...data.alerts.map((alert) => ({
-      day: alert.after.id.slice(-10),
+      day: alertDay(alert),
       kind: 'live' as const,
       text: ALERT_TEXT[alert.kind],
     })),
-    ...replayHolders(data.seeded).map(({ to, alert }) => ({
+    ...replays(data).map(({ to, alert }) => ({
       day: to,
       kind: 'replay' as const,
       text: ALERT_TEXT[alert.kind],
@@ -406,7 +426,19 @@ function alertMarks(data: WatchData): Mark[] {
   ];
 }
 
-/** Holders, liquidity and top 10 share over the shown days, each on its own scale, with alerts marked on their day. */
+/** Percent change of one series from its first value in each row, undefined where the row has no value. */
+function seriesChanges(
+  rows: readonly Row[],
+  key: SeriesKey,
+): (number | undefined)[] {
+  const values = rows.map((row) => figureOf(row, key)?.value);
+  const base = baseOf(values);
+  return values.map((value) =>
+    value === undefined ? undefined : percentFrom(base, value),
+  );
+}
+
+/** Holders, liquidity and top 10 share as percent change from their first value on one shared axis, with alerts marked on their day. */
 function HistoryChart(props: {
   readonly rows: readonly Row[];
   readonly flagged: ReadonlySet<string>;
@@ -425,30 +457,22 @@ function HistoryChart(props: {
     );
   const { w, h, left, top, bottom } = CHART;
   const drawn = shown.slice(0, 3);
-  const right = drawn.length > 1 ? CHART.wide : CHART.right;
-  const scales = new Map<SeriesKey, ReturnType<typeof niceAxis>>();
-  for (const key of drawn) {
-    const values = known.flatMap((row) => figureOf(row, key)?.value ?? []);
-    const hi = Math.max(...values);
-    const wide = axisSpan(Math.min(...values), hi, MIN_SPAN[key](hi));
-    scales.set(key, niceAxis(wide.lo, wide.hi));
-  }
+  const right = CHART.right;
+  const changes = new Map(drawn.map((key) => [key, seriesChanges(rows, key)]));
+  const scale = percentAxis(
+    [...changes.values()].flatMap((list) => list.flatMap((n) => n ?? [])),
+  );
   const plotH = h - top - bottom;
   const x = (i: number) =>
     left + (i * (w - left - right)) / Math.max(1, rows.length - 1);
-  const y = (key: SeriesKey, value: number) => {
-    const scale = scales.get(key) ?? { lo: 0, hi: 1 };
-    return top + (1 - (value - scale.lo) / (scale.hi - scale.lo || 1)) * plotH;
-  };
+  const yOf = (percent: number) =>
+    top + (1 - (percent - scale.lo) / (scale.hi - scale.lo || 1)) * plotH;
+  const y = (key: SeriesKey, i: number) => yOf(changes.get(key)?.[i] ?? 0);
   const runs = (key: SeriesKey): string[][] => {
     const out: string[][] = [[]];
-    rows.forEach((row, i) => {
-      const figure = figureOf(row, key);
-      if (figure === undefined) out.push([]);
-      else
-        out
-          .at(-1)
-          ?.push(`${x(i).toFixed(1)},${y(key, figure.value).toFixed(1)}`);
+    rows.forEach((_, i) => {
+      if (changes.get(key)?.[i] === undefined) out.push([]);
+      else out.at(-1)?.push(`${x(i).toFixed(1)},${y(key, i).toFixed(1)}`);
     });
     return out.filter((run) => run.length > 0);
   };
@@ -457,13 +481,7 @@ function HistoryChart(props: {
     const last = run.at(-1)?.split(',')[0] ?? '0';
     return `${run.join(' ')} ${last},${String(h - bottom)} ${first},${String(h - bottom)}`;
   };
-  const tickText = (key: SeriesKey, value: number) => {
-    const template = known.findLast((row) => row[key] !== undefined)?.[key];
-    return template === undefined
-      ? ''
-      : formatFigure({ ...template, value: Math.round(value) });
-  };
-  const axes = drawn.slice(0, 2).map((key, side) => ({ key, side }));
+  const ticks = [scale.hi, (scale.hi + scale.lo) / 2, scale.lo];
   const lastKnown = known.at(-1);
   const holdersOn = drawn.includes('holders');
   const every = Math.ceil(rows.length / 8);
@@ -533,21 +551,26 @@ function HistoryChart(props: {
           y2={top + t * plotH}
         />
       ))}
-      {axes.flatMap(({ key, side }) => {
-        const scale = scales.get(key);
-        if (scale === undefined) return [];
-        return [0, 0.5, 1].map((t) => (
-          <text
-            key={`${key}${String(t)}`}
-            class={`axis ${side === 0 ? 'axis-y' : 'axis-r'} ${key}`}
-            x={side === 0 ? left - 8 : w - right + 8}
-            y={top + t * plotH + 4}
-            text-anchor={side === 0 ? 'end' : 'start'}
-          >
-            {tickText(key, scale.hi - t * (scale.hi - scale.lo))}
-          </text>
-        ));
-      })}
+      {scale.lo < 0 && scale.hi > 0 && (
+        <line
+          class="zero-line"
+          x1={left}
+          x2={w - right}
+          y1={yOf(0)}
+          y2={yOf(0)}
+        />
+      )}
+      {ticks.map((tick, t) => (
+        <text
+          key={tick}
+          class="axis axis-y"
+          x={left - 8}
+          y={top + (t / 2) * plotH + 4}
+          text-anchor="end"
+        >
+          {percentLabel(tick)}
+        </text>
+      ))}
       {marks.flatMap((mark) => {
         const i = rows.findIndex((row) => row.day === mark.day);
         if (i < 0) return [];
@@ -599,11 +622,12 @@ function HistoryChart(props: {
                       : 'dot'
               }
               cx={x(i)}
-              cy={y(key, figure.value)}
+              cy={y(key, i)}
               r={flag ? 5.5 : key === 'holders' ? 4 : 3}
             >
               <title>
                 {formatDate(row.day)}: {formatFigure(figure)}
+                {changeSuffix(changes.get(key)?.[i])}
               </title>
             </circle>
           );
@@ -620,7 +644,7 @@ function HistoryChart(props: {
                 key={key}
                 class={`dot hover ${key}`}
                 cx={x(active)}
-                cy={y(key, figure.value)}
+                cy={y(key, active)}
                 r="6"
               />
             );
@@ -631,7 +655,7 @@ function HistoryChart(props: {
         <text
           class="last-label"
           x={x(rows.indexOf(lastKnown))}
-          y={y('holders', lastKnown.holders.value) - 12}
+          y={y('holders', rows.indexOf(lastKnown)) - 12}
           text-anchor="end"
         >
           {lastKnown.holders.value.toLocaleString('en-US')} on{' '}
@@ -744,8 +768,9 @@ function Readout(props: {
   readonly row: Row | undefined;
   readonly marks: readonly Mark[];
   readonly hovered: boolean;
+  readonly change: (key: SeriesKey, figure: Figure) => number | undefined;
 }) {
-  const { row, marks, hovered } = props;
+  const { row, marks, hovered, change } = props;
   if (row === undefined) return <div id="history-readout" class="readout" />;
   return (
     <div id="history-readout" class="readout" aria-live="polite">
@@ -763,6 +788,9 @@ function Readout(props: {
                   <span key={key} class="readout-item">
                     <span class={`swatch-line ${key}`} aria-hidden="true" />
                     {label} <FigureValue figure={figure} />
+                    <span class="muted small">
+                      {changeSuffix(change(key, figure))}
+                    </span>
                   </span>,
                 ];
           })}
@@ -805,6 +833,10 @@ function HolderHistory({
   return (
     <>
       <h3>History by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
+      <p class="muted small">
+        Each line shows the percent change from its first value on one shared
+        axis. The values behind it are in the read-out and the table.
+      </p>
       <SeriesChips
         known={known}
         shown={shown}
@@ -824,7 +856,17 @@ function HolderHistory({
           onActive={setHover}
         />
       </div>
-      <Readout row={rows[index]} marks={marks} hovered={hover !== null} />
+      <Readout
+        row={rows[index]}
+        marks={marks}
+        hovered={hover !== null}
+        change={(key, figure) =>
+          percentFrom(
+            baseOf(rows.map((row) => figureOf(row, key)?.value)),
+            figure.value,
+          )
+        }
+      />
       <Legend rows={rows} flagged={flagged} marks={marks} />
       {rows.some((row) => 'seeded' in row && row.seeded) && (
         <p class="muted small">
@@ -880,7 +922,7 @@ function watchSources(data: WatchData): { label: string; source: Source }[] {
   return [
     ...(last
       ? [
-          { label: 'Liquidity', source: last.sources.pools },
+          { label: LIQUIDITY_LABEL, source: last.sources.pools },
           { label: 'Holders', source: last.sources.info },
           { label: 'Top 10 wallets', source: last.sources.topHolders },
         ]
@@ -888,6 +930,26 @@ function watchSources(data: WatchData): { label: string; source: Source }[] {
     ...(seed ? [{ label: 'Seeded holders', source: seed.holders.source }] : []),
   ];
 }
+
+/** The cron runs at the top of every hour and skips a token that already has today's snapshot. */
+export function nextRun(lastDay: string | undefined, now: Date): string {
+  const hour = Math.floor(now.getTime() / 3_600_000) + 1;
+  const next =
+    lastDay === now.toISOString().slice(0, 10)
+      ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+      : hour * 3_600_000;
+  const at = new Date(next).toISOString();
+  return `${formatDate(at)}, ${at.slice(11, 13)}:00 UTC`;
+}
+
+/** Tokens watched before the date was kept fall back to their earliest snapshot, then their earliest seeded day. */
+const watchStart = (data: WatchData): string | undefined =>
+  data.since ?? data.snapshots[0]?.day ?? data.seeded[0]?.day;
+
+export const watchedLine = (data: WatchData, now = new Date()): string => {
+  const start = watchStart(data);
+  return `${start === undefined ? 'Watched' : `Watched since ${formatDate(start)}`}. First snapshot ${nextRun(undefined, now)}.`;
+};
 
 /** What the agent last did, from the watch's own snapshots only. */
 function AgentStrip(props: {
@@ -898,14 +960,15 @@ function AgentStrip(props: {
 }) {
   const { data, busy, onCheck, notes } = props;
   const last = data.snapshots.at(-1);
-  const today = new Date().toISOString().slice(0, 10);
-  const next = new Date(
-    Date.parse(last?.day ?? today) + 86_400_000,
-  ).toISOString();
-  const pending = last?.day !== today;
   const count = data.alerts.length;
   const cells: [string, string][] = [
     ['Last run', last ? formatUtc(last.sources.info.fetchedAt) : 'Not yet'],
+    ...(watchStart(data) === undefined
+      ? []
+      : ([['Watched since', formatDate(watchStart(data) ?? '')]] as [
+          string,
+          string,
+        ][])),
     ['Looks at', 'Liquidity, holders, top 10 wallets'],
     ...(last
       ? [
@@ -917,10 +980,7 @@ function AgentStrip(props: {
           ] as [string, string],
         ]
       : []),
-    [
-      'Next run',
-      pending ? 'Within the hour' : `${formatDate(next)}, 00:00 UTC`,
-    ],
+    ['Next run', nextRun(last?.day, new Date())],
   ];
   return (
     <div class="agent-strip">
@@ -954,8 +1014,10 @@ export function WatchView(props: {
   readonly fetchFn: typeof fetch;
   readonly remote: Remote<WatchData | null>;
   readonly reload: () => void;
+  /** The token page's figures, which give the rules a current value before the first snapshot. */
+  readonly figures?: readonly Figure[];
 }) {
-  const { mint, fetchFn, remote, reload } = props;
+  const { mint, fetchFn, remote, reload, figures } = props;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [checked, setChecked] = useState<string | null>(null);
@@ -994,7 +1056,9 @@ export function WatchView(props: {
           <span class={view.data === null ? 'chip' : 'chip good'}>
             {view.data === null
               ? 'Not watched yet'
-              : 'Watched daily by the agent'}
+              : view.data.snapshots.length === 0
+                ? 'Watched, first snapshot due'
+                : 'Watched daily by the agent'}
           </span>
         )}
       </h2>
@@ -1015,6 +1079,7 @@ export function WatchView(props: {
               >
                 Watch this token daily
               </button>
+              <Rules alerts={[]} standing={null} figures={figures ?? []} />
               <details class="note">
                 <summary>How the watch works</summary>
                 <p>
@@ -1025,6 +1090,11 @@ export function WatchView(props: {
             </>
           ) : (
             <>
+              {data.snapshots.length === 0 && (
+                <p class="waiting" role="status">
+                  {watchedLine(data)}
+                </p>
+              )}
               <AgentStrip
                 data={data}
                 busy={busy}
@@ -1048,17 +1118,16 @@ export function WatchView(props: {
                 <div>
                   <HolderHistory
                     points={history(data)}
-                    flagged={
-                      new Set(replayHolders(data.seeded).map((item) => item.to))
-                    }
+                    flagged={new Set(replays(data).map((item) => item.to))}
                     marks={alertMarks(data)}
                   />
                 </div>
                 <div>
-                  <AlertList alerts={data.alerts} seeded={data.seeded} />
+                  <AlertList alerts={data.alerts} replayed={replays(data)} />
                   <Rules
                     alerts={data.alerts}
                     standing={standing(data, history(data))}
+                    figures={figures ?? []}
                   />
                   <details class="note">
                     <summary>How the watch works</summary>

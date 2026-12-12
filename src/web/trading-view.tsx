@@ -2,13 +2,43 @@ import { poolPage } from '../shared/evidence';
 import { formatFetched, formatUtc } from '../shared/cohort-wording';
 import { dexName } from '../shared/format';
 import type { Mirror, PoolRow, TradingWindow } from './api';
-import { Change, formatValue, SourcesMark } from './ui';
+import type { Figure } from '../shared/evidence';
+import { Change, FigureValue, formatValue, SourcesMark } from './ui';
+import { useState } from 'preact/hooks';
 
 const DASH = '-';
 
-/** A dust pool holds fractions of a cent, which would read like a price. */
+/** The one money format of the pools table: cents up to $1,000, then 3 figures with k or M. A dust pool holds fractions of a cent, which would read like a price. */
 const poolUsd = (value: number): string =>
-  value > 0 && value < 0.01 ? '< $0.01' : formatValue(value, 'USD');
+  value === 0
+    ? '$0'
+    : value < 0.01
+      ? '< $0.01'
+      : value < 999.5
+        ? `$${value.toFixed(2)}`
+        : formatValue(value, 'USD');
+
+const POOL_LABELS = [
+  ['liquidity_usd', 'Liquidity'],
+  ['volume_24h_usd', 'Volume 24h'],
+  ['buys_24h', 'Buys 24h'],
+  ['sells_24h', 'Sells 24h'],
+  ['unique_traders_24h', 'Unique traders 24h'],
+] as const;
+
+/** Pools shown before "Show more", deepest liquidity first. */
+export const POOLS_SHOWN = 8;
+
+/** The windows up to 6 hours that saw no trade at all, as one line. */
+export const quietRecent = (windows: readonly TradingWindow[]): boolean => {
+  const recent = windows.filter((row) => row.window !== '24h');
+  return (
+    recent.length > 0 &&
+    recent.every(
+      (row) => (row.buys ?? 0) + (row.sells ?? 0) === 0 && !row.volumeUsd,
+    )
+  );
+};
 
 const count = (value: number | null): string =>
   value === null ? DASH : value.toLocaleString('en-US');
@@ -35,9 +65,13 @@ function Pressure({ row }: { readonly row: TradingWindow }) {
 
 export function TradingCard({
   activity,
+  lastTradeAt = null,
 }: {
   readonly activity: NonNullable<Mirror['activity']>;
+  /** Unix seconds of the last trade in the 24h chart, when known. */
+  readonly lastTradeAt?: number | null;
 }) {
+  const quiet = quietRecent(activity.windows);
   return (
     <section class="card trading-card" aria-labelledby="trading-h">
       <h2 id="trading-h">Trading activity</h2>
@@ -72,30 +106,42 @@ export function TradingCard({
             </tr>
           </thead>
           <tbody>
-            {activity.windows.map((row) => (
-              <tr key={row.window}>
-                <th scope="row">{row.window}</th>
-                <td class="n">
-                  {row.changePct === null ? (
-                    DASH
-                  ) : (
-                    <Change value={row.changePct} />
-                  )}
-                </td>
-                <td class="n">
-                  {row.volumeUsd === null
-                    ? DASH
-                    : formatValue(row.volumeUsd, 'USD')}
-                </td>
-                <td class="n buy-text">{count(row.buys)}</td>
-                <td class="n sell-text">{count(row.sells)}</td>
-                <td class="n">{count(row.buyers)}</td>
-                <td class="n">{count(row.sellers)}</td>
-                <td>
-                  <Pressure row={row} />
+            {quiet && (
+              <tr class="quiet">
+                <th scope="row">5m to 6h</th>
+                <td colSpan={7}>
+                  No trades in the last 6 hours
+                  {lastTradeAt !== null &&
+                    `, last trade at ${formatFetched(new Date(lastTradeAt * 1000).toISOString())}`}
                 </td>
               </tr>
-            ))}
+            )}
+            {activity.windows
+              .filter((row) => !quiet || row.window === '24h')
+              .map((row) => (
+                <tr key={row.window}>
+                  <th scope="row">{row.window}</th>
+                  <td class="n">
+                    {row.changePct === null ? (
+                      DASH
+                    ) : (
+                      <Change value={row.changePct} />
+                    )}
+                  </td>
+                  <td class="n">
+                    {row.volumeUsd === null
+                      ? DASH
+                      : formatValue(row.volumeUsd, 'USD')}
+                  </td>
+                  <td class="n buy-text">{count(row.buys)}</td>
+                  <td class="n sell-text">{count(row.sells)}</td>
+                  <td class="n">{count(row.buyers)}</td>
+                  <td class="n">{count(row.sellers)}</td>
+                  <td>
+                    <Pressure row={row} />
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
@@ -142,12 +188,28 @@ function PoolShare({ share }: { readonly share: number }) {
   );
 }
 
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+
+/** pump.fun pools quote in SOL, so another quote is shown as CoinGecko gives it, with a note. */
+const quoteNote = (pool: PoolRow, mint: string): string | undefined =>
+  pool.dex === 'pump-fun' &&
+  pool.quoteMint !== null &&
+  pool.quoteMint !== SOL_MINT &&
+  pool.baseMint === mint
+    ? `pump.fun pools normally quote in SOL. CoinGecko lists this pair against ${pool.name?.split(' / ')[1] ?? 'another token'}, shown as given.`
+    : undefined;
+
 export function PoolsCard(props: {
   readonly list: NonNullable<Mirror['pools']>;
   readonly mainPool: string | null;
+  readonly mint: string;
 }) {
-  const { list, mainPool } = props;
+  const { list, mainPool, mint } = props;
+  const [all, setAll] = useState(false);
   const total = list.pools.reduce((sum, p) => sum + (p.liquidityUsd ?? 0), 0);
+  const hidden = list.pools.length - POOLS_SHOWN;
+  const shown =
+    all || hidden <= 0 ? list.pools : list.pools.slice(0, POOLS_SHOWN);
   return (
     <section class="card pools-card" aria-labelledby="pools-h">
       <h2 id="pools-h">
@@ -155,7 +217,9 @@ export function PoolsCard(props: {
       </h2>
       <p class="muted">
         Every pool this token trades in, deepest liquidity first. The share is
-        the pool's part of the token's liquidity across all of them.
+        the pool's part of the token's liquidity across all of them. A reversed
+        pool has our token as the quote, so its change is the other token's
+        move.
       </p>
       <div class="table-scroll">
         <table class="data">
@@ -182,11 +246,12 @@ export function PoolsCard(props: {
             </tr>
           </thead>
           <tbody>
-            {list.pools.map((pool) => (
+            {shown.map((pool) => (
               <PoolLine
                 key={pool.address}
                 pool={pool}
                 main={pool.address === mainPool}
+                mint={mint}
                 share={
                   total > 0 && pool.liquidityUsd !== null
                     ? (pool.liquidityUsd / total) * 100
@@ -197,6 +262,18 @@ export function PoolsCard(props: {
           </tbody>
         </table>
       </div>
+      {hidden > 0 && (
+        <button
+          type="button"
+          class="ghost show-more"
+          aria-expanded={all}
+          onClick={() => {
+            setAll(!all);
+          }}
+        >
+          {all ? 'Show fewer' : `Show ${String(hidden)} more`}
+        </button>
+      )}
       <p class="muted caption source-row">
         <span>Opens the pool on GeckoTerminal.</span>
         <SourcesMark
@@ -212,15 +289,29 @@ export function PoolsCard(props: {
 function PoolLine(props: {
   readonly pool: PoolRow;
   readonly main: boolean;
+  readonly mint: string;
   readonly share: number | null;
 }) {
-  const { pool, main, share } = props;
+  const { pool, main, mint, share } = props;
   const name = pool.name ?? pool.address;
+  const reversed = pool.quoteMint === mint;
+  const note = quoteNote(pool, mint);
   return (
     <tr>
       <th scope="row">
-        {name}
+        <span title={note}>
+          {name}
+          {note !== undefined && <span class="note-mark">*</span>}
+        </span>
         {main && <span class="flag good">Main</span>}
+        {reversed && (
+          <span
+            class="flag"
+            title="Our token is the quote here, so the change is the other token's move."
+          >
+            reversed
+          </span>
+        )}
         {pool.createdAt !== null && (
           <span class="sub">Created {formatUtc(pool.createdAt)}</span>
         )}
@@ -237,7 +328,10 @@ function PoolLine(props: {
         {pool.changeH24Pct === null ? (
           DASH
         ) : (
-          <Change value={pool.changeH24Pct} />
+          <>
+            <Change value={pool.changeH24Pct} />
+            {reversed && <span class="sub">other token</span>}
+          </>
         )}
       </td>
       <td>{share === null ? DASH : <PoolShare share={share} />}</td>
@@ -259,8 +353,11 @@ function PoolLine(props: {
 export function MainPoolCard(props: {
   readonly list: NonNullable<Mirror['pools']>;
   readonly mainPool: string | null;
+  readonly mint: string;
+  /** The main pool's own figures, from the same snapshot as the header. */
+  readonly figures: readonly Figure[];
 }) {
-  const { list, mainPool } = props;
+  const { list, mainPool, mint, figures } = props;
   const pool = list.pools.find((p) => p.address === mainPool);
   if (pool === undefined) return null;
   const fetched = list.source.fetchedAt;
@@ -270,7 +367,12 @@ export function MainPoolCard(props: {
       <dl class="pool-facts">
         <div class="cell">
           <dt>Pair</dt>
-          <dd>{pool.name ?? DASH}</dd>
+          <dd title={quoteNote(pool, mint)}>
+            {pool.name ?? DASH}
+            {quoteNote(pool, mint) !== undefined && (
+              <span class="note-mark">*</span>
+            )}
+          </dd>
         </div>
         <div class="cell">
           <dt>Venue</dt>
@@ -288,6 +390,21 @@ export function MainPoolCard(props: {
             </div>
           </>
         )}
+        {POOL_LABELS.map(([id, label]) => {
+          const figure = figures.find((f) => f.id === id);
+          return (
+            <div class="cell" key={id} data-figure={id}>
+              <dt>{label}</dt>
+              <dd>
+                {figure === undefined ? (
+                  DASH
+                ) : (
+                  <FigureValue figure={figure} mark={false} />
+                )}
+              </dd>
+            </div>
+          );
+        })}
         <div class="cell">
           <dt>Pool address</dt>
           <dd>
@@ -300,7 +417,10 @@ export function MainPoolCard(props: {
         </div>
       </dl>
       <p class="muted caption source-row">
-        <span>Age at {formatFetched(fetched)}.</span>
+        <span>
+          Age is counted to the time CoinGecko was read,{' '}
+          {formatFetched(fetched)}.
+        </span>
         <SourcesMark
           line
           ariaLabel="Sources of the main pool"

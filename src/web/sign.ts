@@ -84,6 +84,14 @@ export async function latestLifetime(
   };
 }
 
+/** Connects the wallet and returns the address it shares. */
+export async function connectWallet(wallet: SigningWallet): Promise<string> {
+  const { accounts } = await wallet.features[StandardConnect].connect();
+  const account = accounts[0] ?? wallet.accounts[0];
+  if (account === undefined) throw new Error('The wallet shared no account');
+  return account.address;
+}
+
 /** Connects the wallet, sends one Memo transaction and returns its base58 signature. */
 export async function signMemo(
   wallet: SigningWallet,

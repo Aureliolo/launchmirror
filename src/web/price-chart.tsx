@@ -1,57 +1,69 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { formatUtc } from '../shared/cohort-wording';
-import { getChart, type Chart, type Mirror } from './api';
-import { Change, formatValue, SourcesMark, useRemote } from './ui';
+import { fitAxis, toSeries, type Series } from '../shared/chart';
+import { getChart, type Mirror } from './api';
+import { Change, formatValue, fullValue, SourcesMark, useRemote } from './ui';
 
-type Range = '24h' | '7d';
+type Range = '24h' | '7d' | '30d';
+type Mode = 'line' | 'candles';
 
 const RANGES: Readonly<
-  Record<Range, { label: string; words: string; caption: string }>
+  Record<
+    Range,
+    {
+      name: string;
+      words: string;
+      interval: string;
+      candle: string;
+      caption: string;
+      step: number;
+    }
+  >
 > = {
   '24h': {
-    label: '24h',
+    name: '24 hour',
+    candle: '15-minute',
     words: 'the last 24 hours',
-    caption: '15-minute closes from the main pool, times in UTC.',
+    interval: '15m',
+    caption: '15-minute candles from the main pool, times in UTC.',
+    step: 900,
   },
   '7d': {
-    label: '7d',
+    name: '7 day',
+    candle: 'hourly',
     words: 'the last 7 days',
-    caption: 'Hourly closes from the main pool, times in UTC.',
+    interval: '1h',
+    caption: 'Hourly candles from the main pool, times in UTC.',
+    step: 3600,
+  },
+  '30d': {
+    name: '30 day',
+    candle: '4-hour',
+    words: 'the last 30 days',
+    interval: '4h',
+    caption: '4-hour candles from the main pool, times in UTC.',
+    step: 14_400,
   },
 };
 
-const STEPS = [1, 2, 5, 10, 20];
-const PRICE_INTERVALS = 4;
+const MODES: Readonly<Record<Mode, string>> = {
+  line: 'Line',
+  candles: 'Candles',
+};
+
 const TIME_STEPS = [
-  3600, 7200, 10_800, 14_400, 21_600, 43_200, 86_400, 172_800,
+  3600, 7200, 10_800, 14_400, 21_600, 43_200, 86_400, 172_800, 345_600,
 ];
-const MIN_TICK_GAP = 84;
+const MIN_TICK_GAP = 96;
 const FALLBACK_WIDTH = 720;
-const PAD = { top: 12, left: 8, axis: 38, gap: 12 };
+const PAD = { top: 12, left: 8, axis: 40, gap: 12 };
 const VOLUME_HEIGHT = 72;
-const TIP = { width: 176, height: 62 };
+const MIN_PLOT = 160;
+const TIP = { width: 196, height: 84 };
+const LABEL_CHAR = 7.6;
 
 const usd = (value: number): string => formatValue(value, 'USD');
-
-/** Round values at an even step that enclose the range. */
-function priceTicks(low: number, high: number) {
-  const span = high - low || Math.abs(high) || 1;
-  const magnitude = 10 ** Math.floor(Math.log10(span / PRICE_INTERVALS));
-  for (const factor of STEPS) {
-    const step = factor * magnitude;
-    const start = Math.floor(low / step) * step;
-    if (start + PRICE_INTERVALS * step >= high)
-      return {
-        values: Array.from(
-          { length: PRICE_INTERVALS + 1 },
-          (_, i) => start + i * step,
-        ),
-        step,
-      };
-  }
-  throw new RangeError('no tick step covers the range');
-}
 
 /** Day, month and UTC time, so the axis never reads as time running backwards. */
 const stamp = (seconds: number): string =>
@@ -72,16 +84,28 @@ function timeTicks(first: number, last: number, width: number): number[] {
   return ticks;
 }
 
-/** The measured width of the element, so the drawing keeps its text size on any screen. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(FALLBACK_WIDTH);
+/** The price plot height: what a box of that height leaves after the volume bars and axis, else a share of the width. */
+export function plotHeight(
+  width: number,
+  boxHeight: number,
+  volumeHeight: number,
+): number {
+  if (boxHeight <= 0)
+    return Math.round(Math.min(440, Math.max(240, width * 0.3)));
+  const spare = boxHeight - PAD.top - PAD.gap - volumeHeight - PAD.axis;
+  return Math.max(MIN_PLOT, Math.round(spare));
+}
+
+/** The measured size of the element, so the drawing keeps its text size on any screen and fills what the card gives it. */
+function useSize() {
+  const [el, ref] = useState<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: FALLBACK_WIDTH, height: 0 });
   useLayoutEffect(() => {
-    const el = ref.current;
     if (el === null) return;
     const read = () => {
-      const measured = Math.round(el.getBoundingClientRect().width);
-      if (measured > 0) setWidth(measured);
+      const box = el.getBoundingClientRect();
+      const width = Math.round(box.width);
+      if (width > 0) setSize({ width, height: Math.round(box.height) });
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
@@ -90,61 +114,63 @@ function useWidth() {
     return () => {
       watcher.disconnect();
     };
-  }, []);
-  return [ref, width] as const;
+  }, [el]);
+  return [ref, size] as const;
 }
 
-function CandleChart(props: {
-  readonly chart: Chart;
+function PriceChart(props: {
+  readonly series: Series;
   readonly range: Range;
+  readonly mode: Mode;
   readonly width: number;
+  readonly height: number;
 }) {
-  const { chart, range, width: W } = props;
-  const { points } = chart;
+  const { series, range, mode, width: W, height: boxHeight } = props;
+  const { points, volumes, ohlc, real } = series;
   const [hover, setHover] = useState<number | null>(null);
-  const closes = points.map(([, close]) => close);
-  const [low, high] = [Math.min(...closes), Math.max(...closes)];
   const [first, last] = [points[0], points[points.length - 1]];
   if (first === undefined || last === undefined) return null;
-  const { values: ticks, step } = priceTicks(low, high);
-  const [floorValue = low, ceilValue = high] = [ticks[0], ticks.at(-1)];
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  const tickLabel = (value: number) =>
-    value === 0
-      ? '$0'
-      : value >= 1000
-        ? usd(value)
-        : `$${value.toFixed(decimals)}`;
+  const candles = mode === 'candles';
+  const [low, high] = [
+    Math.min(
+      ...(candles ? ohlc.map(([, , l]) => l) : points.map(([, c]) => c)),
+    ),
+    Math.max(...(candles ? ohlc.map(([, h]) => h) : points.map(([, c]) => c))),
+  ];
+  const { bottom, top, ticks } = fitAxis(low, high);
   const labelWidth =
-    Math.max(...ticks.map((value) => tickLabel(value).length)) * 6.8 + 12;
-  const volumes = chart.volumes ?? [];
+    Math.max(...ticks.map((value) => usd(value).length)) * LABEL_CHAR + 14;
   const topVolume = Math.max(0, ...volumes);
   const volumeHeight = topVolume > 0 ? VOLUME_HEIGHT : 0;
-  const priceHeight = Math.round(Math.min(440, Math.max(220, W * 0.3)));
+  const priceHeight = plotHeight(W, boxHeight, volumeHeight);
   const priceBottom = PAD.top + priceHeight;
   const volumeTop = priceBottom + PAD.gap;
   const H = volumeTop + volumeHeight + PAD.axis;
   const plotW = W - PAD.left - labelWidth;
   const x = (time: number) =>
     PAD.left + ((time - first[0]) / (last[0] - first[0])) * plotW;
-  const y = (close: number) =>
-    PAD.top +
-    (1 - (close - floorValue) / (ceilValue - floorValue)) * priceHeight;
-  const line = points
-    .map(
-      ([time, close], i) =>
-        `${i === 0 ? 'M' : 'L'}${x(time).toFixed(1)} ${y(close).toFixed(1)}`,
-    )
-    .join(' ');
-  const area = `${line} L${x(last[0]).toFixed(1)} ${String(priceBottom)} L${x(first[0]).toFixed(1)} ${String(priceBottom)} Z`;
+  const y = (value: number) =>
+    PAD.top + (1 - (value - bottom) / (top - bottom)) * priceHeight;
+  const path = (list: typeof points) =>
+    list
+      .map(
+        ([time, close], i) =>
+          `${i === 0 ? 'M' : 'L'}${x(time).toFixed(1)} ${y(close).toFixed(1)}`,
+      )
+      .join(' ');
+  const traded = points.slice(0, real);
+  const line = path(traded);
+  const carried = real < points.length ? path(points.slice(real - 1)) : null;
+  const area = `${path(points)} L${x(last[0]).toFixed(1)} ${String(priceBottom)} L${x(first[0]).toFixed(1)} ${String(priceBottom)} Z`;
   const direction = last[1] >= first[1] ? 'up' : 'down';
-  const barWidth = Math.max(1, (plotW / points.length) * 0.7);
+  const slot = plotW / points.length;
+  const barWidth = Math.max(1, slot * 0.7);
   const marks = timeTicks(first[0], last[0], plotW);
   const at = hover === null ? undefined : points[hover];
   const move = (clientX: number, svg: SVGSVGElement) => {
     const box = svg.getBoundingClientRect();
     const scale = box.width > 0 ? W / box.width : 1;
-    const target = PAD.left + (clientX - box.left) * scale - PAD.left;
+    const target = (clientX - box.left) * scale - PAD.left;
     const time = first[0] + (target / plotW) * (last[0] - first[0]);
     let best = 0;
     points.forEach(([t], i) => {
@@ -154,6 +180,7 @@ function CandleChart(props: {
     setHover(best);
   };
   const tipLeft = at !== undefined && x(at[0]) > W / 2;
+  const hoverCandle = hover === null ? undefined : ohlc[hover];
   return (
     <svg
       class={`price-chart ${direction}`}
@@ -200,8 +227,8 @@ function CandleChart(props: {
             y1={y(value)}
             y2={y(value)}
           />
-          <text class="axis" x={W - 4} y={y(value) + 4} text-anchor="end">
-            {tickLabel(value)}
+          <text class="axis" x={W - 4} y={y(value) + 5} text-anchor="end">
+            {usd(value)}
           </text>
         </g>
       ))}
@@ -223,7 +250,7 @@ function CandleChart(props: {
             <text
               class="axis"
               x={x(time)}
-              y={volumeTop + volumeHeight + 16}
+              y={volumeTop + volumeHeight + 18}
               text-anchor={anchor}
             >
               {wholeDays && midnight ? date : clock}
@@ -232,7 +259,7 @@ function CandleChart(props: {
               <text
                 class="axis date"
                 x={x(time)}
-                y={volumeTop + volumeHeight + 30}
+                y={volumeTop + volumeHeight + 34}
                 text-anchor={anchor}
               >
                 {date}
@@ -241,15 +268,48 @@ function CandleChart(props: {
           </g>
         );
       })}
-      <path class="area" d={area} fill="url(#price-fill)" />
-      <path class="trace" d={line} />
+      {candles ? (
+        <g>
+          {points.slice(0, real).map(([time, close], i) => {
+            const [open = close, wickHigh = close, wickLow = close] =
+              ohlc[i] ?? [];
+            const rising = close >= open;
+            const [bodyTop, bodyBottom] = [
+              y(Math.max(open, close)),
+              y(Math.min(open, close)),
+            ];
+            return (
+              <g key={time} class={rising ? 'candle up' : 'candle down'}>
+                <line
+                  x1={x(time)}
+                  x2={x(time)}
+                  y1={y(wickHigh)}
+                  y2={y(wickLow)}
+                />
+                <rect
+                  x={x(time) - barWidth / 2}
+                  y={bodyTop}
+                  width={barWidth}
+                  height={Math.max(1.5, bodyBottom - bodyTop)}
+                />
+              </g>
+            );
+          })}
+        </g>
+      ) : (
+        <>
+          <path class="area" d={area} fill="url(#price-fill)" />
+          <path class="trace" d={line} />
+        </>
+      )}
+      {carried !== null && <path class="trace carried" d={carried} />}
       <circle class="end" cx={x(last[0])} cy={y(last[1])} r="4" />
       {volumeHeight > 0 && (
         <g>
-          <text class="axis" x={PAD.left + 2} y={volumeTop + 10}>
+          <text class="axis" x={PAD.left + 2} y={volumeTop + 12}>
             Volume, top {usd(topVolume)}
           </text>
-          {points.map(([time, close], i) => {
+          {points.slice(0, real).map(([time, close], i) => {
             const height = ((volumes[i] ?? 0) / topVolume) * volumeHeight;
             const previous = points[i - 1]?.[1] ?? close;
             return (
@@ -278,16 +338,35 @@ function CandleChart(props: {
             transform={`translate(${String(Math.round(tipLeft ? x(at[0]) - TIP.width - 12 : x(at[0]) + 12))} ${String(PAD.top + 6)})`}
           >
             <rect width={TIP.width} height={TIP.height} rx="6" />
-            <text x="10" y="18" class="tip-time">
+            <text x="10" y="20" class="tip-time">
               {stamp(at[0])} UTC
             </text>
-            <text x="10" y="35">
-              Price {usd(at[1])}
+            <text x="10" y="40">
+              {hover !== null && hover >= real
+                ? `No trades, ${usd(at[1])}`
+                : `Close ${usd(at[1])}`}
             </text>
-            {volumeHeight > 0 && (
-              <text x="10" y="52">
-                Volume {usd(volumes[hover ?? 0] ?? 0)}
+            {candles &&
+            hoverCandle !== undefined &&
+            hover !== null &&
+            hover < real ? (
+              <text x="10" y="60">
+                O {usd(hoverCandle[0])} H {usd(hoverCandle[1])}
               </text>
+            ) : null}
+            {candles &&
+            hoverCandle !== undefined &&
+            hover !== null &&
+            hover < real ? (
+              <text x="10" y="78">
+                L {usd(hoverCandle[2])}
+              </text>
+            ) : (
+              volumeHeight > 0 && (
+                <text x="10" y="60">
+                  Volume {usd(volumes[hover ?? 0] ?? 0)}
+                </text>
+              )
             )}
           </g>
         </g>
@@ -296,25 +375,32 @@ function CandleChart(props: {
   );
 }
 
-function RangeStats({ chart }: { readonly chart: Chart }) {
-  const closes = chart.points.map(([, close]) => close);
+/** The chart's own first-to-last move, which differs from the pool's 24h change in the header. */
+function RangeStats({ series }: { readonly series: Series }) {
+  const closes = series.points.map(([, close]) => close);
   const [first = 0, last = 0] = [closes[0], closes.at(-1)];
-  const volume = (chart.volumes ?? []).reduce((sum, v) => sum + v, 0);
+  const volume = series.volumes.reduce((sum, v) => sum + v, 0);
   return (
     <dl class="range-stats">
       <div>
-        <dt>Over range</dt>
+        <dt title="First to last point drawn below. The header's 24h change comes from the pool's own snapshot.">
+          Chart change
+        </dt>
         <dd>
           {first > 0 ? <Change value={((last - first) / first) * 100} /> : '-'}
         </dd>
       </div>
       <div>
         <dt>Low</dt>
-        <dd class="num">{usd(Math.min(...closes))}</dd>
+        <dd class="num" title={fullValue(Math.min(...closes))}>
+          {usd(Math.min(...closes))}
+        </dd>
       </div>
       <div>
         <dt>High</dt>
-        <dd class="num">{usd(Math.max(...closes))}</dd>
+        <dd class="num" title={fullValue(Math.max(...closes))}>
+          {usd(Math.max(...closes))}
+        </dd>
       </div>
       {volume > 0 && (
         <div>
@@ -326,7 +412,51 @@ function RangeStats({ chart }: { readonly chart: Chart }) {
   );
 }
 
-/** The price card: headline price, a 24h or 7d candle chart with volume, and its sources. */
+function Legend(props: { readonly mode: Mode; readonly series: Series }) {
+  const { mode, series } = props;
+  const volume = series.volumes.some((v) => v > 0);
+  return (
+    <ul class="legend">
+      {mode === 'line' ? (
+        <li>
+          <span class="swatch line" />
+          Price (close), USD
+        </li>
+      ) : (
+        <>
+          <li>
+            <span class="swatch candle up" />
+            Candle that closed up
+          </li>
+          <li>
+            <span class="swatch candle down" />
+            Candle that closed down
+          </li>
+        </>
+      )}
+      {volume && (
+        <>
+          <li>
+            <span class="swatch vol up" />
+            Volume, price closed up
+          </li>
+          <li>
+            <span class="swatch vol down" />
+            Volume, price closed down
+          </li>
+        </>
+      )}
+      {series.real < series.points.length && (
+        <li>
+          <span class="swatch dash" />
+          Last price carried forward
+        </li>
+      )}
+    </ul>
+  );
+}
+
+/** The price card: headline price, a 24h, 7d or 30d chart as a line or candles with volume, and its sources. */
 export function PriceCard(props: {
   readonly mirror: Mirror;
   readonly fetchFn: typeof fetch;
@@ -336,25 +466,38 @@ export function PriceCard(props: {
 }) {
   const { mirror, fetchFn, price, change, headline } = props;
   const [range, setRange] = useState<Range>('24h');
-  const [asked, setAsked] = useState(false);
+  const [mode, setMode] = useState<Mode>('line');
+  const [asked, setAsked] = useState<ReadonlySet<Range>>(new Set());
   const pool = mirror.mainPool?.address ?? null;
-  const [week] = useRemote(asked && pool !== null ? pool : null, () =>
-    pool === null
-      ? Promise.reject(new Error('no pool'))
-      : getChart(fetchFn, mirror.mint, pool),
-  );
-  const [ref, width] = useWidth();
+  const longer = (r: '7d' | '30d') =>
+    useRemote(asked.has(r) && pool !== null ? pool : null, () =>
+      pool === null
+        ? Promise.reject(new Error('no pool'))
+        : getChart(fetchFn, mirror.mint, pool, r),
+    )[0];
+  const [week, month] = [longer('7d'), longer('30d')];
+  const [ref, { width, height }] = useSize();
   const day = mirror.chart ?? null;
-  const weekChart = week.status === 'ok' ? week.data : null;
-  const shown = range === '24h' ? day : weekChart;
+  const remote = range === '7d' ? week : month;
+  const longChart = remote.status === 'ok' ? remote.data : null;
+  const shown = range === '24h' ? day : longChart;
+  const { step } = RANGES[range];
+  const series =
+    shown === null
+      ? null
+      : toSeries(shown, Date.parse(shown.source.fetchedAt) / 1000, step);
   const text =
     price === undefined ? undefined : formatValue(price.value, 'USD');
+  const gap =
+    series !== null && series.real < series.points.length ? series : null;
   return (
     <div class="card price-card">
       <div class="price-head">
         {price !== undefined && text !== undefined ? (
           <p class="price-line" data-figure={price.id}>
-            <span class="price">{text}</span>
+            <span class="price" title={fullValue(price.value)}>
+              {text}
+            </span>
             {change !== undefined && (
               <span class="change-24h">
                 <Change value={change.value} />
@@ -366,62 +509,78 @@ export function PriceCard(props: {
           <p class="muted">Price not available from CoinGecko</p>
         )}
         {day !== null && pool !== null && (
-          <div class="seg" role="group" aria-label="Chart range">
-            {(Object.keys(RANGES) as Range[]).map((r) => (
-              <button
-                key={r}
-                type="button"
-                class={r === range ? 'on' : ''}
-                aria-pressed={r === range}
-                onClick={() => {
-                  setRange(r);
-                  if (r === '7d') setAsked(true);
-                }}
-              >
-                {RANGES[r].label}
-              </button>
-            ))}
+          <div class="chart-controls">
+            <div class="seg" role="group" aria-label="Chart range">
+              {(Object.keys(RANGES) as Range[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  class={r === range ? 'on' : ''}
+                  aria-pressed={r === range}
+                  title={`${RANGES[r].interval} candles`}
+                  onClick={() => {
+                    setRange(r);
+                    if (r !== '24h') setAsked(new Set([...asked, r]));
+                  }}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <div class="seg" role="group" aria-label="Chart type">
+              {(Object.keys(MODES) as Mode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  class={m === mode ? 'on' : ''}
+                  aria-pressed={m === mode}
+                  onClick={() => {
+                    setMode(m);
+                  }}
+                >
+                  {MODES[m]}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
-      <div class="chart-slot" ref={ref}>
-        {range === '7d' && week.status === 'loading' && (
+      <div class="chart-slot">
+        {range !== '24h' && remote.status === 'loading' && (
           <p class="muted" role="status">
-            Loading the 7 day chart...
+            Loading the {RANGES[range].name} chart...
           </p>
         )}
-        {range === '7d' && week.status === 'error' && (
+        {range !== '24h' && remote.status === 'error' && (
           <p class="error" role="alert">
-            Could not load the 7 day chart. {week.message}
+            Could not load the {RANGES[range].name} chart. {remote.message}
           </p>
         )}
-        {range === '7d' && week.status === 'ok' && weekChart === null && (
+        {range !== '24h' && remote.status === 'ok' && longChart === null && (
           <p class="muted">
-            CoinGecko has too few hourly candles for a 7 day chart.
+            CoinGecko has too few {RANGES[range].candle} candles for a{' '}
+            {RANGES[range].name} chart.
           </p>
         )}
-        {shown !== null && (
+        {series !== null && (
           <>
-            <RangeStats chart={shown} />
-            <CandleChart chart={shown} range={range} width={width} />
-            <ul class="legend">
-              <li>
-                <span class="swatch line" />
-                Price, USD
-              </li>
-              {(shown.volumes ?? []).some((v) => v > 0) && (
-                <>
-                  <li>
-                    <span class="swatch bar up" />
-                    Volume on a rising candle
-                  </li>
-                  <li>
-                    <span class="swatch bar down" />
-                    Volume on a falling candle
-                  </li>
-                </>
-              )}
-            </ul>
+            <RangeStats series={series} />
+            <div class="chart-box" ref={ref}>
+              <PriceChart
+                series={series}
+                range={range}
+                mode={mode}
+                width={width}
+                height={height}
+              />
+            </div>
+            <Legend mode={mode} series={series} />
+            {gap?.lastTrade != null && (
+              <p class="muted chart-note">
+                No trades since {stamp(gap.lastTrade).slice(-5)} UTC. The line
+                carries the last price forward to now.
+              </p>
+            )}
           </>
         )}
       </div>
@@ -433,8 +592,11 @@ export function PriceCard(props: {
           entries={[
             ...headline.map((f) => ({ label: f.label, source: f.source })),
             ...(day ? [{ label: 'Price chart', source: day.source }] : []),
-            ...(weekChart
-              ? [{ label: '7 day price chart', source: weekChart.source }]
+            ...(week.status === 'ok' && week.data
+              ? [{ label: '7 day price chart', source: week.data.source }]
+              : []),
+            ...(month.status === 'ok' && month.data
+              ? [{ label: '30 day price chart', source: month.data.source }]
               : []),
           ]}
         />

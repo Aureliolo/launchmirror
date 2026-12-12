@@ -29,6 +29,46 @@ describe('formatFigure for USD', () => {
   });
 });
 
+describe('formatFigure with subscript zeros', () => {
+  const sub = (value: number) =>
+    formatFigure(
+      {
+        id: 'x',
+        value,
+        label: 'X',
+        unit: 'USD',
+        source: { endpoint: '/x', fetchedAt: '2026-12-12T00:00:00.000Z' },
+      },
+      true,
+    );
+
+  it('folds four or more zeros after the point and leaves the plain form alone', () => {
+    expect(sub(0.000008731)).toBe('$0.0₅8731');
+    expect(sub(0.00001)).toBe('$0.0₄1');
+    expect(usd(0.000008731)).toBe('$0.000008731');
+  });
+
+  it('keeps shorter runs of zeros and larger prices as they are', () => {
+    expect(sub(0.001424)).toBe('$0.001424');
+    expect(sub(1.5)).toBe('$1.50');
+  });
+});
+
+describe('formatFigure for SOL', () => {
+  it('keeps a tiny price readable and names the unit', () => {
+    const sol = (value: number) =>
+      formatFigure({
+        id: 'x',
+        value,
+        label: 'X',
+        unit: 'SOL',
+        source: { endpoint: '/x', fetchedAt: '2026-12-12T00:00:00.000Z' },
+      });
+    expect(sol(0.000000151950084)).toBe('0.0000001520 SOL');
+    expect(sol(1.5)).toBe('1.50 SOL');
+  });
+});
+
 describe('dexName', () => {
   it('spells each venue one way and leaves an unknown id alone', () => {
     expect(dexName('pump-fun')).toBe('pump.fun');

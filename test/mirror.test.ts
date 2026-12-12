@@ -85,7 +85,11 @@ describe('buildMirror', () => {
     );
     const byId = Object.fromEntries(mirror.figures.map((f) => [f.id, f]));
     expect(mirror.name).toBe('Sailor');
-    expect(mirror.launchpad).toEqual({ dexId: 'pump-fun', graduated: false });
+    expect(mirror.launchpad).toEqual({
+      dexId: 'pump-fun',
+      graduated: false,
+      graduationPct: 55.84,
+    });
     expect(mirror.mainPool?.address).toBe(
       '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy',
     );
@@ -216,6 +220,35 @@ describe('buildMirror', () => {
     expect(mirror.pools?.source.endpoint).toMatch(/\/pools$/);
   });
 
+  it('adds token-wide totals and labels the main pool figures as such', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    const byId = Object.fromEntries(mirror.figures.map((f) => [f.id, f]));
+    const pools = mirror.pools?.pools ?? [];
+    expect(byId['total_liquidity_usd']?.value).toBeCloseTo(
+      pools.reduce((sum, p) => sum + (p.liquidityUsd ?? 0), 0),
+    );
+    expect(byId['total_liquidity_usd']?.label).toBe('Liquidity, all 2 pools');
+    expect(byId['total_volume_24h_usd']?.label).toBe('Volume 24h, all 2 pools');
+    expect(byId['liquidity_usd']?.label).toBe('Main pool liquidity');
+    expect(byId['volume_24h_usd']?.label).toBe('Main pool volume 24h');
+  });
+
+  it('reads the base and quote mint of each pool', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    const [zec, sol] = mirror.pools?.pools ?? [];
+    expect(zec?.baseMint).toBe(PUMP);
+    expect(zec?.quoteMint).not.toBe(sol?.quoteMint);
+    expect(sol?.quoteMint).toBe('So11111111111111111111111111111111111111112');
+  });
+
   it('drops candles older than 24 hours, which a thin token has a week back', async () => {
     const now = Math.floor(Date.now() / 1000);
     const week = 7 * 86_400;
@@ -323,7 +356,11 @@ describe('buildMirror', () => {
       );
     });
     const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
-    expect(mirror.launchpad).toEqual({ dexId: 'pump-fun', graduated: false });
+    expect(mirror.launchpad).toEqual({
+      dexId: 'pump-fun',
+      graduated: false,
+      graduationPct: 55.84,
+    });
   });
 
   function withInfo(
@@ -356,7 +393,90 @@ describe('buildMirror', () => {
       delete a['launchpad_details'];
     });
     const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
-    expect(mirror.launchpad).toEqual({ dexId: null, graduated: null });
+    expect(mirror.launchpad).toEqual({
+      dexId: null,
+      graduated: null,
+      graduationPct: null,
+    });
+  });
+
+  it('reads links, keeping only web addresses', async () => {
+    const fetchFn = withInfo(PUMP, (a) => {
+      a['websites'] = ['https://sailor.example', 'javascript:alert(1)'];
+      a['twitter_handle'] = '@sailor';
+      a['telegram_handle'] = 'sailorchat';
+      a['discord_url'] = 'ftp://x';
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.links).toEqual({
+      websites: ['https://sailor.example'],
+      twitter: 'https://x.com/sailor',
+      telegram: 'https://t.me/sailorchat',
+      discord: null,
+    });
+  });
+
+  it('reads each authority as revoked, present or unknown', async () => {
+    const fetchFn = withInfo(PUMP, (a) => {
+      a['mint_authority'] = 'no';
+      a['freeze_authority'] = DBC;
+    });
+    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    expect(mirror.safety.mintAuthority).toEqual({
+      state: 'revoked',
+      address: null,
+    });
+    expect(mirror.safety.freezeAuthority).toEqual({
+      state: 'present',
+      address: DBC,
+    });
+    const bare = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(withInfo(PUMP, () => undefined)),
+    );
+    expect(bare.safety.mintAuthority.state).toBe('unknown');
+    expect(bare.safety.source.endpoint).toMatch(/\/info$/);
+  });
+
+  it('lists the top holders with their tags and the share of supply', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    const rows = mirror.holders?.rows ?? [];
+    expect(rows).toHaveLength(10);
+    expect(rows[0]?.rank).toBe(1);
+    expect(rows[0]?.sharePct).toBeGreaterThan(0);
+    expect(rows.some((row) => row.label !== null)).toBe(true);
+    expect(mirror.holders?.source.endpoint).toMatch(/top_holders$/);
+  });
+
+  it('adds market cap and the SOL price only when the pool gives them', async () => {
+    const pools = structuredClone(fixture(PUMP, 'pools')) as {
+      data: { attributes: Record<string, unknown> }[];
+    };
+    const main = pools.data[0];
+    if (!main) throw new Error('fixture has no pool');
+    main.attributes['market_cap_usd'] = '123456';
+    const fetchFn = vi.fn((url: URL | string) => {
+      const name = new URL(url).pathname.split('/').pop() ?? '';
+      return Promise.resolve(
+        Response.json(name === 'pools' ? pools : fixture(PUMP, name)),
+      );
+    });
+    const withCap = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
+    const byId = Object.fromEntries(withCap.figures.map((f) => [f.id, f]));
+    expect(byId['market_cap_usd']?.value).toBe(123456);
+    expect(byId['price_sol']?.value).toBeCloseTo(1.5195e-7, 10);
+    const without = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    expect(without.figures.some((f) => f.id === 'market_cap_usd')).toBe(false);
+    expect(without.skipped).not.toContain('market_cap_usd');
   });
 
   it('maps a Believe token to meteora-dbc', async () => {
@@ -544,6 +664,33 @@ describe('GET /api/chart', () => {
     expect(asked.searchParams.get('limit')).toBe('168');
   });
 
+  it('serves a month as 4-hour candles with open, high and low kept', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const fetchFn = vi.fn(() =>
+      Promise.resolve(
+        Response.json({
+          data: {
+            attributes: {
+              ohlcv_list: [
+                [now - 14_400, 1, 3, 0.5, 2, 7],
+                [now - 3600, 2, 2, 2, 2, 7],
+              ],
+            },
+          },
+        }),
+      ),
+    );
+    const response = await ask(
+      `mint=${PUMP}&pool=${POOL}&range=30d`,
+      asFetch(fetchFn),
+    );
+    const chart: { ohlc: number[][] } = await response.json();
+    expect(chart.ohlc[0]).toEqual([1, 3, 0.5]);
+    const asked = new URL(String(fetchFn.mock.calls[0]));
+    expect(asked.searchParams.get('aggregate')).toBe('4');
+    expect(asked.searchParams.get('limit')).toBe('180');
+  });
+
   it('asks CoinGecko once for the same week', async () => {
     const env = makeEnv();
     const fetchFn = vi.fn(() =>
@@ -570,7 +717,7 @@ describe('GET /api/chart', () => {
     const fetchFn = vi.fn();
     for (const query of [
       `mint=nope&pool=${POOL}&range=7d`,
-      `mint=${PUMP}&pool=${POOL}&range=30d`,
+      `mint=${PUMP}&pool=${POOL}&range=90d`,
       `mint=${PUMP}&range=7d`,
     ])
       expect((await ask(query, asFetch(fetchFn))).status).toBe(400);

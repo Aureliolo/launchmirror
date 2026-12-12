@@ -22,6 +22,7 @@ const snapKey = (mint: string, day: string): string => `snap:${mint}:${day}`;
 const alertsKey = (mint: string, day: string): string =>
   `alerts:${mint}:${day}`;
 const seedKey = (mint: string): string => `seed:${mint}`;
+const sinceKey = (mint: string): string => `since:${mint}`;
 
 type WatchEnv = Pick<Env, 'CG_API_KEY' | 'WATCH'>;
 
@@ -152,6 +153,7 @@ async function addMint(
     return upstreamError(cause);
   }
   await env.WATCH.put(seedKey(mint), JSON.stringify(seed));
+  await env.WATCH.put(sinceKey(mint), JSON.stringify(new Date().toISOString()));
   await env.WATCH.put(LIST_KEY, JSON.stringify([...list, mint]));
   return Response.json(
     { mint, added: true, seeded: seed.length },
@@ -171,8 +173,10 @@ async function readMint(env: WatchEnv, mint: string): Promise<Response> {
     ),
   ]);
   const alerts = alertsByDay.flatMap((day) => day ?? []);
+  const since = await env.WATCH.get<string>(sinceKey(mint), 'json');
   return Response.json({
     mint,
+    ...(since === null ? {} : { since }),
     seeded: (await env.WATCH.get<SeededPoint[]>(seedKey(mint), 'json')) ?? [],
     snapshots: snapshots.filter((snapshot) => snapshot !== null),
     alerts,

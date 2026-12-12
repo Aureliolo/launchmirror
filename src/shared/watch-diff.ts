@@ -36,6 +36,9 @@ export interface Alert {
   readonly after: Figure;
 }
 
+/** Liquidity is always the token-wide total across its pools, never the main pool alone. */
+export const LIQUIDITY_LABEL = 'Liquidity (whole token)';
+
 export const THRESHOLDS = {
   walletSharePoints: 5,
   liquidityDrop: 0.3,
@@ -192,7 +195,7 @@ export function diffSnapshots(prev: Snapshot, next: Snapshot): Alert[] {
       kind: 'liquidity-down',
       ...figures(
         'liquidity',
-        'Liquidity',
+        LIQUIDITY_LABEL,
         'USD',
         { day: prev.day, source: prev.sources.pools, value: prev.liquidityUsd },
         { day: next.day, source: next.sources.pools, value: next.liquidityUsd },

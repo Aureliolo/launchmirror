@@ -1,6 +1,11 @@
 import { poolPage, type Figure, type Source } from '../shared/evidence';
 import { dexName } from '../shared/format';
-import { medianOf, rankAmong } from '../shared/rank';
+import {
+  MIN_ACTIVE_PEERS,
+  hasTraded,
+  medianOf,
+  rankAmong,
+} from '../shared/rank';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv } from './coingecko';
 import {
@@ -16,7 +21,6 @@ import {
 } from './cohort-query';
 import { dig, num } from './mirror';
 
-export const MIN_PEERS = 10;
 const MAX_REFINES = 4;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -28,9 +32,14 @@ export interface CohortResult {
   readonly pool: string;
   readonly dex: string;
   readonly window: { readonly from: string; readonly to: string };
+  /** The peers that traded in the last day: the set every rank is against. */
   readonly peers: Figure;
+  /** Every peer in the window, idle ones included. */
+  readonly launched: Figure;
   /** True when pools remain past MAX_PAGES, so the peers are the newest pools of the window only. A capped read that never reaches the token is not ranked. */
   readonly truncated: boolean;
+  /** The read stopped before it reached our pool, so no rank is claimed whatever the peers did. */
+  readonly incomplete: boolean;
   /** Where the token's own values came from. Each rank figure's source is the peer list. */
   readonly ownSource: Source;
   /** Empty when the cohort is too small to rank. */
@@ -39,6 +48,8 @@ export interface CohortResult {
   readonly medians: Readonly<Record<string, Figure>>;
   /** The token's own value for each rank, keyed by the rank figure id. */
   readonly owns: Readonly<Record<string, Figure>>;
+  /** The peers' values behind each rank, so the page can rank its own snapshot of our value. */
+  readonly peerValues: Readonly<Record<string, readonly number[]>>;
   readonly status: 'ranked' | 'too_small';
 }
 
@@ -109,7 +120,7 @@ function describe(
   halfMinutes: number,
   truncated: boolean,
 ): string {
-  const what = `${dexName(dex)} pools launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
+  const what = `${dexName(dex)} pools that traded in the last day, launched within ${windowName(halfMinutes)} either side of yours, each with at least $${MIN_LIQUIDITY_USD.toLocaleString('en-US')} liquidity`;
   return truncated
     ? `the newest ${String(count)} of the ${what}`
     : `${String(count)} ${what}`;
@@ -248,11 +259,13 @@ export async function buildCohort(
     source,
   } = set;
   const half = set.halfMinutes;
-  const peerList = set.peers;
+  const launchedList = set.peers;
+  const peerList = launchedList.filter((p) => hasTraded(p.values));
   const own = { endpoint: set.ownEndpoint, fetchedAt: set.ownFetchedAt };
   const ranks: Figure[] = [];
   const medians: Record<string, Figure> = {};
   const owns: Record<string, Figure> = {};
+  const peerValues: Record<string, readonly number[]> = {};
   const ownFigureSource = {
     endpoint: own.endpoint,
     fetchedAt: own.fetchedAt,
@@ -262,7 +275,7 @@ export async function buildCohort(
     const value = ownPool.values[id];
     if (value === undefined) continue;
     const others = peerList.flatMap((p) => p.values[id] ?? []);
-    if (missesToken || others.length < MIN_PEERS) continue;
+    if (missesToken || others.length < MIN_ACTIVE_PEERS) continue;
     const rank = rankAmong(value, others);
     const median = medianOf(others);
     if (rank === null || median === null) continue;
@@ -275,6 +288,7 @@ export async function buildCohort(
       unit: 'rank',
       source,
     });
+    peerValues[rankId] = others;
     owns[rankId] = {
       id: `cohort.${id}.own`,
       value,
@@ -304,7 +318,15 @@ export async function buildCohort(
       unit: 'pools',
       source,
     },
+    launched: {
+      id: 'cohort.launched',
+      value: launchedList.length,
+      label: `${dexName(dex)} pools launched beside yours`,
+      unit: 'pools',
+      source,
+    },
     truncated,
+    incomplete: missesToken,
     ownSource: {
       endpoint: own.endpoint,
       fetchedAt: own.fetchedAt,
@@ -313,6 +335,7 @@ export async function buildCohort(
     ranks,
     medians,
     owns,
+    peerValues,
     status: ranks.length > 0 ? 'ranked' : 'too_small',
   };
 }

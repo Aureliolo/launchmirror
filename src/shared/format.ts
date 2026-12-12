@@ -30,7 +30,11 @@ export const DEX_NAMES: Readonly<Record<string, string>> = {
 /** The one spelling of a dex id wherever the page or a draft names a venue. */
 export const dexName = (id: string): string => DEX_NAMES[id] ?? id;
 
-function formatUsd(value: number): string {
+const SUBSCRIPTS = '₀₁₂₃₄₅₆₇₈₉';
+/** Leading zeros after the point from which a price is written as 0.0₅8731. */
+const SUBSCRIPT_ZEROS = 4;
+
+function formatUsd(value: number, subscript: boolean): string {
   const sign = value < 0 ? '-' : '';
   const abs = Math.abs(value);
   for (const [size, suffix] of SUFFIXES) {
@@ -44,6 +48,15 @@ function formatUsd(value: number): string {
       ? `${sign}$${threeFigures(abs / 1e3)}k`
       : `${sign}$${text}`;
   }
+  if (subscript) {
+    const [mantissa = '', exponent = '0'] = abs.toExponential(3).split('e');
+    const zeros = -Number(exponent) - 1;
+    if (zeros >= SUBSCRIPT_ZEROS) {
+      const marks = Array.from(String(zeros), (d) => SUBSCRIPTS[Number(d)]);
+      const digits = mantissa.replace('.', '').replace(/(?<=\d)0+$/, '');
+      return `${sign}$0.0${marks.join('')}${digits}`;
+    }
+  }
   // Four significant digits, so tiny meme-coin prices stay readable.
   const decimals = Math.min(20, 3 - Math.floor(Math.log10(abs)));
   return `${sign}$${abs.toFixed(decimals)}`;
@@ -52,11 +65,15 @@ function formatUsd(value: number): string {
 /**
  * The one display format for a figure. Unit 'USD' gives $1.23M style,
  * unit '%' gives one decimal and a percent sign, 'rank' gives #3 of 39,
- * any other unit a plain number with comma groups.
+ * any other unit a plain number with comma groups. subscript writes a long
+ * run of zeros in a small price as a subscript count. Text that is signed or
+ * number-checked keeps the plain digits.
  */
-export function formatFigure(figure: Figure): string {
+export function formatFigure(figure: Figure, subscript = false): string {
   const { value, unit, outOf } = figure;
-  if (unit === 'USD') return formatUsd(value);
+  if (unit === 'USD') return formatUsd(value, subscript);
+  if (unit === 'SOL')
+    return `${formatUsd(value, subscript).replace('$', '')} SOL`;
   if (unit === '%') return `${value.toFixed(1)}%`;
   // Display only: the figure keeps its exact value.
   if (unit === 'rank' && outOf !== undefined)

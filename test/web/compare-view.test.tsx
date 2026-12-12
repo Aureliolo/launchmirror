@@ -31,6 +31,7 @@ const pool = (
 ): ComparePool => ({
   address,
   name,
+  mint: `${address}mint1234567890`,
   createdAt: '2026-12-07T21:27:50.000Z',
   ours,
   liquidity,
@@ -71,7 +72,7 @@ const result = (selected: string[]): CompareResult => ({
   pools,
   selected,
   series: [POOL, ...selected].map((a, i) =>
-    seriesOf(a, (i + 1) * 30 * (i % 2 ? -1 : 1)),
+    seriesOf(a, Math.max(-90, (i + 1) * 30 * (i % 2 ? -1 : 1))),
   ),
   sources: { peers: source, own: source },
   status: 'ok',
@@ -171,19 +172,39 @@ describe('the side-by-side table', () => {
     const el = await open(live().fetchFn);
     const volume = el.querySelectorAll('.cmp-table tbody tr')[1];
     const cells = [...(volume?.querySelectorAll('td') ?? [])];
-    expect(text(cells[1])).toContain('Leads');
+    expect(text(cells[1])).toContain('Best of these');
     expect(text(cells[1])).toContain('#1 of 6');
-    expect(text(cells[0])).not.toContain('Leads');
+    expect(text(cells[0])).not.toContain('Best of these');
     expect(text(cells[0])).toContain('#2 of 6');
     const same = el.querySelectorAll('.cmp-table tbody tr')[2];
-    expect(text(same)).not.toContain('Leads');
+    expect(text(same)).not.toContain('Best of these');
   });
 
   it('keeps the CoinGecko source reachable', async () => {
     const el = await open(live().fetchFn);
     const marks = el.querySelectorAll('.src.line button');
     expect(marks.length).toBe(3);
-    expect(marks[0]?.textContent).toBe('Data: CoinGecko');
+    expect(marks[0]?.textContent).toBe('Sources');
+  });
+});
+
+describe('the phone view of the table', () => {
+  it('offers one peer at a time with a picker that moves the shown column', async () => {
+    const el = await open(live().fetchFn);
+    const table = el.querySelector('.cmp-table');
+    expect(table?.getAttribute('data-view')).toBe('1');
+    const picker = el.querySelector<HTMLSelectElement>('.cmp-pick select');
+    expect(
+      [...(picker?.options ?? [])].map((option) => option.textContent),
+    ).toEqual(['Big', 'Fresh', 'Mid']);
+    await act(() => {
+      if (picker) picker.value = '3';
+      picker?.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(table?.getAttribute('data-view')).toBe('3');
+    expect(
+      el.querySelectorAll('.cmp-table tbody tr:first-child [data-col]'),
+    ).toHaveLength(4);
   });
 });
 
@@ -304,11 +325,12 @@ describe('the peer scatter', () => {
   it('draws every pool with volume and counts the idle ones', async () => {
     const el = await open(live().fetchFn);
     const scatter = el.querySelector('svg.scatter');
-    expect(scatter?.querySelectorAll('circle.pool-dot')).toHaveLength(1);
+    expect(scatter?.querySelectorAll('circle.pool-dot')).toHaveLength(2);
+    expect(scatter?.querySelector('rect.floor')).not.toBeNull();
     expect(scatter?.querySelectorAll('circle.pick-dot')).toHaveLength(4);
     expect(text(scatter?.querySelector('.own-label'))).toBe('Sailor');
     expect(text(el.querySelectorAll('.compare-card')[2])).toContain(
-      '1 pool has no 24h volume',
+      '1 pool has no 24h volume and sit on the marked row',
     );
     expect(scatter?.getAttribute('aria-label')).toContain(
       'Ours: $4k liquidity, $900 volume',
@@ -320,10 +342,15 @@ describe('the peer scatter', () => {
     const scatter = el.querySelector('svg.scatter');
     await key(scatter, 'ArrowRight');
     const first = text(el.querySelector('.compare-card:last-of-type .readout'));
-    expect(first).toContain('Low / SOL');
-    expect(first).toContain('Liquidity');
-    expect(first).toContain('$1.5k');
-    expect(first).toContain('$50');
+    expect(first).toContain('Idle / SOL');
+    await key(scatter, 'ArrowRight');
+    const second = text(
+      el.querySelector('.compare-card:last-of-type .readout'),
+    );
+    expect(second).toContain('Low / SOL');
+    expect(second).toContain('Liquidity');
+    expect(second).toContain('$1.5k');
+    expect(second).toContain('$50');
     for (let i = 0; i < 6; i += 1) {
       if (
         text(el.querySelector('.compare-card:last-of-type .readout')).includes(
@@ -336,6 +363,61 @@ describe('the peer scatter', () => {
     expect(
       text(el.querySelector('.compare-card:last-of-type .readout')),
     ).toContain('Sailor (ours)');
+  });
+});
+
+describe('the scatter axes and labels', () => {
+  it('writes both axes in one short format and labels every compared pool', async () => {
+    const el = await open(live().fetchFn);
+    const scatter = el.querySelector('svg.scatter');
+    const axis = [...(scatter?.querySelectorAll('text.axis') ?? [])].map(text);
+    expect(axis).toContain('$1k');
+    expect(axis).toContain('$10k');
+    expect(axis.some((a) => /^\$\d+\.\d{2,}$/.test(a))).toBe(false);
+    const labels = [
+      ...(scatter?.querySelectorAll('.own-label, .peer-label') ?? []),
+    ].map(text);
+    expect(labels).toEqual(expect.arrayContaining(['Sailor', 'Big', 'Mid']));
+  });
+});
+
+describe('the swap list', () => {
+  it('flags a pool whose FDV is below its liquidity', async () => {
+    const { fetchFn } = server((peers) => ({
+      ...result(peers ?? defaults),
+      pools: pools.map((p) =>
+        p.address === 'PeerLow' ? { ...p, fdv: 100 } : p,
+      ),
+    }));
+    const el = await open(fetchFn);
+    await click(
+      el.querySelector('button[aria-label="Swap Fresh for another peer"]'),
+    );
+    const rows = [...el.querySelectorAll('.swap-list button')];
+    const flagged = rows.filter((b) => text(b).includes('FDV below liquidity'));
+    expect(flagged.map((b) => text(b.querySelector('strong')))).toEqual([
+      'Low',
+    ]);
+  });
+});
+
+describe('the table details', () => {
+  it('shows a short mint under each name and flags an FDV below liquidity', async () => {
+    const el = await open(live().fetchFn);
+    const heads = [...el.querySelectorAll('.cmp-table thead .col-name')];
+    expect(text(heads[1]?.querySelector('.mint'))).toBe('Peer...7890');
+    const flagged = [...el.querySelectorAll('.cmp-table .flag')];
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]?.closest('th')?.textContent).toContain('Big');
+  });
+
+  it('draws the price change from a zero line, red to the left and green to the right', async () => {
+    const el = await open(live().fetchFn);
+    const row = [...el.querySelectorAll('.cmp-table tbody tr')].find((r) =>
+      text(r.querySelector('th')).includes('price change'),
+    );
+    expect(row?.querySelectorAll('.track.diverging')).toHaveLength(4);
+    expect(row?.querySelectorAll('.fill.neg').length).toBeGreaterThan(0);
   });
 });
 

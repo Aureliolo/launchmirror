@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Figure, Source } from '../shared/evidence';
 import {
+  fdvBelowLiquidity,
   MAX_COMPARED,
   niceTicks,
   percentSeries,
   type ComparePool,
   type CompareResult,
 } from '../shared/compare';
+import { shortMint } from '../shared/activity';
+import { compareFromMirror } from '../shared/cohort-align';
 import { formatDate, formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
-import { rankAmong } from '../shared/rank';
+import { hasTraded, rankAmong } from '../shared/rank';
 import { getCompare, type Mirror } from './api';
 import { Async, FigureValue, SourcesMark, sourceTitle, useRemote } from './ui';
 
@@ -18,7 +21,7 @@ type Key = KeyboardEvent;
 
 type Metric = Exclude<
   keyof ComparePool,
-  'address' | 'name' | 'createdAt' | 'ours'
+  'address' | 'name' | 'createdAt' | 'ours' | 'mint'
 >;
 
 const METRICS: readonly (readonly [Metric, string, string])[] = [
@@ -46,7 +49,7 @@ const figureOf = (
 };
 
 const usd = (value: number, source: Source): string =>
-  formatFigure({ id: 'axis', value, label: '', unit: 'USD', source });
+  formatFigure({ id: 'axis', value, label: '', unit: 'USD', source }, true);
 
 const shortName = (pool: ComparePool, mirror: Mirror): string =>
   pool.ours
@@ -58,6 +61,29 @@ const stamp = (seconds: number): string =>
   formatUtc(new Date(seconds * 1000).toISOString())
     .replace(/ \d{4} /, ' ')
     .replace(' UTC', '');
+
+/** Axis labels stay short so both scatter axes read alike. */
+const compactUsd = (value: number): string => {
+  const [unit, suffix] =
+    value >= 1e9
+      ? [1e9, 'B']
+      : value >= 1e6
+        ? [1e6, 'M']
+        : value >= 1e3
+          ? [1e3, 'k']
+          : [1, ''];
+  return `$${String(+(value / unit).toPrecision(3))}${suffix}`;
+};
+
+/** A line that did not move, or fell to nothing, would stretch the axis for no reason. */
+const offAxis = (
+  points: readonly (readonly [number, number])[],
+): string | null => {
+  const values = points.map(([, v]) => v);
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  if (lo <= -99.9) return 'fell 100%, not drawn';
+  return hi - lo < 0.05 ? 'did not move' : null;
+};
 
 const signed = (value: number): string =>
   `${value > 0 ? '+' : ''}${value.toFixed(1)}%`;
@@ -93,18 +119,42 @@ function Table(props: {
   readonly onRemove: (address: string) => void;
 }) {
   const { data, columns, mirror, onSwap, onRemove } = props;
+  const [view, setView] = useState(1);
+  const phoneCol = Math.min(view, columns.length - 1);
   const others = (metric: Metric, pool: ComparePool) =>
     data.pools
-      .filter((p) => p.address !== pool.address)
+      .filter((p) => p.address !== pool.address && (p.ours || hasTraded(p)))
       .flatMap((p) => p[metric] ?? []);
   return (
     <div class="cmp-scroll">
-      <table class="cmp-table">
+      {columns.length > 2 && (
+        <label class="cmp-pick">
+          Compare ours with
+          <select
+            value={String(phoneCol)}
+            onChange={(e) => {
+              setView(Number(e.currentTarget.value));
+            }}
+          >
+            {columns.slice(1).map((pool, i) => (
+              <option key={pool.address} value={String(i + 1)}>
+                {shortName(pool, mirror)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <table class="cmp-table" data-view={String(phoneCol)}>
         <thead>
           <tr>
             <th scope="col">Metric</th>
             {columns.map((pool, i) => (
-              <th scope="col" key={pool.address} class={`s${String(i)}`}>
+              <th
+                scope="col"
+                key={pool.address}
+                class={`s${String(i)}`}
+                data-col={i}
+              >
                 <span class="col-head">
                   <Avatar pool={pool} mirror={mirror} index={i} />
                   <span class="col-name">
@@ -113,6 +163,16 @@ function Table(props: {
                       {pool.ours ? 'Ours, ' : ''}launched{' '}
                       {formatUtc(pool.createdAt)}
                     </span>
+                    {pool.mint !== null && (
+                      <span class="muted mint" title={pool.mint}>
+                        {shortMint(pool.mint)}
+                      </span>
+                    )}
+                    {fdvBelowLiquidity(pool) && (
+                      <span class="flag">
+                        FDV below liquidity, so unreliable
+                      </span>
+                    )}
                   </span>
                 </span>
                 {!pool.ours && (
@@ -161,6 +221,7 @@ function Table(props: {
             const shown = columns.flatMap((p) => p[metric] ?? []);
             const top = Math.max(...shown.map(Math.abs), 0);
             const best = Math.max(...shown);
+            const signedRow = metric === 'priceChange24h';
             return (
               <tr key={metric}>
                 <th scope="row">{label}</th>
@@ -168,7 +229,7 @@ function Table(props: {
                   const figure = figureOf(pool, metric, data.sources.peers);
                   if (!figure)
                     return (
-                      <td key={pool.address} class="muted">
+                      <td key={pool.address} class="muted" data-col={i}>
                         not available
                       </td>
                     );
@@ -178,6 +239,7 @@ function Table(props: {
                   return (
                     <td
                       key={pool.address}
+                      data-col={i}
                       class={leads ? 'lead' : undefined}
                       title={`Source: ${sourceTitle(pool.ours ? data.sources.own : data.sources.peers)}`}
                     >
@@ -186,19 +248,26 @@ function Table(props: {
                         change={figure.unit === '%'}
                         mark={false}
                       />
-                      <span class="track" aria-hidden="true">
+                      <span
+                        class={signedRow ? 'track diverging' : 'track'}
+                        aria-hidden="true"
+                      >
                         <span
-                          class={`fill s${String(i)}`}
+                          class={`fill s${String(i)}${signedRow ? (figure.value < 0 ? ' neg' : ' pos') : ''}`}
                           style={{
-                            width: `${String(top === 0 ? 0 : Math.round((Math.abs(figure.value) / top) * 100))}%`,
+                            width: `${String(top === 0 ? 0 : Math.round((Math.abs(figure.value) / top) * (signedRow ? 50 : 100)))}%`,
                           }}
                         />
                       </span>
                       {rank && (
                         <span class="rank muted">
-                          #{rank.position} of {rank.outOf}
-                          {leads && <strong class="lead-tag">Leads</strong>}
+                          #{rank.position} of {rank.outOf} in the set
                         </span>
+                      )}
+                      {leads && (
+                        <strong class="lead-tag">
+                          Best of these {columns.length}
+                        </strong>
                       )}
                     </td>
                   );
@@ -268,6 +337,9 @@ function Swapper(props: {
                 }}
               >
                 <strong>{shortName(pool, mirror)}</strong>
+                {fdvBelowLiquidity(pool) && (
+                  <span class="flag">FDV below liquidity, so unreliable</span>
+                )}
                 <span class="muted">
                   {formatDate(pool.createdAt)} ·{' '}
                   {pool.volume24h === null
@@ -324,19 +396,31 @@ function Overlay(props: {
   const [at, setAt] = useState<number | null>(null);
   const { ref, width: boxWidth } = useWidth();
   const boxHeight = boxWidth < 520 ? 280 : 360;
-  const lines = columns.flatMap((pool, i) => {
+  const all = columns.flatMap((pool, i) => {
     const series = data.series.find((s) => s.address === pool.address);
     const points = series ? percentSeries(series.points) : [];
     return points.length > 1
-      ? [{ pool, i, points, name: shortName(pool, mirror) }]
+      ? [
+          {
+            pool,
+            i,
+            points,
+            name: shortName(pool, mirror),
+            off: offAxis(points),
+          },
+        ]
       : [];
   });
+  const moving = all.filter((l) => l.off === null);
+  const lines = moving.length > 0 ? moving : all;
   const missing = columns.filter(
-    (p) => !lines.some((l) => l.pool.address === p.address),
+    (p) => !all.some((l) => l.pool.address === p.address),
   );
   const times = lines.flatMap((l) => l.points.map(([t]) => t));
   const [t0, t1] = [Math.min(...times), Math.max(...times)];
   const values = lines.flatMap((l) => l.points.map(([, v]) => v));
+  const note = (address: string) =>
+    all.find((l) => l.pool.address === address && !lines.includes(l))?.off;
   const ticks = niceTicks(Math.min(...values, 0), Math.max(...values, 0));
   const [lo = 0, hi = 1] = [ticks[0], ticks[ticks.length - 1]];
   const [w, h] = [
@@ -389,14 +473,17 @@ function Overlay(props: {
     <div ref={ref}>
       <ul class="legend" aria-label="Chart legend">
         {columns.map((pool, i) => {
-          const line = lines.find((l) => l.pool.address === pool.address);
+          const line = all.find((l) => l.pool.address === pool.address);
           const end = line?.points[line.points.length - 1]?.[1];
+          const skipped = note(pool.address);
           return (
             <li key={pool.address} class={`s${String(i)}`}>
               <span class="swatch" aria-hidden="true" />
               {shortName(pool, mirror)}
               <span class="muted">
-                {end === undefined ? 'no chart' : `${signed(end)} over 24h`}
+                {end === undefined
+                  ? 'no chart'
+                  : `${signed(end)} over 24h${skipped ? `, ${skipped}` : ''}`}
               </span>
             </li>
           );
@@ -510,7 +597,8 @@ function Overlay(props: {
   );
 }
 
-const SC = { left: 64, right: 20, top: 14, bottom: 46 };
+const SC = { left: 64, right: 20, top: 24, bottom: 46 };
+const FLOOR = 26;
 
 function Scatter(props: {
   readonly data: CompareResult;
@@ -522,36 +610,45 @@ function Scatter(props: {
   const { ref, width: boxWidth } = useWidth();
   const boxHeight = boxWidth < 520 ? 300 : 400;
   const drawn = data.pools
-    .filter((p) => (p.liquidity ?? 0) > 0 && (p.volume24h ?? 0) > 0)
+    .filter((p) => (p.liquidity ?? 0) > 0)
     .sort((a, b) => (a.liquidity ?? 0) - (b.liquidity ?? 0));
-  const idle = data.pools.length - drawn.length;
-  if (drawn.length === 0)
+  const traded = drawn.filter((p) => (p.volume24h ?? 0) > 0);
+  const floored = drawn.length - traded.length;
+  const hidden = data.pools.length - drawn.length;
+  if (traded.length === 0)
     return (
       <div ref={ref}>
         <p class="muted">No pool has traded.</p>
       </div>
     );
-  const decade = (pick: (p: ComparePool) => number | null) => {
-    const logs = drawn.map((p) => Math.log10(pick(p) ?? 1));
+  const decade = (
+    pools: readonly ComparePool[],
+    pick: (p: ComparePool) => number | null,
+  ) => {
+    const logs = pools.map((p) => Math.log10(pick(p) ?? 1));
     return [
       Math.floor(Math.min(...logs)),
       Math.ceil(Math.max(...logs)) || 1,
     ] as const;
   };
   const [[xl, xh], [yl, yh]] = [
-    decade((p) => p.liquidity),
-    decade((p) => p.volume24h),
+    decade(drawn, (p) => p.liquidity),
+    decade(traded, (p) => p.volume24h),
   ];
   const [w, h] = [
     boxWidth - SC.left - SC.right,
-    boxHeight - SC.top - SC.bottom,
+    boxHeight - SC.top - SC.bottom - FLOOR,
   ];
   const gx = (v: number) =>
     SC.left + ((Math.log10(v) - xl) / (xh - xl || 1)) * w;
   const gy = (v: number) =>
     SC.top + (1 - (Math.log10(v) - yl) / (yh - yl || 1)) * h;
+  const floorY = SC.top + h + FLOOR / 2 + 6;
   const pos = (p: ComparePool) =>
-    [gx(p.liquidity ?? 1), gy(p.volume24h ?? 1)] as const;
+    [
+      gx(p.liquidity ?? 1),
+      (p.volume24h ?? 0) > 0 ? gy(p.volume24h ?? 1) : floorY,
+    ] as const;
   const decades = (a: number, b: number) =>
     Array.from({ length: b - a + 1 }, (_, k) => a + k);
   const column = (p: ComparePool) =>
@@ -619,10 +716,22 @@ function Scatter(props: {
               y={gy(10 ** d) + 4}
               text-anchor="end"
             >
-              {usd(10 ** d, data.sources.peers)}
+              {compactUsd(10 ** d)}
             </text>
           </g>
         ))}
+        <g>
+          <rect
+            class="floor"
+            x={SC.left}
+            y={SC.top + h + 6}
+            width={w}
+            height={FLOOR}
+          />
+          <text class="axis" x={SC.left - 8} y={floorY + 4} text-anchor="end">
+            none
+          </text>
+        </g>
         {decades(xl, xh).map((d) => (
           <g key={`x${String(d)}`}>
             <line
@@ -630,7 +739,7 @@ function Scatter(props: {
               x1={gx(10 ** d)}
               x2={gx(10 ** d)}
               y1={SC.top}
-              y2={SC.top + h}
+              y2={SC.top + h + FLOOR + 6}
             />
             <text
               class="axis"
@@ -638,7 +747,7 @@ function Scatter(props: {
               y={boxHeight - 26}
               text-anchor="middle"
             >
-              {usd(10 ** d, data.sources.peers)}
+              {compactUsd(10 ** d)}
             </text>
           </g>
         ))}
@@ -670,8 +779,8 @@ function Scatter(props: {
             />
             <text
               class="axis"
-              x={gx(10 ** parity[1]) - 6}
-              y={gy(10 ** parity[1]) + 14}
+              x={gx(10 ** parity[1]) - 8}
+              y={gy(10 ** parity[1]) - 8}
               text-anchor="end"
             >
               volume = liquidity
@@ -697,11 +806,13 @@ function Scatter(props: {
           return (
             <g key={p.address} class={`s${String(column(p))}`}>
               <circle class="pick-dot" cx={cx} cy={cy} r={p.ours ? 8 : 6} />
-              {p.ours && (
-                <text class="own-label" x={cx + 12} y={cy - 8}>
-                  {shortName(p, mirror)}
-                </text>
-              )}
+              <text
+                class={p.ours ? 'own-label' : 'peer-label'}
+                x={cx + 12}
+                y={cy - 8}
+              >
+                {shortName(p, mirror)}
+              </text>
             </g>
           );
         })}
@@ -744,10 +855,12 @@ function Scatter(props: {
           </span>
         )}
       </p>
-      {idle > 0 && (
+      {(floored > 0 || hidden > 0) && (
         <p class="muted caption">
-          {idle} {idle === 1 ? 'pool has' : 'pools have'} no 24h volume, which a
-          log scale cannot draw.
+          {floored > 0 &&
+            `${String(floored)} ${floored === 1 ? 'pool has' : 'pools have'} no 24h volume and sit on the marked row at the bottom, since a log scale cannot draw zero. `}
+          {hidden > 0 &&
+            `${String(hidden)} ${hidden === 1 ? 'pool has' : 'pools have'} no liquidity figure and ${hidden === 1 ? 'is' : 'are'} left out.`}
         </p>
       )}
     </div>
@@ -758,9 +871,13 @@ function Body(props: {
   readonly data: CompareResult;
   readonly mirror: Mirror;
   readonly onChoose: (peers: readonly string[]) => void;
+  readonly onData?: ((data: CompareResult) => void) | undefined;
 }) {
-  const { data, mirror, onChoose } = props;
+  const { data, mirror, onChoose, onData } = props;
   const [slot, setSlot] = useState<number | null>(null);
+  useEffect(() => {
+    onData?.(data);
+  }, [data, onData]);
   const own = data.pools.find((p) => p.ours);
   if (data.status === 'too_small' || !own)
     return (
@@ -787,8 +904,9 @@ function Body(props: {
         <h2 id="compare-h">Side by side</h2>
         <p class="muted">
           Our token against up to {MAX_COMPARED} peers from the{' '}
-          {data.pools.length - 1} in the set. A bar shows each pool against the
-          longest in its row, and the small rank is among the whole set.
+          {data.pools.filter((p) => !p.ours && hasTraded(p)).length} that traded
+          in the last day. A bar shows each pool against the longest in its row,
+          and the small rank is among those pools.
         </p>
         <Table
           data={data}
@@ -868,20 +986,31 @@ function Body(props: {
 export function CompareView(props: {
   readonly mirror: Mirror;
   readonly fetchFn?: typeof fetch;
+  readonly onData?: (data: CompareResult) => void;
 }) {
-  const { mirror, fetchFn = fetch } = props;
+  const { mirror, fetchFn = fetch, onData } = props;
   const pool =
     mirror.launchpad.dexId === null ? null : (mirror.mainPool?.address ?? null);
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
   const [remote] = useRemote(
     pool === null ? null : `${pool}|${chosen?.join(',') ?? 'default'}`,
-    () => getCompare(fetchFn, pool ?? '', chosen),
+    () =>
+      getCompare(fetchFn, pool ?? '', chosen).then((data) =>
+        compareFromMirror(data, mirror.figures),
+      ),
     true,
   );
   if (pool === null) return null;
   return (
     <Async remote={remote} what="side-by-side comparison">
-      {(data) => <Body data={data} mirror={mirror} onChoose={setChosen} />}
+      {(data) => (
+        <Body
+          data={data}
+          mirror={mirror}
+          onChoose={setChosen}
+          onData={onData}
+        />
+      )}
     </Async>
   );
 }

@@ -19,7 +19,16 @@ export interface Mirror {
   readonly launchpad: {
     readonly dexId: string | null;
     readonly graduated: boolean | null;
+    /** CoinGecko's bonding-curve progress, 0 to 100, null when it sends none. */
+    readonly graduationPct: number | null;
   };
+  readonly links: Links;
+  readonly safety: {
+    readonly mintAuthority: Authority;
+    readonly freezeAuthority: Authority;
+    readonly source: Source;
+  };
+  readonly holders: HolderList | null;
   readonly mainPool: {
     readonly address: string;
     readonly dex: string | null;
@@ -32,12 +41,40 @@ export interface Mirror {
   readonly pools: PoolList | null;
 }
 
-/** The main pool's candles, oldest first: 15-minute for a day, hourly for a week. */
+/** A mint or freeze authority as CoinGecko reports it: "no" is revoked, a missing or unknown answer is unknown. */
+export interface Authority {
+  readonly state: 'revoked' | 'present' | 'unknown';
+  readonly address: string | null;
+}
+
+export interface Links {
+  readonly websites: readonly string[];
+  readonly twitter: string | null;
+  readonly telegram: string | null;
+  readonly discord: string | null;
+}
+
+export interface HolderRow {
+  readonly rank: number;
+  readonly address: string;
+  /** CoinGecko's tag for a pool or vault wallet, null for an ordinary wallet. */
+  readonly label: string | null;
+  readonly sharePct: number;
+}
+
+export interface HolderList {
+  readonly rows: readonly HolderRow[];
+  readonly source: Source;
+}
+
+/** The main pool's candles, oldest first: 15-minute for a day, hourly for a week, 4-hourly for a month. */
 export interface Chart {
   /** Unix seconds and USD close. */
   readonly points: readonly (readonly [number, number])[];
   /** USD volume of each candle, in the order of points. */
   readonly volumes: readonly number[];
+  /** Open, high and low of each candle, in the order of points. */
+  readonly ohlc: readonly (readonly [number, number, number])[];
   readonly source: Source;
 }
 
@@ -68,6 +105,9 @@ export interface PoolRow {
   readonly trades24h: number | null;
   readonly changeH24Pct: number | null;
   readonly createdAt: string | null;
+  /** Token mints of the pair, to tell a pool where ours is the quote and what it is quoted in. */
+  readonly baseMint: string | null;
+  readonly quoteMint: string | null;
 }
 
 /** Every pool of the token, deepest liquidity first. */
@@ -94,6 +134,14 @@ const WEEK_CANDLES: Candles = {
   query: { aggregate: 1, limit: 168, include_empty_intervals: 'true' },
   seconds: 7 * DAY_SECONDS,
 };
+const MONTH_CANDLES: Candles = {
+  timeframe: 'hour',
+  query: { aggregate: 4, limit: 180, include_empty_intervals: 'true' },
+  seconds: 30 * DAY_SECONDS,
+};
+export const CHART_RANGES = { '7d': WEEK_CANDLES, '30d': MONTH_CANDLES };
+/** CoinGecko lists a token's pools twenty to a page, and the first page is read. */
+const POOLS_PAGE = 20;
 const MIN_CHART_POINTS = 2;
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -123,11 +171,11 @@ export function num(value: unknown): number | undefined {
     : undefined;
 }
 
-function str(value: unknown): string | null {
+export function str(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function array(value: unknown): unknown[] {
+export function array(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
@@ -168,6 +216,53 @@ function launchpadDex(infoAttrs: unknown, pools: unknown): string | null {
     }
   }
   return str(dig(oldest, 'relationships', 'dex', 'data', 'id'));
+}
+
+function authority(value: unknown): Authority {
+  if (typeof value !== 'string' || value === 'unknown')
+    return { state: 'unknown', address: null };
+  if (value === 'no') return { state: 'revoked', address: null };
+  return { state: 'present', address: BASE58.test(value) ? value : null };
+}
+
+const isWebUrl = (value: unknown): value is string =>
+  typeof value === 'string' && /^https?:\/\//i.test(value);
+
+function links(infoAttrs: unknown): Links {
+  const handle = (key: string, base: string) => {
+    const value = str(dig(infoAttrs, key))?.replace(/^@/, '');
+    return value ? base + encodeURIComponent(value) : null;
+  };
+  const discord = dig(infoAttrs, 'discord_url');
+  return {
+    websites: array(dig(infoAttrs, 'websites')).filter(isWebUrl),
+    twitter: handle('twitter_handle', 'https://x.com/'),
+    telegram: handle('telegram_handle', 'https://t.me/'),
+    discord: isWebUrl(discord) ? discord : null,
+  };
+}
+
+function holderList(from: CgResponse | null, page: string): HolderList | null {
+  const rows: HolderRow[] = [];
+  for (const holder of array(
+    dig(from?.data, 'data', 'attributes', 'holders'),
+  )) {
+    const address = str(dig(holder, 'address'));
+    const sharePct = num(dig(holder, 'percentage'));
+    if (address !== null && sharePct !== undefined)
+      rows.push({
+        rank: num(dig(holder, 'rank')) ?? rows.length + 1,
+        address,
+        label: str(dig(holder, 'label')),
+        sharePct,
+      });
+  }
+  return from === null || rows.length === 0
+    ? null
+    : {
+        rows,
+        source: { endpoint: from.endpoint, fetchedAt: from.fetchedAt, page },
+      };
 }
 
 function top10Share(holders: unknown): number | undefined {
@@ -219,6 +314,11 @@ function tradingActivity(
   };
 }
 
+function mintOf(pool: unknown, side: string): string | null {
+  const id = str(dig(pool, 'relationships', side, 'data', 'id'));
+  return id === null ? null : id.replace(/^solana_/, '');
+}
+
 function poolList(from: CgResponse, page: string): PoolList | null {
   const rows: PoolRow[] = [];
   for (const pool of array(dig(from.data, 'data'))) {
@@ -237,6 +337,8 @@ function poolList(from: CgResponse, page: string): PoolList | null {
         buys === undefined || sells === undefined ? null : buys + sells,
       changeH24Pct: num(attrs('price_change_percentage', 'h24')) ?? null,
       createdAt: str(attrs('pool_created_at')),
+      baseMint: mintOf(pool, 'base_token'),
+      quoteMint: mintOf(pool, 'quote_token'),
     });
   }
   if (rows.length === 0) return null;
@@ -292,8 +394,29 @@ export async function buildMirror(
   const stats = (...path: string[]) => attrs('transactions', 'h24', ...path);
   add('price_usd', 'Price', 'USD', attrs('token_price_usd'), pools);
   add('fdv_usd', 'Fully diluted value', 'USD', attrs('fdv_usd'), pools);
-  add('liquidity_usd', 'Liquidity', 'USD', attrs('reserve_in_usd'), pools);
-  add('volume_24h_usd', 'Volume 24h', 'USD', attrs('volume_usd', 'h24'), pools);
+  if (num(attrs('market_cap_usd')) !== undefined)
+    add('market_cap_usd', 'Market cap', 'USD', attrs('market_cap_usd'), pools);
+  // The main pool quotes its own base token, so a reversed pool is read from its quote side.
+  const nativeKey =
+    dig(pool, 'relationships', 'base_token', 'data', 'id') === `solana_${mint}`
+      ? 'base_token_price_native_currency'
+      : 'quote_token_price_native_currency';
+  if (num(attrs(nativeKey)) !== undefined)
+    add('price_sol', 'Price in SOL', 'SOL', attrs(nativeKey), pools);
+  add(
+    'liquidity_usd',
+    'Main pool liquidity',
+    'USD',
+    attrs('reserve_in_usd'),
+    pools,
+  );
+  add(
+    'volume_24h_usd',
+    'Main pool volume 24h',
+    'USD',
+    attrs('volume_usd', 'h24'),
+    pools,
+  );
   add(
     'price_change_24h_pct',
     'Price change 24h',
@@ -332,6 +455,32 @@ export async function buildMirror(
     info,
   );
 
+  const list = poolList(pools, page);
+  if (list) {
+    const sum = (pick: (p: PoolRow) => number | null) =>
+      list.pools.reduce((total, p) => total + (pick(p) ?? 0), 0);
+    const scope =
+      list.pools.length >= POOLS_PAGE
+        ? `top ${String(POOLS_PAGE)} pools`
+        : list.pools.length === 1
+          ? 'the 1 pool'
+          : `all ${String(list.pools.length)} pools`;
+    add(
+      'total_liquidity_usd',
+      `Liquidity, ${scope}`,
+      'USD',
+      sum((p) => p.liquidityUsd),
+      pools,
+    );
+    add(
+      'total_volume_24h_usd',
+      `Volume 24h, ${scope}`,
+      'USD',
+      sum((p) => p.volume24hUsd),
+      pools,
+    );
+  }
+
   const infoAttrs = dig(info.data, 'data', 'attributes');
   const completed = dig(infoAttrs, 'launchpad_details', 'completed');
   const poolAddress = str(attrs('address'));
@@ -347,7 +496,17 @@ export async function buildMirror(
     launchpad: {
       dexId: launchpadDex(infoAttrs, pools.data),
       graduated: typeof completed === 'boolean' ? completed : null,
+      graduationPct:
+        num(dig(infoAttrs, 'launchpad_details', 'graduation_percentage')) ??
+        null,
     },
+    links: links(infoAttrs),
+    safety: {
+      mintAuthority: authority(dig(infoAttrs, 'mint_authority')),
+      freezeAuthority: authority(dig(infoAttrs, 'freeze_authority')),
+      source: { endpoint: info.endpoint, fetchedAt: info.fetchedAt, page },
+    },
+    holders: holderList(holders, page),
     mainPool: poolAddress
       ? {
           address: poolAddress,
@@ -359,7 +518,7 @@ export async function buildMirror(
     skipped,
     chart: ohlcv === null ? null : toChart(ohlcv, page, DAY_SECONDS),
     activity: tradingActivity(pool, pools, page),
-    pools: poolList(pools, page),
+    pools: list,
   };
 }
 
@@ -382,25 +541,39 @@ export function toChart(
   page: string,
   seconds: number,
 ): Chart | null {
-  const rows: [number, number, number][] = [];
+  const rows: [number, number, number, number, number, number][] = [];
   const oldest = Date.parse(ohlcv.fetchedAt) / 1000 - seconds;
   for (const row of array(
     dig(ohlcv.data, 'data', 'attributes', 'ohlcv_list'),
   )) {
-    const [time, close] = [num(array(row)[0]), num(array(row)[4])];
+    const [time, open, high, low, close] = [0, 1, 2, 3, 4].map((i) =>
+      num(array(row)[i]),
+    );
     if (time !== undefined && close !== undefined && time >= oldest)
-      rows.push([time, close, num(array(row)[5]) ?? 0]);
+      rows.push([
+        time,
+        close,
+        num(array(row)[5]) ?? 0,
+        open ?? close,
+        high ?? close,
+        low ?? close,
+      ]);
   }
   if (rows.length < MIN_CHART_POINTS) return null;
   rows.sort((a, b) => a[0] - b[0]);
   return {
     points: rows.map(([time, close]) => [time, close]),
     volumes: rows.map(([, , volume]) => volume),
+    ohlc: rows.map(([, close, , open, high, low]) => [
+      open,
+      Math.max(high, open, close),
+      Math.min(low, open, close),
+    ]),
     source: { endpoint: ohlcv.endpoint, fetchedAt: ohlcv.fetchedAt, page },
   };
 }
 
-/** The main pool's last 7 days as hourly closes, fetched only when the page asks. */
+/** The main pool's last 7 days as hourly candles or 30 days as 4-hour candles, fetched only when the page asks. */
 export async function handleChart(
   request: Request,
   env: MirrorEnv,
@@ -408,19 +581,34 @@ export async function handleChart(
 ): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const [mint, pool] = [query.get('mint') ?? '', query.get('pool') ?? ''];
-  if (!isValidMint(mint) || !isValidMint(pool) || query.get('range') !== '7d')
+  const range = query.get('range') ?? '';
+  if (!isValidMint(mint) || !isValidMint(pool) || !(range in CHART_RANGES))
     return Response.json({ error: 'invalid chart request' }, { status: 400 });
+  const chosen = CHART_RANGES[range as keyof typeof CHART_RANGES];
+  return limited(request, async () =>
+    toChart(
+      await candles(
+        (path, params) => cachedGet(env.WATCH, env, path, params, fetchFn),
+        pool,
+        mint,
+        chosen,
+      ),
+      poolPage(pool),
+      chosen.seconds,
+    ),
+  );
+}
+
+/** Runs one rate-limited upstream read and maps a CoinGecko failure to a plain status. */
+export async function limited(
+  request: Request,
+  work: () => Promise<unknown>,
+): Promise<Response> {
   const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
   if (!withinRateLimit(ip))
     return Response.json({ error: 'rate limited' }, { status: 429 });
   try {
-    const ohlcv = await candles(
-      (path, params) => cachedGet(env.WATCH, env, path, params, fetchFn),
-      pool,
-      mint,
-      WEEK_CANDLES,
-    );
-    return Response.json(toChart(ohlcv, poolPage(pool), WEEK_CANDLES.seconds));
+    return Response.json(await work());
   } catch (error) {
     if (error instanceof CoinGeckoError)
       return Response.json(

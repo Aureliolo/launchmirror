@@ -9,12 +9,17 @@ import {
   type Snapshot,
 } from '../src/shared/watch-diff';
 import { handleChart, handleMirror } from '../src/worker/mirror';
+import { handleLaunches } from '../src/worker/launches';
+import { handleHolderTrend, handleTrades } from '../src/worker/panels';
 import { handleReword } from '../src/worker/reword';
 import { handleWatch } from '../src/worker/watch';
-import { fetchSnapshot } from '../src/worker/watch-snapshot';
+import { fetchSnapshot, type SeededPoint } from '../src/worker/watch-snapshot';
+import newPools from '../test/fixtures/new_pools.json';
+import { tradedRecording } from '../test/traded';
 import pumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
 import pumpInfo from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json';
 import pumpPools from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools.json';
+import pumpTrades from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/trades.json';
 import pumpTop from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders.json';
 import pumpMega from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
 import pumpPool from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
@@ -29,9 +34,13 @@ const FIXTURES: Record<string, { data: unknown }> = {
   'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools': pumpPools,
   'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders': pumpTop,
   'D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart': pumpHolders,
+  '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy/trades': pumpTrades,
+  // No recorded trades for this pool, so the Trades tab shows its empty state.
+  '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj/trades': { data: { data: [] } },
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info': dbcInfo,
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pools': dbcPools,
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders': dbcTop,
+  'solana/new_pools': newPools,
 };
 
 /** A seeded random walk, newest candle first like CoinGecko, so charts have something to draw. */
@@ -147,11 +156,11 @@ const COHORTS: Record<
 > = {
   '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy': {
     pool: pumpPool,
-    recording: pumpMega,
+    recording: tradedRecording(pumpMega as never),
   },
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj': {
     pool: dbcPool,
-    recording: dbcMega,
+    recording: tradedRecording(dbcMega as never),
   },
 };
 
@@ -186,7 +195,16 @@ const MOCK_ALERT: Alert = {
   },
 };
 
-/** Ten days of snapshots with a liquidity drop on day 7, so the watch charts have something to draw. */
+const DAY = 86_400_000;
+/** Minutes past 00:00 UTC at which each mock daily run finished, so the times look like real runs. */
+const RUN_MINUTES = [4, 11, 7, 19, 2, 14, 9, 6, 16, 3];
+
+const stampAt = (source: Snapshot['sources']['info'], at: Date) => ({
+  ...source,
+  fetchedAt: at.toISOString(),
+});
+
+/** Snapshots from the pool's creation day to today, with a liquidity drop three days after it. */
 async function seedMockWatch(env: {
   CG_API_KEY: string;
   WATCH: KVNamespace;
@@ -201,21 +219,46 @@ async function seedMockWatch(env: {
     env,
     fixtureFetch,
   );
+  const created = new Date(pumpPool.data.data.attributes.pool_created_at);
+  const seed = await env.WATCH.get<SeededPoint[]>(`seed:${mint}`, 'json');
+  if (seed !== null)
+    await env.WATCH.put(
+      `seed:${mint}`,
+      JSON.stringify(
+        seed.filter((point) => point.day >= created.toISOString().slice(0, 10)),
+      ),
+    );
   const base = await fetchSnapshot(env, mint, fixtureFetch);
+  const first = Date.UTC(
+    created.getUTCFullYear(),
+    created.getUTCMonth(),
+    created.getUTCDate(),
+  );
+  const days = Math.min(Math.floor((Date.now() - first) / DAY), 9);
   let previous: Snapshot | null = null;
-  for (let i = 0; i < 10; i += 1) {
-    const day = new Date(Date.now() - (9 - i) * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+  for (let i = 0; i <= days; i += 1) {
+    const midnight =
+      first + (Math.floor((Date.now() - first) / DAY) - days + i) * DAY;
+    const at = new Date(
+      i === 0 && midnight === first
+        ? created.getTime() + 35 * 60_000
+        : midnight + (RUN_MINUTES[i % RUN_MINUTES.length] ?? 5) * 60_000,
+    );
+    const day = at.toISOString().slice(0, 10);
     const snapshot: Snapshot = {
       ...base,
       day,
       holders: Math.round(base.holders * (0.9 + i * 0.012)),
-      liquidityUsd: base.liquidityUsd * (i < 7 ? 1 + i * 0.02 : 0.62),
+      liquidityUsd: base.liquidityUsd * (i < 3 ? 1 + i * 0.02 : 0.62),
       top: base.top.map((holder, rank) => ({
         ...holder,
         share: holder.share + (rank === 0 ? i * 0.7 : 0),
       })),
+      sources: {
+        pools: stampAt(base.sources.pools, at),
+        info: stampAt(base.sources.info, at),
+        topHolders: stampAt(base.sources.topHolders, at),
+      },
     };
     await env.WATCH.put(`snap:${mint}:${day}`, JSON.stringify(snapshot));
     const alerts = previous ? diffSnapshots(previous, snapshot) : [];
@@ -261,6 +304,11 @@ export default {
       return handleMirror(request, env, fixtureFetch);
     if (pathname === '/api/chart')
       return handleChart(request, env, fixtureFetch);
+    if (pathname === '/api/trades')
+      return handleTrades(request, env, fixtureFetch);
+    if (pathname === '/api/holders-trend')
+      return handleHolderTrend(request, env, fixtureFetch);
+    if (pathname === '/api/launches') return handleLaunches(env, fixtureFetch);
     if (pathname === '/api/activity')
       return Response.json({ rows: mockActivity() });
     if (pathname === '/api/cohort') {

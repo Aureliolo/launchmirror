@@ -173,6 +173,31 @@ describe('POST /api/watch', () => {
     expect(body.snapshots).toEqual([]);
   });
 
+  it('keeps the day the mint was added and returns it on every read', async () => {
+    const env = makeEnv();
+    const { fetchFn } = fixtureFetch();
+    const before = Date.now();
+    await handleWatch(post('/api/watch', { mint: PUMP }), env, fetchFn);
+    const read = await handleWatch(
+      new Request(`https://x/api/watch?mint=${PUMP}`),
+      env,
+      fetchFn,
+    );
+    const { since } = (await jsonOf(read)) as { since: string };
+    expect(Date.parse(since)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(since)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('reads a mint watched before the date was kept without one', async () => {
+    const env = makeEnv();
+    await env.WATCH.put('list', JSON.stringify([PUMP]));
+    const read = await handleWatch(
+      new Request(`https://x/api/watch?mint=${PUMP}`),
+      env,
+    );
+    expect(await jsonOf(read)).not.toHaveProperty('since');
+  });
+
   it('caps the list at 300 mints', async () => {
     const env = makeEnv();
     const { fetchFn } = fixtureFetch();

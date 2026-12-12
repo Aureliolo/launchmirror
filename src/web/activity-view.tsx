@@ -17,8 +17,9 @@ export function ActivityView({
       <h2 id="activity-h">What the agent did</h2>
       {rows.length === 0 ? (
         <p class="muted empty">
-          No runs yet. Once a token is watched, the agent logs each daily
-          snapshot and every alert here. Open any token and add it to the watch.
+          Nothing logged yet. The agent runs every hour and takes one snapshot a
+          day for each watched token. Each snapshot and every alert will appear
+          here. Open a token and press Watch this token daily.
         </p>
       ) : (
         <>

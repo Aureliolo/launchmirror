@@ -285,9 +285,9 @@ describe('sendAndConfirm', () => {
 describe('update text and signing', () => {
   it('drafts from the supply with a sourced footnote', async () => {
     const text = await buildUpdateText(WSOL, devnet(true), NOW);
-    expect(text).toContain('Total supply 1,000,000¹');
+    expect(text).toContain('Total supply 1,000,000.');
     expect(text).toContain(
-      '¹ Total supply, Solana devnet RPC, 11 Dec 2026 12:00 UTC',
+      'Total supply 1,000,000, Solana devnet RPC, 11 Dec 2026 12:00 UTC',
     );
     expect(text).toContain(
       'All figures: Solana devnet RPC, 11 Dec 2026 12:00 UTC',

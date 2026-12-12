@@ -4,6 +4,15 @@ import poolA from './fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.
 import megaB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/megafilter.json';
 import poolB from './fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pool.json';
 import { dexName } from '../src/shared/format';
+import {
+  attributesTraded,
+  busy,
+  idle,
+  tradedRecording,
+  type Attributes,
+  type Recording,
+  type Row,
+} from './traded';
 import { RATE_LIMIT } from '../src/worker/cache';
 import { buildCohort, handleCohort, windowName } from '../src/worker/cohort';
 import {
@@ -36,37 +45,18 @@ function fakeKv(): KVNamespace {
 
 const freshEnv = () => ({ CG_API_KEY: 'test-key', WATCH: fakeKv() });
 
-interface Attributes {
-  address: string;
-  pool_created_at: string;
-  reserve_in_usd: string;
-  fdv_usd: string;
-  volume_usd: { h24: string };
-  price_change_percentage: { h24: string };
-  transactions: {
-    h24: { buys: number; sells: number; unique_traders: number };
-  };
-}
-interface Row {
-  attributes: Attributes;
-}
-
-interface Recording {
-  times: string[];
-  calls: { search: string; data: { data: Row[] } }[];
-}
 const rowsOf = (recording: Recording) =>
   recording.calls.flatMap((call) => call.data.data);
 
 const TOKENS = [
   {
     dex: 'pump-fun',
-    recording: megaA as Recording,
+    recording: tradedRecording(megaA as Recording),
     pool: poolA.data,
   },
   {
     dex: 'meteora-dbc',
-    recording: megaB as Recording,
+    recording: tradedRecording(megaB as Recording),
     pool: poolB.data,
   },
 ].map((t) => ({ ...t, rows: rowsOf(t.recording) }));
@@ -142,7 +132,8 @@ function peerValues(
         a.address !== own.address &&
         Number(a.reserve_in_usd) >= MIN_LIQUIDITY_USD &&
         Date.parse(a.pool_created_at) >= from &&
-        Date.parse(a.pool_created_at) <= to,
+        Date.parse(a.pool_created_at) <= to &&
+        attributesTraded(a),
     )
     .map(pick);
   return peers;
@@ -233,9 +224,12 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(inWindow.some((a) => Date.parse(a.pool_created_at) > own)).toBe(
       true,
     );
-    const cohort = `${String(inWindow.length)} ${dexName(token.dex)} pools launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
+    const active = inWindow.filter(attributesTraded);
+    expect(active.length).toBeLessThan(inWindow.length);
+    const cohort = `${String(active.length)} ${dexName(token.dex)} pools that traded in the last day, launched within ${windowName(minutes)} either side of yours, each with at least $1,000 liquidity`;
     expect(result.truncated).toBe(false);
-    expect(result.peers.value).toBe(inWindow.length);
+    expect(result.peers.value).toBe(active.length);
+    expect(result.launched.value).toBe(inWindow.length);
     expect(result.peers.label).toBe(cohort);
     expect(result.ranks).toHaveLength(6);
     for (const rank of result.ranks) expect(rank.unit).toBe('rank');
@@ -243,7 +237,7 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
 
   it('sources every figure and the own pool', async () => {
     const result = await run(token);
-    for (const figure of [result.peers, ...result.ranks]) {
+    for (const figure of [result.peers, result.launched, ...result.ranks]) {
       expect(figure.source.endpoint).toBe('/onchain/pools/megafilter');
       expect(Number.isNaN(Date.parse(figure.source.fetchedAt))).toBe(false);
     }
@@ -257,7 +251,7 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
   it('links every figure to the public page of the token pool', async () => {
     const result = await run(token);
     const page = `https://www.geckoterminal.com/solana/pools/${addressOf(token)}`;
-    for (const figure of [result.peers, ...result.ranks])
+    for (const figure of [result.peers, result.launched, ...result.ranks])
       expect(figure.source.page).toBe(page);
     expect(result.ownSource.page).toBe(page);
   });
@@ -337,11 +331,30 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(noisy.peers.value).toBe(base.peers.value);
   });
 
-  it('is not ranked when fewer than 10 peers', async () => {
-    const result = await run(token, [token.rows.slice(0, 9)]);
-    expect(result.status).toBe('too_small');
-    expect(result.ranks).toEqual([]);
-    expect(result.truncated).toBe(false);
+  it('does not rank against pools that did not trade, and says how many were left out', async () => {
+    const own0 = Date.parse(ownAttributes(token).pool_created_at);
+    const nearest = [...token.rows]
+      .sort(
+        (x, y) =>
+          Math.abs(Date.parse(x.attributes.pool_created_at) - own0) -
+          Math.abs(Date.parse(y.attributes.pool_created_at) - own0),
+      )
+      .slice(0, 12)
+      .map(idle);
+    const active = (n: number) =>
+      nearest
+        .slice(0, n)
+        .map((r, i) => busy(r, `active${String(i)}`.padEnd(40, 'x')));
+    const few = await run(token, [[...nearest, ...active(2)]]);
+    expect(few.status).toBe('too_small');
+    expect(few.ranks).toEqual([]);
+    expect(few.peers.value).toBe(2);
+    expect(few.launched.value).toBeGreaterThan(few.peers.value);
+    const enough = await run(token, [[...nearest, ...active(3)]]);
+    expect(enough.status).toBe('ranked');
+    expect(enough.peers.value).toBe(3);
+    expect(enough.launched.value).toBe(few.launched.value + 1);
+    expect(enough.ranks.every((r) => r.outOf === 4)).toBe(true);
   });
 });
 
@@ -417,6 +430,7 @@ describe('paging', () => {
     expect(result.truncated).toBe(true);
     expect(result.peers.value).toBeGreaterThan(0);
     expect(result.status).toBe('too_small');
+    expect(result.incomplete).toBe(true);
     expect(result.ranks).toEqual([]);
   });
 

@@ -9,15 +9,33 @@ import {
   isIdleMedian,
 } from '../shared/cohort-wording';
 import { weakestRank } from '../shared/draft';
+import {
+  stripMarks,
+  type CompareResult,
+  type StripMark,
+} from '../shared/compare';
+import { MIN_ACTIVE_PEERS } from '../shared/rank';
 import { sourcePage } from '../shared/evidence';
-import { shortMint } from '../shared/activity';
+import { toSeries } from '../shared/chart';
+import { ownFromMirror } from '../shared/cohort-align';
+import {
+  CurveProgress,
+  DetailTabs,
+  SafetyCard,
+  SocialLinks,
+} from './details-view';
 import { PriceCard } from './price-chart';
 import { MainPoolCard, PoolsCard, TradingCard } from './trading-view';
 import { FigureValue, SourcesMark, sourceTitle } from './ui';
 
+/** The 24h chart's candle length in seconds. */
+const DAY_STEP = 900;
+
 const KNOWN_LABELS: Readonly<Record<string, string>> = {
   price_usd: 'Price',
   fdv_usd: 'Fully diluted value',
+  market_cap_usd: 'Market cap',
+  price_sol: 'Price in SOL',
   liquidity_usd: 'Liquidity',
   volume_24h_usd: 'Volume 24h',
   price_change_24h_pct: 'Price change 24h',
@@ -79,9 +97,15 @@ function Pills(props: { readonly mirror: Mirror }) {
   );
 }
 
-/** Pool figures sit in the Market group, token figures in the Token group. */
+/** Token-wide totals sit in Market, main pool figures in the Main pool card, the rest in Token. */
 const MARKET_IDS = [
   'fdv_usd',
+  'market_cap_usd',
+  'price_sol',
+  'total_liquidity_usd',
+  'total_volume_24h_usd',
+];
+const POOL_IDS = [
   'liquidity_usd',
   'volume_24h_usd',
   'buys_24h',
@@ -200,6 +224,11 @@ export function MirrorView(props: {
     (f): f is Figure => f !== undefined,
   );
   const mainPool = mirror.mainPool?.address ?? null;
+  const lastTradeAt =
+    chart === null
+      ? null
+      : toSeries(chart, Date.parse(chart.source.fetchedAt) / 1000, DAY_STEP)
+          .lastTrade;
   return (
     <section class="token-top" aria-labelledby="mirror-h">
       <div class="token">
@@ -209,18 +238,15 @@ export function MirrorView(props: {
         <div class="who">
           <h2 id="mirror-h">
             {title}
-            {mirror.symbol !== null &&
-              mirror.name !== null &&
-              mirror.symbol !== mirror.name && (
-                <span class="sym">{mirror.symbol.toUpperCase()}</span>
-              )}
+            {mirror.symbol !== null && (
+              <span class="sym">{mirror.symbol.toUpperCase()}</span>
+            )}
           </h2>
           <Pills mirror={mirror} />
+          <SocialLinks links={mirror.links} />
+          <CurveProgress mirror={mirror} />
         </div>
         <div class="token-tools">
-          <code class="mint" title={mirror.mint}>
-            {shortMint(mirror.mint)}
-          </code>
           <CopyMint mint={mirror.mint} />
           <a
             class="button-link"
@@ -254,18 +280,23 @@ export function MirrorView(props: {
             change={change}
             headline={headline}
           />
+          <DetailTabs mirror={mirror} fetchFn={fetchFn} />
         </div>
         <div class="dash-rail">
           <div class="card info-card">
             <Group
-              title="Market"
+              title="Market, whole token"
               figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
               skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
             />
             <Group
               title="Token"
-              figures={rest.filter((f) => !MARKET_IDS.includes(f.id))}
-              skipped={skipped.filter((id) => !MARKET_IDS.includes(id))}
+              figures={rest.filter(
+                (f) => !MARKET_IDS.includes(f.id) && !POOL_IDS.includes(f.id),
+              )}
+              skipped={skipped.filter(
+                (id) => !MARKET_IDS.includes(id) && !POOL_IDS.includes(id),
+              )}
             />
             <p class="muted caption source-row">
               <SourcesMark
@@ -278,13 +309,23 @@ export function MirrorView(props: {
               />
             </p>
           </div>
+          <SafetyCard mirror={mirror} />
           {mirror.pools && (
-            <MainPoolCard list={mirror.pools} mainPool={mainPool} />
+            <MainPoolCard
+              list={mirror.pools}
+              mainPool={mainPool}
+              mint={mirror.mint}
+              figures={mirror.figures.filter((f) => POOL_IDS.includes(f.id))}
+            />
           )}
         </div>
       </div>
-      {mirror.activity && <TradingCard activity={mirror.activity} />}
-      {mirror.pools && <PoolsCard list={mirror.pools} mainPool={mainPool} />}
+      {mirror.activity && (
+        <TradingCard activity={mirror.activity} lastTradeAt={lastTradeAt} />
+      )}
+      {mirror.pools && (
+        <PoolsCard list={mirror.pools} mainPool={mainPool} mint={mirror.mint} />
+      )}
     </section>
   );
 }
@@ -301,8 +342,38 @@ export function NoPeers() {
 const STRIP_W = 320;
 const STRIP_EDGE = 3;
 
-/** One mark per ranked pool, worst at the left and best at the right, with ours picked out. */
-function PoolStrip({ rank }: { readonly rank: Figure }) {
+/** Percent along the strip, inside its end margins. */
+const along = (fraction: number): string =>
+  `${String(((STRIP_EDGE + fraction * (STRIP_W - 2 * STRIP_EDGE)) / STRIP_W) * 100)}%`;
+
+/** Labels sit in the first row that is clear of the one before, so close ones do not print over each other. */
+function stripLabels(marks: readonly StripMark[]) {
+  const all = [
+    { key: 'median', label: 'Median', cls: 'median', at: 0.5 },
+    ...marks.map((m, i) => ({
+      key: m.address,
+      label: m.name,
+      cls: `peer s${String(i + 1)}`,
+      at: m.at,
+    })),
+  ].sort((a, b) => a.at - b.at);
+  const ends: number[] = [];
+  return all.map((t) => {
+    const free = ends.findIndex((end) => t.at - end >= 0.18);
+    const row = free === -1 ? ends.length : free;
+    ends[row] = t.at;
+    return { ...t, row };
+  });
+}
+
+/** One mark per ranked pool, worst at the left and best at the right, with ours picked out, the median and the side-by-side peers labelled. */
+function PoolStrip({
+  rank,
+  marks,
+}: {
+  readonly rank: Figure;
+  readonly marks: readonly StripMark[];
+}) {
   const { outOf } = rank;
   if (outOf === undefined) return null;
   const at = (position: number) =>
@@ -310,38 +381,59 @@ function PoolStrip({ rank }: { readonly rank: Figure }) {
       ? STRIP_EDGE + (position / (outOf - 1)) * (STRIP_W - 2 * STRIP_EDGE)
       : STRIP_W / 2;
   return (
-    <svg
-      class="strip"
-      viewBox={`0 0 ${String(STRIP_W)} 20`}
-      role="img"
-      aria-label={`${rank.label}: rank ${String(rank.value)} of ${String(outOf)}`}
-    >
-      {Array.from({ length: outOf }, (_, i) => outOf - 1 - i).map((position) =>
-        outOf - position === rank.value ? null : (
-          <rect
-            key={position}
-            class="pool"
-            x={at(position) - 0.75}
-            y="5"
-            width="1.5"
-            height="10"
-          />
-        ),
-      )}
-      <rect
-        class="ours"
-        x={at(outOf - rank.value) - 2}
-        y="0"
-        width="4"
-        height="20"
-        rx="2"
-      />
-    </svg>
+    <div class="strip-box">
+      <svg
+        class="strip"
+        viewBox={`0 0 ${String(STRIP_W)} 20`}
+        role="img"
+        aria-label={`${rank.label}: rank ${String(rank.value)} of ${String(outOf)}`}
+      >
+        {Array.from({ length: outOf }, (_, i) => outOf - 1 - i).map(
+          (position) =>
+            outOf - position === rank.value ? null : (
+              <rect
+                key={position}
+                class="pool"
+                x={at(position) - 0.75}
+                y="5"
+                width="1.5"
+                height="10"
+              />
+            ),
+        )}
+        <rect
+          class="ours"
+          x={at(outOf - rank.value) - 2}
+          y="0"
+          width="4"
+          height="20"
+          rx="2"
+        />
+      </svg>
+      <span class="ticks" aria-hidden="true">
+        {stripLabels(marks).map((t) => (
+          <span
+            key={t.key}
+            class={`tick ${t.cls} row${String(t.row)}${t.at < 0.08 ? ' first' : t.at > 0.92 ? ' last' : ''}`}
+            style={{ left: along(t.at) }}
+          >
+            {t.label}
+          </span>
+        ))}
+      </span>
+    </div>
   );
 }
 
-export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
-  const { peers } = cohort;
+export function CohortView(props: {
+  readonly cohort: CohortResult;
+  readonly figures: readonly Figure[];
+  readonly compare?: CompareResult | null;
+}) {
+  const cohort = ownFromMirror(props.cohort, props.figures);
+  const compare = props.compare ?? null;
+  const { peers, launched } = cohort;
+  const idleCount = launched.value - peers.value;
   const field = cohort.ranks[0]?.outOf;
   const weakest = weakestRank(cohort.ranks);
   const hasIdle = cohort.ranks.some((rank) => {
@@ -351,18 +443,25 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
   return (
     <section class="card" aria-labelledby="cohort-h">
       <h2 id="cohort-h">Against its peers</h2>
-      <p>Ranked against {brand(peers.label)}.</p>
+      <p>
+        {cohort.status === 'too_small' && cohort.incomplete
+          ? 'The list of pools launched beside ours was too long to read to the end, so ours was never reached.'
+          : cohort.status === 'too_small'
+            ? `Only ${String(peers.value)} of the ${String(launched.value)} pools launched beside ours traded in the last day.`
+            : `Ranked against ${String(peers.value)} ${brand(cohort.dex)} pools that traded in the last day, out of ${String(launched.value)} launched beside it.`}
+      </p>
       <p class="muted">
         {field !== undefined &&
           `Ranks are out of ${String(field)} pools, ours included. `}
-        Pools created {formatWindow(cohort.window.from, cohort.window.to)}. The
-        window is the widest whose pools could all be read, up to 12 hours
-        either side.
+        {idleCount > 0 &&
+          `${String(idleCount)} ${idleCount === 1 ? 'pool' : 'pools'} with no trades in the last day ${idleCount === 1 ? 'is' : 'are'} left out. `}
+        Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
       {cohort.status === 'too_small' ? (
         <p class="notice">
-          Too few peers to rank this token fairly or give a peer median, so
-          neither is shown.
+          {cohort.incomplete
+            ? 'The read stopped before it reached our pool, so no rank or peer median is shown.'
+            : `Fewer than ${String(MIN_ACTIVE_PEERS)} peers traded, too few to rank this token fairly or give a peer median, so neither is shown and no rank is claimed.`}
         </p>
       ) : (
         <>
@@ -416,17 +515,21 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
                     </td>
                     <td>
                       <span
-                        class={rank === weakest ? 'badge weakest' : 'badge'}
+                        class="badge"
                         aria-label={`Rank ${String(rank.value)}${rank.outOf === undefined ? '' : ` of ${String(rank.outOf)}`}`}
                       >
                         <strong>#{rank.value}</strong>
                       </span>
-                      {rank === weakest && (
-                        <span class="weak-tag">Weakest</span>
-                      )}
                     </td>
                     <td>
-                      <PoolStrip rank={rank} />
+                      <PoolStrip
+                        rank={rank}
+                        marks={
+                          compare
+                            ? stripMarks(compare, rank.id.split('.')[1] ?? '')
+                            : []
+                        }
+                      />
                       <span class="scale phone-scale" aria-hidden="true">
                         <span>Lowest</span>
                         <span>Best</span>
@@ -437,6 +540,12 @@ export function CohortView({ cohort }: { readonly cohort: CohortResult }) {
               })}
             </tbody>
           </table>
+          {weakest && (
+            <p class="muted">
+              Our lowest standing is {weakest.label.toLowerCase()}, at #
+              {weakest.value} of {String(weakest.outOf)}.
+            </p>
+          )}
           <p class="muted caption source-row">
             <span>{hasIdle ? `Peer median 0: ${IDLE_PEERS}.` : ''}</span>
             <SourcesMark
