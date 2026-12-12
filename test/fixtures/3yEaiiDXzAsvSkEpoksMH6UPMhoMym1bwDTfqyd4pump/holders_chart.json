@@ -1,0 +1,26 @@
+{
+  "data": {
+    "data": {
+      "id": "f7ef9c8e-4eda-46d2-a0fa-077f0c39e69e",
+      "type": "token_holders_snapshot",
+      "attributes": {
+        "token_holders_list": [
+          [
+            "2026-12-12T00:00:00.000Z",
+            2238
+          ]
+        ]
+      }
+    },
+    "meta": {
+      "token": {
+        "name": "Heartbeat",
+        "symbol": "BEAT",
+        "coingecko_coin_id": null,
+        "address": "3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump"
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/holders_chart",
+  "fetchedAt": "2026-12-12T19:05:46.976Z"
+}

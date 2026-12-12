@@ -116,6 +116,50 @@ const mirrorRoute =
   () =>
     Response.json(mirror);
 
+describe('the header stat strip', () => {
+  const valueOf = (mirror: Mirror): Figure => {
+    const found = mirror.figures.find((f) => f.id === 'fdv_usd');
+    if (!found) throw new Error('fixture has no fully diluted value');
+    return found;
+  };
+  const strip = async (mirror: Mirror) => {
+    const { fetchFn } = router({
+      'GET /api/mirror': mirrorRoute(mirror),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(() => document.querySelector('.stat-strip') !== null);
+    return document.querySelector('.stat-strip')?.textContent ?? '';
+  };
+
+  it('falls back to the fully diluted value, labelled FDV, when there is no market cap', async () => {
+    const fdv = valueOf(sailor);
+    const text = await strip(sailor);
+    expect(text).not.toContain('Market cap');
+    expect(text).toContain('FDV');
+    expect(
+      document.querySelector('.stat-strip [data-figure="fdv_usd"] dd')
+        ?.textContent,
+    ).toBe(formatFigure(fdv));
+  });
+
+  it('keeps the market cap when CoinGecko has one', async () => {
+    const cap: Figure = {
+      ...valueOf(sailor),
+      id: 'market_cap_usd',
+      label: 'Market cap',
+      value: 12345,
+    };
+    const text = await strip({ ...sailor, figures: [...sailor.figures, cap] });
+    expect(text).toContain('Market cap');
+    expect(text).not.toContain('FDV');
+  });
+});
+
 describe('the mirror', () => {
   it('labels both example mints as public tokens and loads one on click', async () => {
     const { fetchFn, calls } = router({
@@ -1515,6 +1559,7 @@ describe('the watch', () => {
         mint: PUMP,
         seeded: [],
         snapshots: [
+          fullSnapshot('2026-12-11'),
           fullSnapshot('2026-12-12', {
             holders: 7140,
             sources: {
@@ -1754,6 +1799,39 @@ describe('the watch', () => {
       width.mockRestore();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('draws no chart for a token with one reading and says when it starts', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [fullSnapshot('2026-12-12')],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('svg.chart')).toBeNull();
+    expect(document.querySelector('.readout')).toBeNull();
+    expect(document.body.textContent).toContain(
+      'The chart starts after the second daily snapshot.',
+    );
+    expect(document.querySelector('.series-chip .s-value')).not.toBeNull();
+    expect(document.querySelectorAll('.history li')).toHaveLength(1);
+  });
+
+  it('draws the chart once a second daily snapshot exists', async () => {
+    await watchedApp(
+      {
+        mint: PUMP,
+        seeded: [],
+        snapshots: [fullSnapshot('2026-12-11'), fullSnapshot('2026-12-12')],
+        alerts: [],
+      },
+      () => Response.json({ alerts: [] }),
+    );
+    expect(document.querySelector('svg.chart')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('The chart starts after');
   });
 
   it('labels Check now while it runs, then says when it checked and what it found', async () => {

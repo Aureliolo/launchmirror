@@ -863,6 +863,15 @@ function HolderHistory({
   const [hover, setHover] = useState<number | null>(null);
   const [width, setWidth] = useState(CHART.w);
   const box = useRef<HTMLDivElement>(null);
+  const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
+  const present = SERIES.filter(({ key }) =>
+    known.some((point) => point[key] !== undefined),
+  ).map(({ key }) => key);
+  const shown = present.filter((key) => !hidden.includes(key));
+  const lastKnown = known.at(-1);
+  const drawable = present.some(
+    (key) => known.filter((point) => point[key] !== undefined).length > 1,
+  );
   useEffect(() => {
     const el = box.current;
     if (el === null || typeof ResizeObserver === 'undefined') return;
@@ -876,13 +885,7 @@ function HolderHistory({
     return () => {
       watcher.disconnect();
     };
-  }, []);
-  const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
-  const present = SERIES.filter(({ key }) =>
-    known.some((point) => point[key] !== undefined),
-  ).map(({ key }) => key);
-  const shown = present.filter((key) => !hidden.includes(key));
-  const lastKnown = known.at(-1);
+  }, [drawable]);
   const index = hover ?? (lastKnown ? rows.indexOf(lastKnown) : -1);
   return (
     <>
@@ -901,24 +904,32 @@ function HolderHistory({
           );
         }}
       />
-      <div class="chart-scroll" ref={box}>
-        <HistoryChart
-          rows={rows}
-          w={width}
-          flagged={flagged}
-          marks={marks}
-          shown={shown}
-          active={hover}
-          onActive={setHover}
-        />
-      </div>
-      <Readout
-        row={rows[index]}
-        marks={marks}
-        hovered={hover !== null}
-        points={known}
-      />
-      <Legend rows={rows} flagged={flagged} marks={marks} />
+      {drawable ? (
+        <>
+          <div class="chart-scroll" ref={box}>
+            <HistoryChart
+              rows={rows}
+              w={width}
+              flagged={flagged}
+              marks={marks}
+              shown={shown}
+              active={hover}
+              onActive={setHover}
+            />
+          </div>
+          <Readout
+            row={rows[index]}
+            marks={marks}
+            hovered={hover !== null}
+            points={known}
+          />
+          <Legend rows={rows} flagged={flagged} marks={marks} />
+        </>
+      ) : (
+        <p class="muted small no-chart">
+          The chart starts after the second daily snapshot.
+        </p>
+      )}
       {rows.some((row) => 'seeded' in row && row.seeded) && (
         <p class="muted small">
           Seeded days come from before the watch began and raise no alerts. They

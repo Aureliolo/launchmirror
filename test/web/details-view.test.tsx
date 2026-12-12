@@ -337,7 +337,14 @@ describe('token header and pool cards', () => {
   const list = { pools: [pool], source };
 
   it('puts market cap, liquidity, volume, holders and age in the header strip', async () => {
-    const el = await show(<StatStrip mirror={{ ...sailor, pools: list }} />);
+    const figures = sailor.figures.map((f) =>
+      f.id === 'fdv_usd'
+        ? { ...f, id: 'market_cap_usd', label: 'Market cap' }
+        : f,
+    );
+    const el = await show(
+      <StatStrip mirror={{ ...sailor, pools: list, figures }} />,
+    );
     const labels = [...el.querySelectorAll('dt')].map((d) => d.textContent);
     expect(labels).toEqual([
       'Market cap',

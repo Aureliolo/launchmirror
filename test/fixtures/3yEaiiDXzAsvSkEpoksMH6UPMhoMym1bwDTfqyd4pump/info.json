@@ -1,0 +1,70 @@
+{
+  "data": {
+    "data": {
+      "id": "solana_3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump",
+      "type": "token",
+      "attributes": {
+        "address": "3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump",
+        "name": "Heartbeat",
+        "symbol": "BEAT",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/ydccg37chrfbx0035csqi1msfssd",
+        "image": {
+          "thumb": "https://assets.geckoterminal.com/utgdy7dygvi0ish7zcatg55gk0o8",
+          "small": "https://assets.geckoterminal.com/c6uiikuvvs1o9w4i9k7x6vow8wbq",
+          "large": "https://assets.geckoterminal.com/ydccg37chrfbx0035csqi1msfssd"
+        },
+        "banner_image_url": null,
+        "coingecko_coin_id": null,
+        "websites": [
+          "https://hrtbt.fun"
+        ],
+        "discord_url": null,
+        "farcaster_url": null,
+        "zora_url": null,
+        "telegram_handle": null,
+        "twitter_handle": "use_heartbeat/status/2131618583729902004",
+        "description": "Heartbeat makes your chart beat non-stop, every single second.",
+        "gt_score": 64.89090909090909,
+        "gt_score_details": {
+          "pool": 77.143,
+          "transaction": 100,
+          "creation": 0,
+          "info": 60,
+          "holders": 73.75
+        },
+        "gt_verified": false,
+        "categories": [
+          "Pump Fun"
+        ],
+        "gt_category_ids": [
+          "pump-fun"
+        ],
+        "holders": {
+          "count": 6121,
+          "distribution_percentage": {
+            "top_10": "20.6203",
+            "11_20": "10.6254",
+            "21_40": "12.4873",
+            "rest": "56.267"
+          },
+          "last_updated": "2026-12-12T19:04:30Z"
+        },
+        "mint_authority": "no",
+        "freeze_authority": "no",
+        "is_honeypot": "unknown",
+        "is_nsfw": false,
+        "developer_address": "4Hm5hMKSwjiu8aZM7bGZBMVr1pNsjYuTDshCbHpWvzHV",
+        "developer_holding_percentage": "0.0",
+        "launchpad_details": {
+          "graduation_percentage": 100,
+          "completed": true,
+          "completed_at": "2026-12-12T05:15:17.000Z",
+          "migrated_destination_pool_address": "12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2"
+        }
+      }
+    }
+  },
+  "endpoint": "/onchain/networks/solana/tokens/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/info",
+  "fetchedAt": "2026-12-12T19:05:46.338Z"
+}

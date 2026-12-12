@@ -32,9 +32,20 @@ await save(
   await cgGet(env, `${token}/holders_chart`, { days: 30 }),
 );
 
+// The page ranks the pool with the most liquidity, so the cohort is recorded for that one.
 const poolAddress = (
-  pools.data as { data: { attributes: { address: string } }[] }
-).data[0]?.attributes.address;
+  pools.data as {
+    data: { attributes: { address: string; reserve_in_usd: string } }[];
+  }
+).data.reduce<{ address: string; reserve: number } | undefined>(
+  (best, pool) => {
+    const reserve = Number(pool.attributes.reserve_in_usd);
+    return best === undefined || reserve > best.reserve
+      ? { address: pool.attributes.address, reserve }
+      : best;
+  },
+  undefined,
+)?.address;
 if (!poolAddress) throw new Error('Token has no pools');
 const own = await cgGet(env, `/onchain/networks/solana/pools/${poolAddress}`);
 await save('pool', own);

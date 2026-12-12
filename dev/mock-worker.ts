@@ -18,13 +18,13 @@ import { fetchSnapshot, type SeededPoint } from '../src/worker/watch-snapshot';
 import newPools from '../test/fixtures/new_pools.json';
 import searchPools from '../test/fixtures/search_pools.json';
 import { tradedRecording } from '../test/traded';
-import rawPumpHolders from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/holders_chart.json';
-import rawPumpInfo from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/info.json';
-import rawPumpPools from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pools.json';
-import rawPumpTrades from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/trades.json';
-import rawPumpTop from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/top_holders.json';
-import rawPumpMega from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/megafilter.json';
-import rawPumpPool from '../test/fixtures/D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump/pool.json';
+import heartbeatHolders from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/holders_chart.json';
+import heartbeatInfo from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/info.json';
+import heartbeatPools from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/pools.json';
+import heartbeatTrades from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/trades.json';
+import heartbeatTop from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/top_holders.json';
+import heartbeatMega from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/megafilter.json';
+import heartbeatPool from '../test/fixtures/3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump/pool.json';
 import dbcInfo from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info.json';
 import dbcMega from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/megafilter.json';
 import dbcPool from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/pool.json';
@@ -32,6 +32,7 @@ import dbcPools from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8B
 import dbcTop from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/top_holders.json';
 
 const EXAMPLE_MINT = '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump';
+const HEARTBEAT_POOL = 'EPkvEGjiavXW1qEMkuktppg7rQciBjAo1JR63HnwFByN';
 const TWO_STRANGERS_MINT = '7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump';
 
 /** Gives a recorded token the name and mint of a home example, so the preview never shows the fixture's own. */
@@ -42,32 +43,18 @@ const rename = <T>(fixture: T, swaps: [string, string][]): T =>
       JSON.stringify(fixture),
     ),
   ) as T;
-const heartbeat = <T>(fixture: T) =>
-  rename(fixture, [
-    ['Sailor', 'Heartbeat'],
-    ['SAILOR', 'HEARTBEAT'],
-    ['D7A9w1mcLBcJNED4x1ixfb1jnP8eN4MRiPS4vzbLpump', EXAMPLE_MINT],
-  ]);
 const twoStrangers = <T>(fixture: T) =>
   rename(fixture, [
     ['Kosmo the Corgi', 'TwoStrangers'],
     ['KOSMO', 'TWOSTRANGERS'],
     ['2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY', TWO_STRANGERS_MINT],
   ]);
-const pumpHolders = heartbeat(rawPumpHolders);
-const pumpInfo = heartbeat(rawPumpInfo);
-const pumpPools = heartbeat(rawPumpPools);
-const pumpTrades = heartbeat(rawPumpTrades);
-const pumpTop = heartbeat(rawPumpTop);
-const pumpMega = heartbeat(rawPumpMega);
-const pumpPool = heartbeat(rawPumpPool);
-
 const FIXTURES: Record<string, { data: unknown }> = {
-  [`${EXAMPLE_MINT}/info`]: pumpInfo,
-  [`${EXAMPLE_MINT}/pools`]: pumpPools,
-  [`${EXAMPLE_MINT}/top_holders`]: pumpTop,
-  [`${EXAMPLE_MINT}/holders_chart`]: pumpHolders,
-  '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy/trades': pumpTrades,
+  [`${EXAMPLE_MINT}/info`]: heartbeatInfo,
+  [`${EXAMPLE_MINT}/pools`]: heartbeatPools,
+  [`${EXAMPLE_MINT}/top_holders`]: heartbeatTop,
+  [`${EXAMPLE_MINT}/holders_chart`]: heartbeatHolders,
+  [`${HEARTBEAT_POOL}/trades`]: heartbeatTrades,
   // No recorded trades for this pool, so the Trades tab shows its empty state.
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj/trades': { data: { data: [] } },
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info': dbcInfo,
@@ -131,7 +118,7 @@ interface Recording {
   calls: { search: string; data: unknown }[];
 }
 
-/** Most recorded pools never traded. The preview gives them a volume from their liquidity so the scatter has something to draw. */
+/** Most pools of the Meteora recording never traded. The preview gives them a volume from their liquidity so the scatter has something to draw. */
 function withVolume(data: unknown): unknown {
   const rows = (data as { data?: unknown }).data;
   if (!Array.isArray(rows) || !url_isPools(rows)) return data;
@@ -174,7 +161,11 @@ function syntheticChart(path: string) {
 }
 
 /** Replays the recorded megafilter replies by query, with the clock readings of the recording. */
-function cohortReplay(pool: { data: unknown }, recording: Recording) {
+function cohortReplay(
+  pool: { data: unknown },
+  recording: Recording,
+  synthetic: boolean,
+) {
   let reads = 0;
   const clock = () =>
     new Date(
@@ -186,29 +177,31 @@ function cohortReplay(pool: { data: unknown }, recording: Recording) {
       return Promise.resolve(Response.json(syntheticChart(url.pathname)));
     const call = recording.calls.find((c) => c.search === url.search);
     const data = url.pathname.includes('/megafilter') ? call?.data : pool.data;
-    return Promise.resolve(Response.json(withVolume(data)));
+    return Promise.resolve(Response.json(synthetic ? withVolume(data) : data));
   }) as typeof fetch;
   return { clock, fetchFn };
 }
 
 const COHORTS: Record<
   string,
-  { pool: { data: unknown }; recording: Recording }
+  { pool: { data: unknown }; recording: Recording; synthetic: boolean }
 > = {
-  '8tSLThUbsT56ipHzu2DfUStqas3GH1yvfNtzUb5U6cfy': {
-    pool: pumpPool,
-    recording: tradedRecording(pumpMega as never),
+  [HEARTBEAT_POOL]: {
+    pool: heartbeatPool,
+    recording: heartbeatMega as never,
+    synthetic: false,
   },
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj': {
     pool: dbcPool,
     recording: tradedRecording(dbcMega as never),
+    synthetic: true,
   },
 };
 
 const MOCK_TOKENS: Record<string, { name: string; image?: string }> = {
   [EXAMPLE_MINT]: {
     name: 'Heartbeat',
-    image: pumpInfo.data.data.attributes.image_url,
+    image: heartbeatInfo.data.data.attributes.image_url,
   },
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY': { name: 'Kosmo the Corgi' },
 };
@@ -260,7 +253,7 @@ async function seedMockWatch(env: {
     env,
     fixtureFetch,
   );
-  const created = new Date(pumpPool.data.data.attributes.pool_created_at);
+  const created = new Date(heartbeatPool.data.data.attributes.pool_created_at);
   const seed = await env.WATCH.get<SeededPoint[]>(`seed:${mint}`, 'json');
   if (seed !== null)
     await env.WATCH.put(
@@ -359,7 +352,11 @@ export default {
       const replay = COHORTS[pool];
       if (!replay)
         return Response.json({ error: 'pool not found' }, { status: 404 });
-      const { clock, fetchFn } = cohortReplay(replay.pool, replay.recording);
+      const { clock, fetchFn } = cohortReplay(
+        replay.pool,
+        replay.recording,
+        replay.synthetic,
+      );
       return Response.json(await buildCohort(env, pool, fetchFn, clock));
     }
     if (pathname === '/api/compare') {
@@ -368,7 +365,11 @@ export default {
       const replay = COHORTS[pool];
       if (!replay)
         return Response.json({ error: 'pool not found' }, { status: 404 });
-      const { clock, fetchFn } = cohortReplay(replay.pool, replay.recording);
+      const { clock, fetchFn } = cohortReplay(
+        replay.pool,
+        replay.recording,
+        replay.synthetic,
+      );
       const peers = params.get('peers');
       return Response.json(
         await buildCompare(

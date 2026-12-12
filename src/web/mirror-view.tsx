@@ -162,10 +162,21 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
   const fetched = mirror.pools?.source.fetchedAt;
   return (
     <dl class="stat-strip">
-      {STRIP.map(([id, label]) => {
-        const figure = mirror.figures.find((f) => f.id === id);
+      {STRIP.map(([id, name]) => {
+        const own = mirror.figures.find((f) => f.id === id);
+        const fallback =
+          own === undefined && id === 'market_cap_usd'
+            ? mirror.figures.find((f) => f.id === 'fdv_usd')
+            : undefined;
+        const figure = own ?? fallback;
+        const label = fallback === undefined ? name : 'FDV';
         return (
-          <div class="stat" key={id} data-figure={id} title={figure?.label}>
+          <div
+            class="stat"
+            key={id}
+            data-figure={figure?.id ?? id}
+            title={figure?.label}
+          >
             <dt>{label}</dt>
             <dd>
               {figure === undefined ? (

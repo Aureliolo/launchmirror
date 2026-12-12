@@ -19,7 +19,35 @@ const kv = (): KVNamespace => {
   } as unknown as KVNamespace;
 };
 
+const HEARTBEAT = '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump';
+
 describe('the mock worker', () => {
+  it('ranks the recorded Heartbeat against live peers and offers them side by side', async () => {
+    const env = { CG_API_KEY: 'k', WATCH: kv() };
+    interface Reply {
+      name?: string;
+      mainPool?: { address: string };
+      ranks?: { outOf: number }[];
+      pools?: { ours: boolean }[];
+    }
+    const get = async (path: string): Promise<Reply> => {
+      const response = await mock.fetch(
+        new Request(`https://mock.invalid${path}`),
+        env,
+      );
+      return response.json<Reply>();
+    };
+    const mirror = await get(`/api/mirror?mint=${HEARTBEAT}`);
+    const pool = mirror.mainPool?.address ?? '';
+    expect(mirror.name).toBe('Heartbeat');
+    expect(pool).toBe('EPkvEGjiavXW1qEMkuktppg7rQciBjAo1JR63HnwFByN');
+    const cohort = await get(`/api/cohort?pool=${pool}`);
+    expect(cohort.ranks?.length).toBeGreaterThan(0);
+    expect(cohort.ranks?.[0]?.outOf).toBeGreaterThan(3);
+    const compare = await get(`/api/compare?pool=${pool}`);
+    expect(compare.pools?.filter((p) => !p.ours).length).toBeGreaterThan(3);
+  });
+
   it('answers the Trades tab of the DBC token with an empty list', async () => {
     const response = await mock.fetch(
       new Request(
