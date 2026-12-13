@@ -79,3 +79,18 @@ describe('dexName', () => {
     expect(dexName('somenewdex')).toBe('somenewdex');
   });
 });
+
+describe('one figure, one rounding', () => {
+  it('writes an amount of a dollar or more the same on the page and in a draft', () => {
+    for (const value of [3835, 3834.5, 3465.27, 999.6, 12.345, 1_575_161.09]) {
+      const figure = {
+        id: 'x',
+        value,
+        label: 'X',
+        unit: 'USD',
+        source: { endpoint: '/x', fetchedAt: '2026-12-12T00:00:00.000Z' },
+      };
+      expect(formatFigure(figure, true)).toBe(formatFigure(figure, false));
+    }
+  });
+});

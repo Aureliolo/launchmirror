@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { draftFromTemplate } from '../src/shared/draft';
 import { checkReply } from '../src/shared/reword';
 import type { Figure } from '../src/shared/evidence';
-import { fixtureLedger, holderCount, liquidity } from './helpers';
+import { fixtureLedger, holderCount, liquidity, reworded } from './helpers';
 
 const source = {
   endpoint: '/onchain/pools/megafilter',
@@ -24,7 +24,7 @@ const median: Figure = {
   source,
 };
 
-it('an LLM reply that keeps the idle line verbatim passes checkReply', () => {
+it('an LLM reply that rewords the idle line passes checkReply', () => {
   const draft = draftFromTemplate({
     name: 'Sailor',
     mirror: [liquidity, holderCount],
@@ -34,6 +34,6 @@ it('an LLM reply that keeps the idle line verbatim passes checkReply', () => {
   });
   const ledger = fixtureLedger();
   for (const f of [rank, median]) ledger.add(f);
-  const reply = ['Sailor leads its peers.', ...draft.lines].join('\n');
+  const reply = reworded(draft.lines).join('\n');
   expect(checkReply(draft, ledger, reply, 'x').source).toBe('llm');
 });

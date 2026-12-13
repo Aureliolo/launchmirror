@@ -1,5 +1,5 @@
 import { tokenIds } from '../shared/draft';
-import { keepsTail, systemWith } from '../shared/reword';
+import { isRewrite, systemWith } from '../shared/reword';
 import type { Env } from './index';
 
 export const REWORD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -84,7 +84,7 @@ export async function handleReword(
   const text = lines.join('\n');
   if (tokenIds(text).length === 0) return error('not an update draft', 400);
   const system = systemWith(valuesOf(body, tokenIds(text)));
-  const cacheKey = `reword:v3:${await sha256(`${system}\n${text}`)}`;
+  const cacheKey = `reword:v4:${await sha256(`${system}\n${text}`)}`;
   const hit = await env.WATCH.get<string>(cacheKey, 'json');
   if (hit !== null)
     return Response.json({ reply: hit, model: REWORD_MODEL_NAME });
@@ -127,7 +127,7 @@ export async function handleReword(
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '');
-  if (!keepsTail(lines, got)) return error('not answering right now', 502);
+  if (!isRewrite(lines, got)) return error('not answering right now', 502);
   await env.WATCH.put(cacheKey, JSON.stringify(reply), {
     expirationTtl: KEEP_SECONDS,
   }).catch(() => undefined);

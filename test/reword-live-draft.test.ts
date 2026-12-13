@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Draft } from '../src/shared/draft';
 import { EvidenceLedger, type Figure } from '../src/shared/evidence';
 import { checkReply } from '../src/shared/reword';
+import { reworded } from './helpers';
 
 /** The draft and the Workers AI reply the live site produced for the Heartbeat example. */
 const LINES = [
@@ -48,20 +49,29 @@ const draft: Draft = {
   ],
 };
 
-describe('the AI opening for a real draft', () => {
+const REWRITTEN = reworded(LINES).map((line, i) =>
+  i === 0 ? line.replace('Right now', 'Over the last 24 hours') : line,
+);
+
+describe('the AI rewrite for a real draft', () => {
   it('is accepted although the model wrote the day as 24 hours', () => {
-    expect(REPLY).toContain('last 24 hours');
-    const result = checkReply(draft, ledger, REPLY, 'Llama 3.3 70B');
+    const reply = REWRITTEN.join('\n');
+    expect(reply).toContain('last 24 hours');
+    const result = checkReply(draft, ledger, reply, 'Llama 3.3 70B');
     if (result.source === 'template') throw new Error(result.reason);
-    expect(result.rendered.lines[0]).toContain('over the last day');
-    expect(result.rendered.lines[0]).not.toMatch(/\d/);
+    expect(result.rendered.lines[0]).toContain('Over the last day');
+    expect(result.rendered.lines[0]).not.toMatch(/24/);
   });
 
-  it('still refuses a number the model made up in the opening', () => {
+  it('refuses the live reply that only put a paragraph above the draft', () => {
+    expect(checkReply(draft, ledger, REPLY, 'x').source).toBe('template');
+  });
+
+  it('still refuses a number the model made up', () => {
     const result = checkReply(
       draft,
       ledger,
-      REPLY.replace('leads most peers', 'is up 300%'),
+      REWRITTEN.join('\n').replace('In other words', 'Up 300%'),
       'x',
     );
     expect(result.source).toBe('template');

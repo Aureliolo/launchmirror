@@ -10,6 +10,7 @@ import {
   ratioLog,
   placeLabels,
   spacedTicks,
+  labelPeers,
   type ComparePool,
   type CompareResult,
 } from '../shared/compare';
@@ -69,6 +70,10 @@ const shortName = (pool: ComparePool, mirror: Mirror): string =>
   pool.ours
     ? (mirror.name ?? mirror.symbol ?? pool.name)
     : (pool.name.split(' / ')[0] ?? pool.name);
+
+/** The name on a chart mark, with ours always marked. */
+const markName = (pool: ComparePool, mirror: Mirror): string =>
+  pool.ours ? `${shortName(pool, mirror)} (ours)` : shortName(pool, mirror);
 
 /** Day, month and UTC time of a chart tick. */
 const stamp = (seconds: number): string =>
@@ -408,7 +413,7 @@ function Overlay(props: {
             pool,
             i,
             points,
-            name: shortName(pool, mirror),
+            name: markName(pool, mirror),
             off: offAxis(points),
           },
         ]
@@ -482,7 +487,7 @@ function Overlay(props: {
           return (
             <li key={pool.address} class={`s${String(i)}`}>
               <span class="swatch" aria-hidden="true" />
-              {shortName(pool, mirror)}
+              {markName(pool, mirror)}
               <span class="muted">
                 {line === undefined ? (
                   'no chart'
@@ -1084,7 +1089,7 @@ export function CompareView(props: {
       : `${pool}|${chosen?.join(',') ?? 'default'}|${String(half)}`,
     () =>
       getCompare(fetchFn, pool ?? '', chosen, half).then((data) =>
-        compareFromMirror(data, mirror.figures),
+        labelPeers(compareFromMirror(data, mirror.figures), mirror),
       ),
     true,
   );

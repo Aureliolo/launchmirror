@@ -195,12 +195,6 @@ function Mirrored(props: {
                 alerts={
                   watch.status === 'ok' && watch.data ? watch.data.alerts : []
                 }
-                settled={
-                  (cohortKey === null ||
-                    cohort.status === 'ok' ||
-                    cohort.status === 'error') &&
-                  (watch.status === 'ok' || watch.status === 'error')
-                }
                 fetchFn={fetchFn}
                 signer={signer}
               />

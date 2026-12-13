@@ -703,6 +703,8 @@ export function CohortView(props: {
 }) {
   const cohort = ownFromMirror(props.cohort, props.figures);
   const compare = props.compare ?? null;
+  const ownLabel =
+    props.ownName === undefined ? 'Ours' : `${props.ownName} (ours)`;
   const phone = useMedia(PHONE);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const shownRank =
@@ -804,7 +806,7 @@ export function CohortView(props: {
                       own={own}
                       peerValues={values}
                       median={median}
-                      ownName={props.ownName ?? 'Ours'}
+                      ownName={ownLabel}
                       marks={
                         compare
                           ? stripMarks(compare, rank.id.split('.')[1] ?? '')

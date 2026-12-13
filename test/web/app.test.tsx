@@ -23,6 +23,7 @@ import { App, EXAMPLE_VERIFY, EXAMPLES } from '../../src/web/app';
 import { formatAge } from '../../src/web/trading-view';
 import { tampered } from '../../src/web/verify-view';
 import { fakeWallet } from '../fake-wallet';
+import { reworded } from '../helpers';
 import { fixtureFetch, recorded } from '../rpc-fixtures';
 import dbcMirror from './fixtures/mirror-meteora-dbc.json';
 import pumpMirror from './fixtures/mirror-pump-fun.json';
@@ -614,6 +615,28 @@ describe('the cohort', () => {
     return calls;
   };
 
+  it('shows one peer median in the ranking and in the update', async () => {
+    const rankId = 'cohort.liquidity.rank';
+    const median = cohort.medians[rankId];
+    const own = cohort.ranks[0];
+    if (!median || !own) throw new Error('fixture has no liquidity rank');
+    const edge = {
+      ...cohort,
+      medians: { [rankId]: { ...median, value: 3835 } },
+      owns: {
+        [rankId]: { ...median, id: 'cohort.liquidity.own', value: 5260 },
+      },
+    };
+    await open(edge);
+    const cell = document.querySelector('td[data-label="Peer median"]');
+    const shown = cell?.textContent.match(/\$[\d.]+k/)?.[0];
+    expect(shown).toBeDefined();
+    await until(() => document.querySelector('.update') !== null);
+    expect(document.querySelector('.update')?.textContent).toContain(
+      `against a peer median of ${shown ?? ''}`,
+    );
+  });
+
   it('renders labels from the response and one bar per metric', async () => {
     const calls = await open(cohort);
     const text = document.querySelector(
@@ -724,8 +747,10 @@ describe('the cohort', () => {
     expect(row?.querySelectorAll('.strip rect.pool')).toHaveLength(42);
     expect(row?.querySelectorAll('.strip rect.ours')).toHaveLength(1);
     expect(row?.querySelector('.tick.own')?.textContent).toMatch(/\S/);
-    expect(document.querySelector('.strip-legend')?.textContent).toContain(
-      row?.querySelector('.tick.own')?.textContent ?? 'missing',
+    expect(row?.querySelector('.tick.own')?.textContent).toContain(
+      document
+        .querySelector('.strip-legend')
+        ?.textContent.split('Other pools')[0] ?? 'missing',
     );
   });
 
@@ -1926,6 +1951,54 @@ describe('the update and the bring-your-own-key rewrite', () => {
     ).not.toMatch(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/);
   });
 
+  it('drops a rewrite asked for before the cohort landed and the draft grew', async () => {
+    const { fetchFn: inner } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json(cohort),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: reworded(lines).join('\n'),
+          model: 'Test model',
+        });
+      },
+    });
+    const gates = new Map<string, () => void>();
+    const held = (path: string) =>
+      new Promise<void>((release) => {
+        gates.set(path, release);
+      });
+    const fetchFn = (async (input: URL | string, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      if (path === '/api/cohort' || path === '/api/reword') await held(path);
+      return inner(input, init);
+    }) as typeof fetch;
+    await mount({ fetchFn });
+    await click(button('Heartbeat'));
+    await until(() => document.querySelector('.update') !== null);
+    await click(button('Rewrite'));
+    await until(() => gates.has('/api/cohort') && gates.has('/api/reword'));
+    await act(() => {
+      gates.get('/api/cohort')?.();
+    });
+    await until(() =>
+      (document.querySelector('.update')?.textContent ?? '').includes(
+        'We rank',
+      ),
+    );
+    await act(() => {
+      gates.get('/api/reword')?.();
+    });
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(document.body.textContent).not.toContain('Showing the AI rewrite');
+    expect(document.querySelector('.update')?.textContent).not.toContain(
+      'In other words:',
+    );
+  });
+
   it('rewrites on the site with no key and names the model', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
@@ -1936,7 +2009,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
           lines: string[];
         };
         return Response.json({
-          reply: ['Sailor is steady.', ...lines].join('\n'),
+          reply: reworded(lines).join('\n'),
           model: 'Test model',
         });
       },
@@ -1944,15 +2017,50 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await mount({ fetchFn });
     await click(button('Heartbeat'));
     await until(() => document.querySelector('.update') !== null);
+    await click(button('Rewrite'));
     await until(() =>
-      document.body.textContent.includes('An AI rewrite is ready'),
+      document.body.textContent.includes('Showing the AI rewrite'),
     );
     expect(document.body.textContent).not.toContain('Test model');
-    expect(
-      [...document.querySelectorAll('button')].filter(
-        (b) => b.textContent === 'Rewrite',
-      ),
-    ).toHaveLength(1);
+    expect(document.querySelector('.update')?.textContent).toContain(
+      'In other words:',
+    );
+  });
+
+  it('starts no AI rewrite until Rewrite is pressed', async () => {
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+      'POST /api/reword': (_url, init) => {
+        const { lines } = JSON.parse(init?.body as string) as {
+          lines: string[];
+        };
+        return Response.json({
+          reply: reworded(lines).join('\n'),
+          model: 'Test model',
+        });
+      },
+    });
+    await mount({ fetchFn });
+    await click(button('Heartbeat'));
+    await until(() => document.querySelector('.update') !== null);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
+      0,
+    );
+    expect(document.body.textContent).not.toContain('Writing an AI rewrite');
+    expect(document.body.textContent).not.toContain('AI rewrite is ready');
+    expect(document.querySelector('.version')?.textContent).toBe(
+      'Showing the draft as written.',
+    );
+    await click(button('Rewrite'));
+    await until(() =>
+      document.body.textContent.includes('Showing the AI rewrite'),
+    );
+    expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
+      1,
+    );
   });
 
   it('shows no AI version when the reply is the draft apart from whitespace', async () => {
@@ -1973,9 +2081,12 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await mount({ fetchFn });
     await click(button('Heartbeat'));
     await until(() => document.querySelector('.update') !== null);
+    await click(button('Rewrite'));
     await new Promise((r) => setTimeout(r, 100));
     expect(document.body.textContent).not.toContain('AI rewrite is ready');
-    expect(button('Rewrite')?.disabled).toBe(true);
+    expect(document.querySelector('.version')?.textContent).toBe(
+      'Showing the draft as written.',
+    );
   });
 
   it('signs the original draft until the reader picks the AI version', async () => {
@@ -1988,7 +2099,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
           lines: string[];
         };
         return Response.json({
-          reply: ['Sailor is steady.', ...lines].join('\n'),
+          reply: reworded(lines).join('\n'),
           model: 'Test model',
         });
       },
@@ -2001,15 +2112,17 @@ describe('the update and the bring-your-own-key rewrite', () => {
     const original = signed();
     expect(original).toContain('Right now: Liquidity');
     expect(document.querySelector('.post-card .post-head')).not.toBeNull();
-    expect(document.querySelector('.version')?.textContent).toContain(
-      'An AI rewrite is ready',
+    expect(document.querySelector('.version')?.textContent).toBe(
+      'Showing the draft as written.',
     );
     await click(button('Rewrite'));
-    expect(document.querySelector('.version')?.textContent).toContain(
-      'Showing the AI rewrite',
+    await until(() =>
+      (document.querySelector('.version')?.textContent ?? '').includes(
+        'Showing the AI rewrite',
+      ),
     );
     expect(signed()).not.toBe(original);
-    expect(signed()).toContain('Sailor is steady.');
+    expect(signed()).toContain('In other words:');
     await click(button('Use the original'));
     expect(signed()).toBe(original);
     expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
@@ -2017,7 +2130,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     );
   });
 
-  it('asks for one rewrite when the cohort arrives after the first draft', async () => {
+  it('asks for no rewrite by itself when the cohort arrives after the first draft', async () => {
     const { fetchFn, calls } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -2031,10 +2144,10 @@ describe('the update and the bring-your-own-key rewrite', () => {
         : fetchFn(input, init)) as typeof fetch;
     await mount({ fetchFn: slow });
     await click(button('Heartbeat'));
-    await until(() => calls.some((c) => c.url.pathname === '/api/reword'));
-    await new Promise((r) => setTimeout(r, 150));
+    await until(() => document.querySelector('.update') !== null);
+    await new Promise((r) => setTimeout(r, 250));
     expect(calls.filter((c) => c.url.pathname === '/api/reword')).toHaveLength(
-      1,
+      0,
     );
   });
 
@@ -2049,10 +2162,10 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await mount({ fetchFn });
     await click(button('Heartbeat'));
     await until(() => document.querySelector('.update') !== null);
-    await until(
-      () =>
-        document.querySelector('.version')?.textContent ===
-        'Showing the draft as written.',
+    await click(button('Rewrite'));
+    await until(() => button('Rewrite')?.disabled === false);
+    expect(document.querySelector('.version')?.textContent).toBe(
+      'Showing the draft as written.',
     );
     expect(document.querySelector('.notice')).toBeNull();
     expect(document.body.textContent).not.toContain('busy for today');
@@ -2064,7 +2177,9 @@ describe('the update and the bring-your-own-key rewrite', () => {
         messages: { content: string }[];
       };
       const tail = (messages[0]?.content ?? '').split('\n');
-      return reply(['Sailor grew 777% this week.', ...tail].join('\n'));
+      return reply(
+        ['Sailor grew 777% this week.', ...reworded(tail)].join('\n'),
+      );
     });
     await until(() => document.body.textContent.includes('Blocked numbers'));
     const notice = document.querySelector('.notice[role=status]');
@@ -2084,13 +2199,15 @@ describe('the update and the bring-your-own-key rewrite', () => {
           lines: string[];
         };
         return Response.json({
-          reply: ['Sailor grew 777% this week.', ...lines].join('\n'),
+          reply: ['Sailor grew 777% this week.', ...reworded(lines)].join('\n'),
           model: 'Test model',
         });
       },
     });
     await mount({ fetchFn });
     await click(button('Heartbeat'));
+    await until(() => document.querySelector('.update') !== null);
+    await click(button('Rewrite'));
     await until(() => calls.some((c) => c.url.pathname === '/api/reword'));
     await new Promise((r) => setTimeout(r, 100));
     expect(document.querySelector('.update')).not.toBeNull();

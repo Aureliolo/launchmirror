@@ -22,6 +22,7 @@ import {
   fixtureLedger,
   holderCount,
   liquidity,
+  reworded,
   top10,
 } from './helpers';
 
@@ -32,15 +33,13 @@ const draft = draftFromTemplate({
   alerts: [change],
 });
 const ledger = fixtureLedger();
-const opening =
-  'Sailor is holding steady, and the figures below show where holders stand.';
-const good = [opening, ...draft.lines].join('\n');
+const good = reworded(draft.lines).join('\n');
 
 const answer = (_model: string, input: unknown) => {
   const { messages } = input as { messages: { content: string }[] };
   const text = messages[1]?.content ?? '';
   return Promise.resolve({
-    response: [opening, ...text.split('\n')].join('\n'),
+    response: reworded(text.split('\n')).join('\n'),
   });
 };
 
@@ -74,7 +73,7 @@ function setup(response: unknown = good) {
 
 describe('checkReply opening figures', () => {
   const run = (head: string) =>
-    checkReply(draft, ledger, [head, ...draft.lines].join('\n'), 'x');
+    checkReply(draft, ledger, [head, ...reworded(draft.lines)].join('\n'), 'x');
   it('falls back when the opening cites a figure the draft does not show', () => {
     expect(draft.lines.join(' ')).not.toContain('fdv_usd');
     expect(run('Fully diluted value is {fig:fdv_usd}.').source).toBe(
@@ -137,22 +136,23 @@ describe('handleReword', () => {
 describe('checkReply labels', () => {
   it('accepts an opening that writes 24-hour for the draft 24h label', async () => {
     const reply = good.split('\n');
-    reply[0] =
-      'Our 24-hour price change and top 10 holders are below. {fig:liquidity_usd}';
+    reply.unshift(
+      'Our 24-hour price change and top 10 holders are below. {fig:liquidity_usd}',
+    );
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('llm');
   });
 
   it('still rejects a new figure beside a label', async () => {
     const reply = good.split('\n');
-    reply[0] = '900 holders and up 24%. {fig:liquidity_usd}';
+    reply.unshift('900 holders and up 24%. {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('template');
   });
 
   it('gives a rejected site reply no reason to show', async () => {
     const reply = good.split('\n');
-    reply[0] = '900 holders. {fig:liquidity_usd}';
+    reply.unshift('900 holders. {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source === 'template' && result.reason).toBe('');
   });
@@ -175,7 +175,7 @@ describe('checkReply smuggling', () => {
     'The top 10 hold 24%.',
   ])('rejects %s', async (line) => {
     const reply = good.split('\n');
-    reply[0] = line + ' {fig:liquidity_usd}';
+    reply.unshift(line + ' {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('template');
   });
@@ -323,7 +323,7 @@ describe('handleReword guards', () => {
   });
 
   it('does not cache a reply that fails the shape check', async () => {
-    const { run, env } = setup('Title\nSubtitle\n' + good);
+    const { run, env } = setup('Title\nSubtitle\nThird\n' + good);
     expect((await handleReword(post(draft.lines), env)).status).toBe(502);
     await handleReword(post(draft.lines), env);
     expect(run).toHaveBeenCalledTimes(2);
@@ -373,14 +373,14 @@ async function sha(text: string): Promise<string> {
 describe('rewriteOnSite', () => {
   it('accepts ordinary prose that uses the word once', async () => {
     const reply = good.split('\n');
-    reply[0] = 'Once again, we are live. {fig:liquidity_usd}';
+    reply.unshift('Once again, we are live. {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('llm');
   });
 
-  it('shows the template when the reply is the draft with a line changed after the opening', async () => {
+  it('shows the template when the reply drops the figures of a line', async () => {
     const lines = good.split('\n');
-    lines[1] = 'Right now: everything is fine.';
+    lines[0] = 'Right now: everything is fine.';
     const result = await rewriteOnSite(draft, ledger, site(lines.join('\n')));
     expect(result.source).toBe('template');
   });
@@ -390,7 +390,7 @@ describe('rewriteOnSite', () => {
     const put = vi.spyOn(env.WATCH, 'put');
     await handleReword(post(draft.lines), env);
     expect(put.mock.calls.map((c) => c[0])).toContain(
-      'reword:v3:' +
+      'reword:v4:' +
         (await sha(`${systemWith({})}\n${draft.lines.join('\n')}`)),
     );
   });
@@ -446,7 +446,7 @@ describe('rewriteOnSite', () => {
     const result = await rewriteOnSite(
       draft,
       ledger,
-      site(good.replace('is holding steady', 'is up 900%')),
+      site(good.replace('In other words:', 'Up 900% in other words:')),
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') expect(result.blocked.length).toBe(1);
@@ -464,12 +464,14 @@ describe('rewriteOnSite', () => {
 });
 
 describe('the rewrite prompt', () => {
-  it('asks for a new opening above every draft line verbatim', () => {
+  it('asks for the whole update in new words with every figure token kept', () => {
     expect(SYSTEM).toContain('calm, factual tone');
     for (const hype of ['excited', 'thrilled', 'journey'])
       expect(SYSTEM).toContain(hype);
-    expect(SYSTEM).toContain('to put above it');
-    expect(SYSTEM).toContain('copy every line of the update word for word');
+    expect(SYSTEM).toContain('Rewrite the whole update in new words');
+    expect(SYSTEM).toContain('Do not copy any line');
+    expect(SYSTEM).toContain('Keep each one exactly as written');
+    expect(SYSTEM).not.toContain('to put above it');
   });
 });
 
@@ -485,11 +487,13 @@ describe('the real example drafts', () => {
         fixture.cohort as never,
         fixture.alerts,
       );
-      const opening = `${name} is holding up well.`;
+      const opening = 'In other words:';
       const answer = (_model: string, input: unknown) => {
         const { messages } = input as { messages: { content: string }[] };
         return Promise.resolve({
-          response: `${opening}\n${messages[1]?.content ?? ''}`,
+          response: reworded((messages[1]?.content ?? '').split('\n')).join(
+            '\n',
+          ),
         });
       };
       const run = vi.fn(answer);
@@ -529,5 +533,49 @@ describe('the real example drafts', () => {
       );
     const result = await rewriteOnSite(draft, ledger, refuse);
     expect(result).toMatchObject({ source: 'template', reason: '' });
+  });
+});
+
+describe('checkReply wants the whole draft rewritten', () => {
+  const check = (lines: readonly string[]) =>
+    checkReply(draft, ledger, lines.join('\n'), 'x');
+
+  it('accepts every line in new words with every figure kept', () => {
+    expect(check(reworded(draft.lines)).source).toBe('llm');
+  });
+
+  it('rejects a reply that only puts a paragraph above the unchanged draft', () => {
+    expect(check(['Sailor leads most peers.', ...draft.lines]).source).toBe(
+      'template',
+    );
+  });
+
+  it('rejects the draft kept with a paragraph added below it', () => {
+    expect(check([...draft.lines, 'Sailor leads most peers.']).source).toBe(
+      'template',
+    );
+  });
+
+  it('rejects the draft with two lines swapped', () => {
+    const [a = '', b = '', ...rest] = draft.lines;
+    expect(check([b, a, ...rest]).source).toBe('template');
+  });
+
+  it('rejects a copied draft that lost its final full stop', () => {
+    const last = draft.lines.length - 1;
+    const cut = draft.lines.map((l, i) =>
+      i === last ? l.replace(/\.$/, '') : l,
+    );
+    expect(check(['Sailor leads most peers.', ...cut]).source).toBe('template');
+  });
+
+  it('rejects the draft returned as it is', () => {
+    expect(check(draft.lines).source).toBe('template');
+  });
+
+  it('rejects a rewrite that loses a figure', () => {
+    const [first = '', ...rest] = reworded(draft.lines);
+    const lost = first.replace(/\{(fig|src):[^}]+\}/, 'some');
+    expect(check([lost, ...rest]).source).toBe('template');
   });
 });

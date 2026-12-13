@@ -7,6 +7,7 @@ import {
   fixtureLedger,
   holderCount,
   liquidity,
+  reworded,
   top10,
 } from './helpers';
 
@@ -38,7 +39,8 @@ const request = (fetchFn: ReturnType<typeof vi.fn>) => ({
 });
 
 const opening = 'Sailor is steady. Liquidity sits at {fig:liquidity_usd}.';
-const withOpening = (line: string) => [line, ...draft.lines].join('\n');
+const withOpening = (line: string) =>
+  [line, ...reworded(draft.lines)].join('\n');
 const good = withOpening(opening);
 
 describe('rewriteDraft', () => {
@@ -61,11 +63,13 @@ describe('rewriteDraft', () => {
 
   it('falls back when a line after the opening is dropped', async () => {
     const result = await rewriteDraft(
-      request(anthropicReply(good.replace(`${draft.lines[2] ?? ''}\n`, ''))),
+      request(
+        anthropicReply(good.replace(`${reworded(draft.lines)[0] ?? ''}\n`, '')),
+      ),
     );
     expect(result.source).toBe('template');
     if (result.source === 'template') {
-      expect(result.reason).toContain('every draft line');
+      expect(result.reason).toContain('every figure kept');
     }
   });
 

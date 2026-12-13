@@ -21,15 +21,13 @@ export type RewriteResult =
     };
 
 export const SYSTEM =
-  'You get a community update, one line per line. Write one or two plain sentences to put above it ' +
-  'that say what the figures mean for a token holder, in a calm, factual tone. ' +
+  'You get a community update, one line per line. Rewrite the whole update in new words, in a calm, factual tone for a token holder. ' +
+  'Do not copy any line of it. Keep every fact, and add no claim that is not in the update. ' +
   'Use no hype words such as excited, thrilled or journey, and no advice to buy or sell. ' +
-  'You are also given the value behind each {fig:...} token, for your reading only. Use them to judge what the figures mean, for example whether the token leads or trails its peers. ' +
-  'Say what that means in words such as leads, trails, ahead of or most peers. ' +
-  'Do not repeat any figure the update already shows. ' +
+  'Every {fig:...} token in the update stands for a figure or a rank. Keep each one exactly as written, in a line that still says what it measures, so no figure or rank is lost, changed or made vaguer. ' +
+  'You are also given the value behind each token, for your reading only. Never write those values yourself. ' +
   'Write no digits of your own, not even for a span of time: say "the last day", never "24 hours". ' +
-  'If you use a number or rank, write it as a {fig:...} token exactly as written, never as digits. ' +
-  'Then copy every line of the update word for word, in the same order. Reply with the update only, no title.';
+  'Reply with the rewritten update only, one line per paragraph, no title.';
 
 /** The shown value of each figure the draft cites, keyed by figure id. */
 export function figureValues(
@@ -52,25 +50,41 @@ export function systemWith(values: Readonly<Record<string, string>>): string {
     : `${SYSTEM}\n\nValues, read only:\n${rows.join('\n')}`;
 }
 
-const MAX_OPENING_LINES = 2;
+const MAX_EXTRA_LINES = 2;
 
 /** A model writes "the last 24 hours" however it is told not to. Only that window phrase is reworded: any other span is a claim and stays blocked. */
 export function spanInWords(line: string): string {
   return line.replace(/\b(last|past) 24[ -]hours?\b/gi, '$1 day');
 }
 
-/** True when the reply is one or two new opening lines followed by every draft line, unchanged. */
-export function keepsTail(
+const squash = (s: string): string =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}{}:._-]+/gu, ' ')
+    .trim();
+
+/** True when any draft line comes back word for word, wherever it sits in the reply. */
+const copiesDraftLine = (
+  draftLines: readonly string[],
+  replyLines: readonly string[],
+): boolean => {
+  const reply = new Set(replyLines.map(squash));
+  return draftLines.some((l) => squash(l) !== '' && reply.has(squash(l)));
+};
+
+/** True when the reply is the whole draft in new words, short of a few extra lines, and keeps every figure token. */
+export function isRewrite(
   draftLines: readonly string[],
   replyLines: readonly string[],
 ): boolean {
-  const tail = draftLines;
-  const extra = replyLines.length - tail.length;
-  return (
-    extra >= 1 &&
-    extra <= MAX_OPENING_LINES &&
-    tail.every((l, i) => replyLines[extra + i] === l)
-  );
+  if (
+    replyLines.length === 0 ||
+    replyLines.length > draftLines.length + MAX_EXTRA_LINES ||
+    copiesDraftLine(draftLines, replyLines)
+  )
+    return false;
+  const kept = new Set(tokenIds(replyLines.join('\n')));
+  return tokenIds(draftLines.join('\n')).every((id) => kept.has(id));
 }
 
 export function templateResult(
@@ -87,7 +101,7 @@ export function templateResult(
   };
 }
 
-/** Accepts a model reply only if it changes just the opening and writes no number of its own. */
+/** Accepts a model reply only if it rewrites the whole draft, keeps every figure and writes no number of its own. */
 export function checkReply(
   draft: Draft,
   ledger: EvidenceLedger,
@@ -100,18 +114,17 @@ export function checkReply(
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '');
-  const opening = got.length - draft.lines.length;
-  const lines = got.map((l, i) => (i < opening ? spanInWords(l) : l));
-  if (!keepsTail(draft.lines, lines)) {
-    return fallback('The rewrite did not keep every draft line word for word.');
+  const lines = got.map(spanInWords);
+  if (!isRewrite(draft.lines, lines)) {
+    return fallback(
+      'The rewrite did not put the whole draft in new words with every figure kept.',
+    );
   }
   const known = new Set(tokenIds(draft.lines.join('\n')));
-  const extra = tokenIds(
-    lines.slice(0, lines.length - draft.lines.length).join('\n'),
-  ).filter((id) => !known.has(id));
+  const extra = tokenIds(lines.join('\n')).filter((id) => !known.has(id));
   if (extra.length > 0) {
     return fallback(
-      `The opening cites figures the update does not show: ${extra.join(', ')}.`,
+      `The rewrite cites figures the update does not show: ${extra.join(', ')}.`,
     );
   }
   const raw = rawNumbers(lines.join('\n'), draft.literals);

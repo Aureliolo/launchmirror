@@ -87,6 +87,34 @@ export function stripMarks(
   });
 }
 
+/**
+ * Gives a peer whose ticker equals ours, or another peer's, a short pool
+ * address after it, so two marks never carry one label.
+ */
+export function labelPeers<C extends Pick<CompareResult, 'pools'>>(
+  data: C,
+  own: { readonly name: string | null; readonly symbol: string | null },
+): C {
+  const baseOf = (pool: ComparePool): string =>
+    (pool.name.split(' / ')[0] ?? pool.name).toLowerCase();
+  const ownNames = [own.name, own.symbol].flatMap((n) =>
+    n === null ? [] : [n.toLowerCase()],
+  );
+  const peers = data.pools.filter((p) => !p.ours);
+  const clashes = (pool: ComparePool): boolean =>
+    ownNames.includes(baseOf(pool)) ||
+    peers.some((p) => p !== pool && baseOf(p) === baseOf(pool));
+  return {
+    ...data,
+    pools: data.pools.map((pool) => {
+      if (pool.ours || !clashes(pool)) return pool;
+      const [base = pool.name, ...rest] = pool.name.split(' / ');
+      const suffix = ` (${pool.address.slice(0, 4)})`;
+      return { ...pool, name: [base + suffix, ...rest].join(' / ') };
+    }),
+  };
+}
+
 /** A pool whose fully diluted value is below its liquidity has a broken figure. */
 export const fdvBelowLiquidity = (pool: ComparePool): boolean =>
   pool.fdv !== null && pool.liquidity !== null && pool.fdv < pool.liquidity;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import devnet from '../../deployments/devnet.json';
 import type { RenderedDraft } from '../shared/draft';
 import type { Alert } from '../shared/watch-diff';
@@ -74,16 +74,10 @@ export function UpdateView(props: {
   readonly mirror: Mirror;
   readonly cohort: CohortResult | null;
   readonly alerts: readonly Alert[];
-  /** True once the cohort and the watch have answered, so the draft will not grow under the rewrite. */
-  readonly settled: boolean;
   readonly fetchFn: typeof fetch;
   readonly signer: MemoSigner;
 }) {
-  const { mirror, alerts, settled, fetchFn, signer } = props;
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (settled) setArmed(true);
-  }, [settled]);
+  const { mirror, alerts, fetchFn, signer } = props;
   const [provider, setProvider] = useState<Provider>('anthropic');
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -100,22 +94,13 @@ export function UpdateView(props: {
   );
 
   const draftText = base?.draft.lines.join('\n');
+  const currentDraft = useRef(draftText);
+  currentDraft.current = draftText;
   useEffect(() => {
-    if (base === null || !armed) return;
-    let current = true;
     setRewrite(null);
     setUseAi(false);
-    setBusy(true);
-    void rewriteOnSite(base.draft, base.ledger, fetchFn).then((result) => {
-      if (!current) return;
-      setRewrite(result);
-      setBusy(false);
-    });
-    return () => {
-      current = false;
-    };
-    // Only a changed draft asks again, not a rebuilt but identical one.
-  }, [draftText, fetchFn, armed]);
+    // Only a changed draft drops the rewrite, not a rebuilt but identical one.
+  }, [draftText]);
 
   if (base === null)
     return (
@@ -132,17 +117,26 @@ export function UpdateView(props: {
   const shown =
     aiVersion !== null && useAi ? aiVersion.rendered : base.rendered;
   const reword = (work: Promise<RewriteResult>) => {
+    const asked = draftText;
     setBusy(true);
     setUseAi(false);
     work
-      .then(setRewrite, (error: unknown) => {
-        setRewrite({
-          source: 'template',
-          rendered: base.rendered,
-          reason: message(error),
-          blocked: [],
-        });
-      })
+      .then(
+        (result) => {
+          if (currentDraft.current !== asked) return;
+          setRewrite(result);
+          setUseAi(result.source === 'llm');
+        },
+        (error: unknown) => {
+          if (currentDraft.current !== asked) return;
+          setRewrite({
+            source: 'template',
+            rendered: base.rendered,
+            reason: message(error),
+            blocked: [],
+          });
+        },
+      )
       .finally(() => {
         setBusy(false);
       });
@@ -165,15 +159,17 @@ export function UpdateView(props: {
             ? 'Showing the draft as written.'
             : useAi
               ? 'Showing the AI rewrite. Every number is checked against CoinGecko.'
-              : 'An AI rewrite is ready. Your numbers stay as they are.'}
+              : 'The AI rewrite is ready. Your numbers stay as they are.'}
         </p>
         <button
           type="button"
           class="secondary"
-          disabled={aiVersion === null}
+          disabled={busy}
           title={aiVersion?.by}
           onClick={() => {
-            setUseAi(!useAi);
+            if (aiVersion === null)
+              reword(rewriteOnSite(base.draft, base.ledger, fetchFn));
+            else setUseAi(!useAi);
           }}
         >
           {useAi ? 'Use the original' : 'Rewrite'}

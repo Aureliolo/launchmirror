@@ -18,8 +18,10 @@ export function ActivityView({
   const [alertsOnly, setAlertsOnly] = useState(false);
   const shown = alertsOnly ? rows.filter(isAlert) : rows;
   const entries = groupRuns(shown);
-  const alerts = entries.filter((entry) => entry.rows.some(isAlert)).length;
-  const runs = entries.length - alerts;
+  const hasAlert = (entry: { readonly rows: readonly ActivityRow[] }) =>
+    entry.rows.some(isAlert);
+  const alerts = entries.filter(hasAlert).length;
+  const runs = groupRuns(rows).filter((entry) => !hasAlert(entry)).length;
   return (
     <section class="card agent-log" aria-labelledby="activity-h">
       <h2 id="activity-h">What the agent did</h2>

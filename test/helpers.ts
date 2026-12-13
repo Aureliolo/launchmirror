@@ -57,3 +57,7 @@ export function fixtureLedger(): EvidenceLedger {
   for (const f of [liquidity, fdv, change, holderCount, top10]) ledger.add(f);
   return ledger;
 }
+
+/** A fake model's answer: every draft line in new words, each figure token kept. */
+export const reworded = (lines: readonly string[]): string[] =>
+  lines.map((line) => `In other words: ${line}`);

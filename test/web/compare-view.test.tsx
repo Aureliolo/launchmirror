@@ -307,7 +307,7 @@ describe('the overlaid chart', () => {
           '',
         ),
       ),
-    ).toEqual(['Sailor', 'Big', 'Fresh', 'Mid']);
+    ).toEqual(['Sailor (ours)', 'Big', 'Fresh', 'Mid']);
     expect(legend[1]).toContain(
       "-60.0% from the chart's first candle, not the 24h change",
     );
@@ -464,5 +464,31 @@ describe('a set too small to compare', () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(el.querySelector('table')).toBeNull();
     expect(el.querySelector('.compare-card')).toBeNull();
+  });
+});
+
+describe('a peer whose ticker is ours', () => {
+  it('is named apart from ours in the legend, the readout and the columns', async () => {
+    const clash = [
+      pool(POOL, 'Sailor / SOL', 1900, 4000, true),
+      pool('ZZ9aOne', 'SAIL / SOL', 5000, 20000),
+      pool('Qx7bTwo', 'Dup / SOL', 1700, 2200),
+      pool('Mn3cThree', 'Dup / SOL', 1400, 3000),
+    ];
+    const { fetchFn } = server((peers) => ({
+      ...result(peers ?? ['ZZ9aOne', 'Qx7bTwo', 'Mn3cThree']),
+      pools: clash,
+    }));
+    const el = await open(fetchFn);
+    const names = [...el.querySelectorAll('.legend li')].map((li) =>
+      text(li).replace(/[+-][\d.]+%.*$/, ''),
+    );
+    expect(names).toEqual([
+      'Sailor (ours)',
+      'SAIL (ZZ9a)',
+      'Dup (Qx7b)',
+      'Dup (Mn3c)',
+    ]);
+    expect(new Set(names).size).toBe(names.length);
   });
 });
