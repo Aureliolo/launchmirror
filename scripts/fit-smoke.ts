@@ -31,6 +31,8 @@ const PHONE = [390, 844] as const;
 const SHOTS = process.env['FIT_SHOTS'];
 /** Narrow a run while fixing: FIT_ONLY=390 keeps one size, FIT_LABEL=home keeps views whose name contains it. */
 const ONLY = process.env['FIT_ONLY'];
+/** Live data wraps more than the mock: the ranking must still fit with text a few percent larger. */
+const LONGER = 'html { font-size: 106%; }';
 const LABEL = process.env['FIT_LABEL'] ?? '';
 
 /** Runs in the page: what scrolls, what is cut and how tall the page is. */
@@ -153,19 +155,28 @@ async function main(): Promise<void> {
           ? page.locator('main .seg-tabs:visible').first().locator('button')
           : null;
         const count = segments === null ? 0 : await segments.count();
-        const pass = async (tag: string) => {
+        const pass = async (tag: string, longer = false) => {
+          const style = longer
+            ? await page.addStyleTag({ content: LONGER })
+            : null;
           const found = problems(await measure(page));
+          await style?.evaluate((e: Element) => {
+            e.remove();
+          });
           if (SHOTS !== undefined)
             await page.screenshot({
               path: `${SHOTS}/${tag}-${String(width)}x${String(height)}.png`,
             });
           for (const problem of found)
             failures.push(
-              `${tag} at ${String(width)}x${String(height)}: ${problem}`,
+              `${tag}${longer ? ' with longer text' : ''} at ${String(width)}x${String(height)}: ${problem}`,
             );
         };
         const withSources = async (tag: string) => {
           await pass(tag);
+          if (label.endsWith('-ranking')) {
+            await pass(tag, true);
+          }
           const summary = page.locator(
             'main details.sources:visible > summary',
           );
