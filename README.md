@@ -10,21 +10,37 @@ Live demo: https://launchmirror.auroso.workers.dev
 
 The example token is TwoStrangers, a pump.fun token I did not create. On 12 Dec 2026 it ranked #1 of 64 PumpSwap pools by 24h volume ($1.71M), and #4 by liquidity ($106k). Pools are the ones launched within 2 hours 29 minutes either side of it.
 
-![Token page with its figures](docs/screenshots/token-page.png)
+![Home page with the agent's log](docs/screenshots/home.png)
 
 ## What it does
 
 - **Mirror.** Ten market figures from CoinGecko, each with a CG badge naming its source.
 - **Peers.** The token's rank among pools on the same dex launched around the same time, with the peer median beside each rank.
 - **Watch.** The agent takes one snapshot of each watched token a day, with no one pressing a button. It raises an alert when liquidity falls by 30% or more, holders fall by 10% or more, one wallet gains 5 points of supply, or the top 10 gain 10 points. A Check now button takes one on demand, at most once an hour per token.
-- **Compare.** A side-by-side table, scatter and 24-hour overlay of the token against chosen peers, shown only for launchpad tokens with at least 10 peers.
+- **Compare.** A side-by-side table, scatter and 24-hour overlay of the token against chosen peers, shown only for launchpad tokens with at least 3 live peers.
 - **Trading and pools.** 24h trading activity, every pool the token trades in (first page), and a 7-day price chart.
-- **Update.** A community update drafted from the figures. Each figure has a footnote with its fetch time and GeckoTerminal page.
+- **Update.** A community update drafted from the figures. Each figure has a footnote with its fetch time and GeckoTerminal page. A Rewrite button puts it in new words (see AI rewrite).
 - **Sign and verify.** The team signs the update in its wallet. Anyone can check it on the verify page.
 
-![Peer ranks and the daily watch](docs/screenshots/peers-watch.png)
+A token page has a left-hand list of views: Overview, Trading, Pools, Ranking, Side by side, Charts, Watch and Update. Pools, Side by side and Charts appear only when the data supports them.
 
-This screenshot comes from the key-free mock: its peer volumes, charts and watch history are synthetic, not CoinGecko data.
+![Heartbeat ranked against its peers](docs/screenshots/ranking.png)
+
+![Heartbeat side by side with three peers](docs/screenshots/side.png)
+
+The screenshots are of the live site, with data from CoinGecko, and show Heartbeat, `3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump`, on 13 Dec 2026.
+
+## What the agent did on its own
+
+The agent runs from a Cloudflare cron trigger, with no one pressing a button. Each night at 00:00 UTC it takes one snapshot of every watched token and records what it found. These entries come from [`/api/activity`](https://launchmirror.auroso.workers.dev/api/activity), the log the site keeps:
+
+- **13 Dec 2026, 00:00 UTC.** Snapshot of 8 watched tokens: Heartbeat, Claudia, CoT, Justice For Poppy, Justice for punch, Claudeligula, TwoStrangers and Kosmo the Corgi.
+- **13 Dec 2026, 00:00 UTC.** Alert on Justice for punch (`7gMi...pump`): "Holders fell". The rule fires when holders fall by 10% or more since the last snapshot.
+- **12 Dec 2026, 19:00 UTC.** Snapshot taken for Heartbeat. It checked liquidity, holders and the top 10 wallets.
+
+Heartbeat's snapshots recorded 6,121 holders on 12 Dec and 6,674 on 13 Dec, so none of its rules fired.
+
+Anyone can see the same log. Open the [home page](https://launchmirror.auroso.workers.dev) and look under "What the agent did". Alerts are marked in red, and "Alerts only" hides the rest. The Watch view of a token shows its own history, rules and alerts.
 
 ## How Coingecko API is used
 
@@ -40,8 +56,12 @@ All market data comes from the CoinGecko onchain API (Pro key, Analyst plan). Th
 | `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | The 24-hour price chart: 15-minute closes of the main pool, and the peer charts in the comparison |
 | `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | The 7-day price chart |
 | `/onchain/pools/megafilter` | The peer set: pools on the same dex created around the token's pool, with at least 1,000 USD liquidity |
+| `/onchain/networks/solana/pools/{pool}/trades` | Recent trades of the main pool |
+| `/onchain/networks/solana/tokens/multi/{mints}` | Names and logos for the agent log and the peer lists |
+| `/onchain/networks/solana/new_pools` | The "New on Solana" list: the newest pump.fun and PumpSwap launches |
+| `/onchain/search/pools` | Search by name, ticker or mint address |
 
-Peers are pools launched within 12 hours either side of the token's pool. The worker reads at most 200 pools, so in a busy hour it narrows the window, down to one minute, until every pool in it is counted.
+Peers are pools launched within 12 hours either side of the token's pool. The worker reads at most 10 pages of 20 pools, so in a busy hour it narrows the window, down to one minute, until every pool in it is counted. Ranks count only peers that traded at least $1,000 in the last day. When fewer than 20 did, the window widens until enough did or the widest window is reached, and a set that is still too thin is not ranked. Replies are cached in Workers KV for a short time to stay inside the rate limit.
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
@@ -49,7 +69,7 @@ Data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
 The signed transaction carries one Memo instruction, `launchmirror:v1:<mint>:<sha256>`. The hash covers the exact update text, so a single changed character breaks the match. The team's own wallet signs through Wallet Standard (Phantom, Solflare and others). The app never holds a key.
 
-![The drafted update with the sign panel](docs/screenshots/drafted-update.png)
+![The drafted update with the sign panel](docs/screenshots/update.png)
 
 The verify page runs in the visitor's browser against Solana RPC. It reads the memo, hashes the pasted text and compares. It then checks that the signer is one of:
 
@@ -61,11 +81,11 @@ The result says which one matched, or that none did.
 
 The devnet example is signed for a test token I created, so it shows the mechanism and not a team using it. [Verify it](https://launchmirror.auroso.workers.dev/verify?sig=21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm&cluster=devnet), or open it on [Solana Explorer](https://explorer.solana.com/tx/21yo64ZBkCWS2Cwa2k3qtRQjtYgdD69aJrxFFsarueDmMX5DXwaYeqNcR6T6jz6rw5F7twaWMXhwmFM95ncYM1Sm?cluster=devnet). Details are in `deployments/devnet.json`.
 
-![The devnet example verified](docs/screenshots/verify-devnet.png)
-
 ## AI rewrite
 
-Llama 3.3 70B on Cloudflare Workers AI can rewrite the opening line of the update, written above the draft. The browser rejects the rewrite if it changes any draft line or adds a number.
+The Rewrite button on the Update view puts the whole update in new words, in a calm tone. It uses Llama 3.3 70B on Cloudflare Workers AI through `/api/reword`, with a cap of 100 rewrites a day. The worker gives the model each figure as a `{fig:...}` token and the value behind it for reading only. The browser then checks the reply and keeps it only if every draft line is reworded, every `{fig:...}` token is kept, and no number was added that the evidence does not hold. If a reply fails, it asks once more with a stricter prompt. If that fails too, the original draft stays and a plain line says why.
+
+Visitors can also use their own Anthropic or OpenAI key under "Use your own AI key". The key stays in the browser tab and goes only to that provider, never to this worker. The same check applies to its reply.
 
 ## Setup
 
@@ -78,7 +98,7 @@ npm ci
 npm run dev:mock
 ```
 
-Open http://localhost:8787, click one of the two examples on the home page, or use the mints `3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump` (Heartbeat, pump.fun) or `7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump` (TwoStrangers, Meteora DBC). The AI rewrite is stubbed there and returns the update unchanged.
+Open http://localhost:8787, click one of the two examples on the home page, or use the mints `3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump` (Heartbeat, pump.fun) or `7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump` (TwoStrangers, Meteora DBC). The AI rewrite is stubbed there, so a rewrite is rejected and the original draft stays.
 
 **Run it on live data.** This needs a CoinGecko **Pro** API key. The worker calls `pro-api.coingecko.com`, so a Demo key will not work.
 
@@ -107,4 +127,4 @@ npx wrangler secret put CG_API_KEY
 npm run deploy
 ```
 
-The watch keeps its state in a Workers KV namespace bound as `WATCH`.
+The watch, the agent log and the response cache keep their state in a Workers KV namespace bound as `WATCH`. A cron trigger runs every hour. Each run takes the day's snapshots for as many watched tokens as the subrequest limit allows, so every token gets one a day.

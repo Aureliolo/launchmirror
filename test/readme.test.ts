@@ -62,6 +62,11 @@ test('README carries what the contest requires', () => {
   expect(readme).toContain('https://launchmirror.auroso.workers.dev');
 });
 
+test('README shows the home page, ranking, side by side and update screenshots', () => {
+  for (const name of ['home', 'ranking', 'side', 'update'])
+    expect(readme).toContain(`docs/screenshots/${name}.png)`);
+});
+
 test('README shows 2 to 4 screenshots that exist', () => {
   const shots = [...readme.matchAll(/\]\((docs\/screenshots\/[^)]+)\)/g)].map(
     (m) => m[1] ?? '',
@@ -82,9 +87,16 @@ test('README names the verified devnet signature and no local path', () => {
 test('README states the peer rank and AI rewrite scope as the app does', () => {
   expect(readme).not.toContain('Percentile ranks');
   expect(readme).toContain('rank among pools on the same dex');
-  expect(readme).toContain('rewrite the opening line');
+  expect(readme).toContain('puts the whole update in new words');
+  expect(readme).not.toContain('opening line');
   expect(readme).not.toContain('figure token');
   expect(readme).not.toContain('pinned line');
+});
+
+test('README quotes the agent log and says where to see it', () => {
+  expect(readme).toContain('## What the agent did on its own');
+  expect(readme).toContain('/api/activity');
+  expect(readme).toContain('"What the agent did"');
 });
 
 test('README does not claim peers come from the launchpad', () => {
