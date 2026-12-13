@@ -1,5 +1,5 @@
 import { tokenIds } from '../shared/draft';
-import { isRewrite, systemWith } from '../shared/reword';
+import { STRICT_SYSTEM, isRewrite, systemWith } from '../shared/reword';
 import type { Env } from './index';
 
 export const REWORD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -83,9 +83,17 @@ export async function handleReword(
   if (lines === null) return error('lines must be 1 to 12 short strings', 400);
   const text = lines.join('\n');
   if (tokenIds(text).length === 0) return error('not an update draft', 400);
-  const system = systemWith(valuesOf(body, tokenIds(text)));
+  const strict =
+    typeof body === 'object' &&
+    body !== null &&
+    'strict' in body &&
+    body.strict === true;
+  const system = strict
+    ? STRICT_SYSTEM
+    : systemWith(valuesOf(body, tokenIds(text)));
   const cacheKey = `reword:v4:${await sha256(`${system}\n${text}`)}`;
-  const hit = await env.WATCH.get<string>(cacheKey, 'json');
+  // A strict retry follows a reply the browser rejected, so it never reads or writes the cache.
+  const hit = strict ? null : await env.WATCH.get<string>(cacheKey, 'json');
   if (hit !== null)
     return Response.json({ reply: hit, model: REWORD_MODEL_NAME });
   const budgetKey = `reword-budget:${new Date().toISOString().slice(0, 10)}`;
@@ -128,8 +136,9 @@ export async function handleReword(
     .map((l) => l.trim())
     .filter((l) => l !== '');
   if (!isRewrite(lines, got)) return error('not answering right now', 502);
-  await env.WATCH.put(cacheKey, JSON.stringify(reply), {
-    expirationTtl: KEEP_SECONDS,
-  }).catch(() => undefined);
+  if (!strict)
+    await env.WATCH.put(cacheKey, JSON.stringify(reply), {
+      expirationTtl: KEEP_SECONDS,
+    }).catch(() => undefined);
   return Response.json({ reply, model: REWORD_MODEL_NAME });
 }

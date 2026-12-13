@@ -150,11 +150,13 @@ describe('checkReply labels', () => {
     expect(result.source).toBe('template');
   });
 
-  it('gives a rejected site reply no reason to show', async () => {
+  it('gives a rejected site reply a plain reason to show', async () => {
     const reply = good.split('\n');
     reply.unshift('900 holders. {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
-    expect(result.source === 'template' && result.reason).toBe('');
+    expect(result.source === 'template' && result.reason).toContain(
+      'Press Rewrite to try again',
+    );
   });
 });
 
@@ -178,6 +180,59 @@ describe('checkReply smuggling', () => {
     reply.unshift(line + ' {fig:liquidity_usd}');
     const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
     expect(result.source).toBe('template');
+  });
+});
+
+describe('checkReply with the live-volume floor', () => {
+  it.each([
+    'Pools that have traded less than $1,000 are left out.',
+    'Volume was up from $1,000 before.',
+    'Pools with a minimum of 50 pools above $1,000 count.',
+  ])('rejects a bare amount in %s', async (line) => {
+    const reply = good.split('\n');
+    reply.unshift(line + ' {fig:liquidity_usd}');
+    const result = await rewriteOnSite(draft, ledger, site(reply.join('\n')));
+    expect(result.source).toBe('template');
+  });
+});
+
+describe('a strict retry', () => {
+  it('asks the model again instead of serving a cached rejected reply', async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ response: 'bad {fig:holders}' })
+      .mockResolvedValueOnce({ response: good });
+    const env = { WATCH: fakeKv(), AI: { run } };
+    const strictPost = () =>
+      new Request('https://x/api/reword', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ lines: draft.lines, strict: true }),
+      });
+    const first = await handleReword(strictPost(), env);
+    expect(first.status).toBe(502);
+    const second = await handleReword(strictPost(), env);
+    expect(second.status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('gets a fresh answer on a later press after a cached rejection', async () => {
+    const run = vi
+      .fn()
+      .mockResolvedValueOnce({ response: `${good}\n, up 40%` })
+      .mockResolvedValueOnce({ response: `${good}\n, up 40%` })
+      .mockResolvedValue({ response: good });
+    const env = { WATCH: fakeKv(), AI: { run } };
+    const fetchFn = ((url: string, init: RequestInit) =>
+      handleReword(
+        new Request(new URL(url, 'https://x'), init),
+        env,
+      )) as unknown as typeof fetch;
+    const first = await rewriteOnSite(draft, ledger, fetchFn);
+    expect(first.source).toBe('template');
+    const second = await rewriteOnSite(draft, ledger, fetchFn);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(second.source).toBe('llm');
   });
 });
 
@@ -459,7 +514,8 @@ describe('rewriteOnSite', () => {
       site('busy for today', 429),
     );
     expect(result.source).toBe('template');
-    if (result.source === 'template') expect(result.reason).toBe('');
+    if (result.source === 'template')
+      expect(result.reason).toContain('Press Rewrite to try again');
   });
 });
 
@@ -532,7 +588,9 @@ describe('the real example drafts', () => {
         ),
       );
     const result = await rewriteOnSite(draft, ledger, refuse);
-    expect(result).toMatchObject({ source: 'template', reason: '' });
+    expect(result).toMatchObject({ source: 'template' });
+    if (result.source === 'template')
+      expect(result.reason).toContain('Press Rewrite to try again');
   });
 });
 

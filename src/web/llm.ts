@@ -121,10 +121,16 @@ export async function rewriteDraft(
 }
 
 /** Rewrites the draft on the site's own Workers AI model, no key needed. The reply is checked here, never trusted. */
-export async function rewriteOnSite(
+const NOT_ANSWERING =
+  'It is not answering right now. Press Rewrite to try again.';
+const CHANGED_FIGURE =
+  'It changed a figure or left one out. Press Rewrite to try again.';
+
+async function askSite(
   draft: Draft,
   ledger: EvidenceLedger,
   fetchFn: typeof fetch,
+  strict: boolean,
 ): Promise<RewriteResult> {
   try {
     const response = await fetchFn('/api/reword', {
@@ -133,6 +139,7 @@ export async function rewriteOnSite(
       body: JSON.stringify({
         lines: draft.lines,
         values: figureValues(draft, ledger),
+        ...(strict ? { strict: true } : {}),
       }),
     });
     const body = (await response.json().catch(() => null)) as {
@@ -144,12 +151,23 @@ export async function rewriteOnSite(
       typeof body?.reply !== 'string' ||
       typeof body.model !== 'string'
     ) {
-      return templateResult(draft, ledger, '');
+      return templateResult(draft, ledger, NOT_ANSWERING);
     }
     const checked = checkReply(draft, ledger, body.reply, body.model);
-    // The site's own model failing is not the visitor's concern, so no failure of it carries a reason to show.
-    return checked.source === 'llm' ? checked : { ...checked, reason: '' };
+    return checked.source === 'llm'
+      ? checked
+      : { ...checked, reason: CHANGED_FIGURE };
   } catch {
-    return templateResult(draft, ledger, '');
+    return templateResult(draft, ledger, NOT_ANSWERING);
   }
+}
+
+/** Asks the site's model, and once more with the stricter prompt when the first reply fails the check. */
+export async function rewriteOnSite(
+  draft: Draft,
+  ledger: EvidenceLedger,
+  fetchFn: typeof fetch,
+): Promise<RewriteResult> {
+  const first = await askSite(draft, ledger, fetchFn, false);
+  return first.source === 'llm' ? first : askSite(draft, ledger, fetchFn, true);
 }

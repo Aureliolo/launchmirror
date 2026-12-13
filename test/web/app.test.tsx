@@ -2151,7 +2151,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     );
   });
 
-  it('keeps the draft as written, with no message, when the site AI is busy', async () => {
+  it('keeps the draft as written and says so when the site AI is busy', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -2167,7 +2167,9 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.querySelector('.version')?.textContent).toBe(
       'Showing the draft as written.',
     );
-    expect(document.querySelector('.notice')).toBeNull();
+    expect(document.querySelector('.notice')?.textContent).toContain(
+      'Press Rewrite to try again',
+    );
     expect(document.body.textContent).not.toContain('busy for today');
   });
 
@@ -2189,7 +2191,7 @@ describe('the update and the bring-your-own-key rewrite', () => {
     expect(document.querySelector('.update')?.textContent).not.toContain('777');
   });
 
-  it('shows the plain draft with no error line when the site AI reply is rejected', async () => {
+  it('says in one plain line that a rejected site AI reply left the draft as written', async () => {
     const { fetchFn, calls } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -2211,7 +2213,9 @@ describe('the update and the bring-your-own-key rewrite', () => {
     await until(() => calls.some((c) => c.url.pathname === '/api/reword'));
     await new Promise((r) => setTimeout(r, 100));
     expect(document.querySelector('.update')).not.toBeNull();
-    expect(document.querySelector('.notice[role=status]')).toBeNull();
+    expect(
+      document.querySelector('.notice[role=status]')?.textContent,
+    ).toContain('It changed a figure or left one out. Press Rewrite');
     expect(document.body.textContent).not.toContain('outside the evidence');
   });
 

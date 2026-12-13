@@ -50,11 +50,40 @@ export function systemWith(values: Readonly<Record<string, string>>): string {
     : `${SYSTEM}\n\nValues, read only:\n${rows.join('\n')}`;
 }
 
+/** The second ask, after a reply that wrote numbers of its own. It carries no values, so the model has none to copy. */
+export const STRICT_SYSTEM =
+  'You get a community update, one line per line. Rewrite the whole update in new words, in a calm, factual tone for a token holder. ' +
+  'Do not copy any line of it. Keep every fact, and add no claim that is not in the update. ' +
+  'Every {fig:...} token stands for a figure or a rank. Copy each one exactly as written, and keep one in every line that has one. ' +
+  'Your reply must hold no digit and no number word of your own. Never write 24, 24-hour, top 10, $ or a count. Say "daily" or "the last day" for a day, and "the largest holders" for the top 10. ' +
+  'Reply with the rewritten update only, one line per paragraph, no title.';
+
 const MAX_EXTRA_LINES = 2;
 
 /** A model writes "the last 24 hours" however it is told not to. Only that window phrase is reworded: any other span is a claim and stays blocked. */
 export function spanInWords(line: string): string {
   return line.replace(/\b(last|past) 24[ -]hours?\b/gi, '$1 day');
+}
+
+/**
+ * Repairs the slips a small model makes with words the draft itself states: a
+ * 24 hour window and the top 10. It never adds a
+ * number: each fix swaps digits for words or for the draft's own phrase.
+ */
+export function repairSlips(line: string, draft: Draft): string {
+  const states = (pattern: RegExp): boolean =>
+    [...draft.literals, ...draft.lines].some((s) => pattern.test(s));
+  let out = line;
+  if (states(/24[ -]?h/i)) {
+    out = out.replace(
+      /\b24-hour(?= (?:volume|transactions?|trading|price|change|count|activity)\b)/gi,
+      'daily',
+    );
+  }
+  if (states(/top 10/i)) {
+    out = out.replace(/\btop 10(?= (?:holders|wallets)\b)/gi, 'largest');
+  }
+  return out;
 }
 
 const squash = (s: string): string =>
@@ -114,7 +143,7 @@ export function checkReply(
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l !== '');
-  const lines = got.map(spanInWords);
+  const lines = got.map((l) => repairSlips(spanInWords(l), draft));
   if (!isRewrite(draft.lines, lines)) {
     return fallback(
       'The rewrite did not put the whole draft in new words with every figure kept.',
