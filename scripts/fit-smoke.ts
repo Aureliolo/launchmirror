@@ -55,7 +55,18 @@ const MEASURE = `(() => {
     if (/auto|scroll/.test(overflow)) scrollers.push(entry);
     else if (/hidden|clip/.test(overflow) && getComputedStyle(e).display !== '-webkit-box') cut.push(entry);
   }
-  return { docH: de.scrollHeight, docW: de.scrollWidth, innerH: innerHeight, innerW: innerWidth, scrollers, cut, wide };
+  const overlap = [];
+  for (const box of document.querySelectorAll('main .strip-box')) {
+    if (!shown(box)) continue;
+    const t = [...box.querySelectorAll('.tick')].map((e) => ({ text: e.textContent, r: e.getBoundingClientRect() }));
+    for (const e of box.querySelectorAll('.tick'))
+      if (parseFloat(getComputedStyle(e).paddingTop) < 1.5) overlap.push(e.textContent + ' (no gap above text)');
+    t.forEach((a, i) => t.slice(i + 1).forEach((b) => {
+      if (a.r.left < b.r.right - 0.5 && b.r.left < a.r.right - 0.5 && a.r.top < b.r.bottom - 0.5 && b.r.top < a.r.bottom - 0.5)
+        overlap.push(a.text + ' / ' + b.text);
+    }));
+  }
+  return { docH: de.scrollHeight, docW: de.scrollWidth, innerH: innerHeight, innerW: innerWidth, scrollers, cut, wide, overlap };
 })()`;
 
 interface Entry {
@@ -72,6 +83,7 @@ interface Measured {
   readonly scrollers: readonly Entry[];
   readonly cut: readonly Entry[];
   readonly wide: readonly Entry[];
+  readonly overlap: readonly string[];
 }
 
 const show = (e: Entry) =>
@@ -86,6 +98,7 @@ function problems(m: Measured): string[] {
   for (const e of m.scrollers) {
     if (!e.list) found.push(`scrolls inside: ${show(e)}`);
   }
+  for (const pair of m.overlap) found.push(`strip labels overlap: ${pair}`);
   for (const e of m.wide) found.push(`hidden sideways: ${show(e)}`);
   for (const e of m.cut) if (!e.list) found.push(`cut off: ${show(e)}`);
   return found;

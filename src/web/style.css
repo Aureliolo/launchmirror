@@ -1247,7 +1247,8 @@ a.button-link:hover {
   position: absolute;
   bottom: 0;
   transform: translateX(-50%);
-  padding-top: 0.35rem;
+  /* The box is exactly one row tall, so rows never overlap and the stub stays in the gap above its text. */
+  padding-top: max(0px, calc(var(--tick-row) - 1em));
   font-size: 0.7rem;
   line-height: 1;
   white-space: nowrap;
@@ -1261,7 +1262,7 @@ a.button-link:hover {
   position: absolute;
   top: 0;
   left: 50%;
-  height: 0.3rem;
+  height: max(0px, calc(var(--tick-row) - 1em));
   border-left: 1px solid currentColor;
 }
 .tick.median {
@@ -3613,7 +3614,6 @@ a.plain:focus-visible {
     height: 1.1rem;
   }
   .tick {
-    padding-top: 0.3rem;
     font-size: 0.68rem;
   }
   .cmp-table td {
@@ -4599,12 +4599,17 @@ a.plain:focus-visible {
 @media (min-width: 64.01rem) and (max-height: 900px) {
   #view-ranking .strip-box {
     --tick-row: min(0.85rem, 1.8cqh);
+    /* The font stays under the row height, else rows touch and the stub vanishes. */
+    --tick-font: min(
+      max(0.58rem, min(0.68rem, 1.44cqh)),
+      calc(var(--tick-row) - 0.1rem)
+    );
   }
   #view-ranking .strip {
     height: min(1.1rem, 2.33cqh);
   }
   #view-ranking .tick {
-    font-size: max(0.58rem, min(0.68rem, 1.44cqh));
+    font-size: var(--tick-font);
   }
   #view-ranking .bars th,
   #view-ranking .bars td {
@@ -4634,7 +4639,6 @@ a.plain:focus-visible {
     --tick-row: 0.8rem;
   }
   #view-ranking .tick {
-    padding-top: 0.2rem;
     font-size: 0.62rem;
   }
 }
