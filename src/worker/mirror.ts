@@ -6,6 +6,7 @@ import {
 } from '../shared/evidence';
 import { cachedGet, withinRateLimit } from './cache';
 import { CoinGeckoError, type CgEnv, type CgResponse } from './coingecko';
+import { syncMetaImage } from './labels';
 
 export interface MirrorEnv extends CgEnv {
   readonly WATCH: KVNamespace;
@@ -34,6 +35,9 @@ export interface Mirror {
     readonly dex: string | null;
     readonly createdAt: string | null;
   } | null;
+  /** When the token's first pool was created, from the pools read. At least this old when the pool list is cut at one page. */
+  readonly createdAt: string | null;
+  readonly createdAtIsFloor: boolean;
   readonly figures: Figure[];
   readonly skipped: string[];
   readonly chart: Chart | null;
@@ -108,6 +112,8 @@ export interface PoolRow {
   /** Token mints of the pair, to tell a pool where ours is the quote and what it is quoted in. */
   readonly baseMint: string | null;
   readonly quoteMint: string | null;
+  /** Liquidity far out of line with the pool's volume and trades, so it counts in no total. */
+  readonly implausible: boolean;
 }
 
 /** Every pool of the token, deepest liquidity first. */
@@ -194,16 +200,44 @@ export function array(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-function mainPool(pools: unknown): Json | undefined {
+/** Reserves above this many times a day's volume, with this much reserve behind each trade, are a listing nobody trades against. */
+const MAX_RESERVE_PER_VOLUME = 100;
+const MAX_RESERVE_PER_TRADE_USD = 1_000_000;
+
+/** Whether a pool's reported liquidity is far out of line with its volume and trade count, as a spoofed pool's is. */
+export function isImplausiblePool(pool: unknown): boolean {
+  const attrs = (...path: string[]) => dig(pool, 'attributes', ...path);
+  const reserve = num(attrs('reserve_in_usd'));
+  if (reserve === undefined) return false;
+  const volume = num(attrs('volume_usd', 'h24')) ?? 0;
+  const trades =
+    (num(attrs('transactions', 'h24', 'buys')) ?? 0) +
+    (num(attrs('transactions', 'h24', 'sells')) ?? 0);
+  return (
+    reserve > volume * MAX_RESERVE_PER_VOLUME &&
+    reserve / Math.max(trades, 1) > MAX_RESERVE_PER_TRADE_USD
+  );
+}
+
+const volumeOf = (pool: Json): number =>
+  num(dig(pool, 'attributes', 'volume_usd', 'h24')) ?? -1;
+const reserveOf = (pool: Json): number =>
+  num(dig(pool, 'attributes', 'reserve_in_usd')) ?? -1;
+
+/** The pool with the most 24h volume, the deepest of two ties. Pools with implausible liquidity are left out unless nothing else is left. */
+export function mainPool(pools: unknown): Json | undefined {
+  const all = array(dig(pools, 'data'))
+    .map(obj)
+    .filter((pool) => pool !== undefined);
+  const plausible = all.filter((pool) => !isImplausiblePool(pool));
   let best: Json | undefined;
-  let bestReserve = -Infinity;
-  for (const pool of array(dig(pools, 'data'))) {
-    const reserve = num(dig(pool, 'attributes', 'reserve_in_usd'));
-    if (reserve !== undefined && reserve > bestReserve) {
-      best = obj(pool);
-      bestReserve = reserve;
-    }
-  }
+  for (const pool of plausible.length > 0 ? plausible : all)
+    if (
+      best === undefined ||
+      volumeOf(pool) > volumeOf(best) ||
+      (volumeOf(pool) === volumeOf(best) && reserveOf(pool) > reserveOf(best))
+    )
+      best = pool;
   return best;
 }
 
@@ -354,6 +388,7 @@ function poolList(from: CgResponse, page: string): PoolList | null {
       createdAt: str(attrs('pool_created_at')),
       baseMint: mintOf(pool, 'base_token'),
       quoteMint: mintOf(pool, 'quote_token'),
+      implausible: isImplausiblePool(pool),
     });
   }
   if (rows.length === 0) return null;
@@ -472,14 +507,17 @@ export async function buildMirror(
 
   const list = poolList(pools, page);
   if (list) {
+    const counted = list.pools.filter((p) => !p.implausible);
     const sum = (pick: (p: PoolRow) => number | null) =>
-      list.pools.reduce((total, p) => total + (pick(p) ?? 0), 0);
+      counted.reduce((total, p) => total + (pick(p) ?? 0), 0);
+    const left = list.pools.length - counted.length;
     const scope =
-      list.pools.length >= POOLS_PAGE
+      (list.pools.length >= POOLS_PAGE
         ? `top ${String(POOLS_PAGE)} pools`
         : list.pools.length === 1
           ? 'the 1 pool'
-          : `all ${String(list.pools.length)} pools`;
+          : `all ${String(list.pools.length)} pools`) +
+      (left > 0 ? `, without ${String(left)} with implausible liquidity` : '');
     add(
       'total_liquidity_usd',
       `Liquidity, ${scope}`,
@@ -529,6 +567,13 @@ export async function buildMirror(
           createdAt: str(attrs('pool_created_at')),
         }
       : null,
+    createdAt:
+      (list?.pools ?? [])
+        .flatMap((p) =>
+          p.implausible || p.createdAt === null ? [] : p.createdAt,
+        )
+        .sort()[0] ?? null,
+    createdAtIsFloor: (list?.pools.length ?? 0) >= POOLS_PAGE,
     figures,
     skipped,
     chart: ohlcv === null ? null : toChart(ohlcv, page, DAY_SECONDS),
@@ -646,7 +691,9 @@ export async function handleMirror(
   if (!withinRateLimit(ip))
     return Response.json({ error: 'rate limited' }, { status: 429 });
   try {
-    return Response.json(await buildMirror(env, mint, fetchFn));
+    const mirror = await buildMirror(env, mint, fetchFn);
+    await syncMetaImage(env, mint, mirror.image).catch(() => undefined);
+    return Response.json(mirror);
   } catch (error) {
     if (error instanceof CoinGeckoError && error.status === 404)
       return Response.json({ error: 'token not found' }, { status: 404 });

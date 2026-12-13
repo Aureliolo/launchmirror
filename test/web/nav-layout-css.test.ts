@@ -49,10 +49,9 @@ describe('sticky headers and the scroll cue', () => {
 });
 
 describe('trading view', () => {
-  it('gives the activity table room for its widest column on wide screens', () => {
-    const wide = css.slice(css.indexOf('@media (min-width: 105rem)'));
-    expect(wide).toMatch(
-      /#view-trading\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(46rem, 1fr\)/,
+  it('puts trades beside activity and holders on wide screens', () => {
+    expect(css).toMatch(
+      /@media \(min-width: 64\.01rem\)\s*\{[^@]*#view-trading\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.1fr\) minmax\(0, 1fr\)/,
     );
   });
 
@@ -60,5 +59,12 @@ describe('trading view', () => {
     expect(rule('#view-trading')).toMatch(
       /grid-template-columns:\s*minmax\(0, 1fr\);/,
     );
+  });
+});
+
+describe('the cue on a scrolling list', () => {
+  it('is a fade without text, so it never covers data', () => {
+    const at = css.lastIndexOf('  [data-more]::after');
+    expect(css.slice(at, css.indexOf('}', at))).toMatch(/content:\s*''/);
   });
 });

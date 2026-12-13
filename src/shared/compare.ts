@@ -45,6 +45,8 @@ export interface CompareResult {
 export interface StripMark {
   readonly address: string;
   readonly name: string;
+  /** The peer's colour slot, which is its column in Side by side and its line in Charts. */
+  readonly slot: number;
   /** 0 is the lowest value of the set on the metric and 1 the highest, on the strip's value axis. */
   readonly at: number;
 }
@@ -70,7 +72,7 @@ export function stripMarks(
     .flatMap((p) => p[key] ?? []);
   if (values.length < 2) return [];
   const axis = stripAxis(values, key === 'priceChange24h');
-  return data.selected.flatMap((address) => {
+  return data.selected.flatMap((address, index) => {
     const pool = data.pools.find((p) => p.address === address);
     const value = pool?.[key];
     if (!pool || value === null || value === undefined) return [];
@@ -78,6 +80,7 @@ export function stripMarks(
       {
         address,
         name: pool.name.split(' / ')[0] ?? pool.name,
+        slot: index + 1,
         at: axis(value),
       },
     ];
@@ -132,6 +135,47 @@ export function niceTicks(low: number, high: number, count = 5): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) =>
     Number(((first + i) * step).toPrecision(12)),
   );
+}
+
+const LOG_STEPS = [
+  -90, -75, -50, -25, -10, 0, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000,
+  10_000, 20_000, 50_000, 100_000, 1_000_000,
+];
+const MAX_LOG_TICKS = 7;
+
+/** Where a percent move sits on a log scale of the price ratio, which never reaches -100%. */
+export const ratioLog = (percent: number): number =>
+  Math.log10(1 + percent / 100);
+
+export interface PercentAxis {
+  readonly lo: number;
+  readonly hi: number;
+  readonly ticks: number[];
+}
+
+/** A linear percent axis that stops at -100%, since a price cannot fall further. */
+export function linearPercentAxis(low: number, high: number): PercentAxis {
+  const nice = niceTicks(Math.min(low, 0), Math.max(high, 0));
+  const ticks = nice.filter((t) => t >= -100);
+  return {
+    lo: Math.max(nice[0] ?? 0, -100),
+    hi: nice[nice.length - 1] ?? 1,
+    ticks,
+  };
+}
+
+/** A log axis on the price ratio, so a line far above the others leaves them room. */
+export function logPercentAxis(low: number, high: number): PercentAxis {
+  const lo = LOG_STEPS.filter((s) => s <= Math.min(low, 0)).at(-1) ?? -99;
+  const hi =
+    LOG_STEPS.find((s) => s >= Math.max(high, 0)) ??
+    Math.ceil(high / 1e6) * 1e6;
+  let ticks = LOG_STEPS.filter((s) => s >= lo && s <= hi);
+  while (ticks.length > MAX_LOG_TICKS)
+    ticks = ticks.filter(
+      (s, i) => s === 0 || i === 0 || i === ticks.length - 1 || i % 2 === 0,
+    );
+  return { lo, hi, ticks };
 }
 
 /** Each close as a percent move from the first close, so pools of any price share one axis. */

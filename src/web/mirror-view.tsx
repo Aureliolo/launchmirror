@@ -22,7 +22,8 @@ import { toSeries } from '../shared/chart';
 import { ownFromMirror } from '../shared/cohort-align';
 import {
   CurveProgress,
-  DetailTabs,
+  HoldersCard,
+  TradesCard,
   SAFETY_FIGURE_IDS,
   SafetyCard,
   SocialLinks,
@@ -40,6 +41,7 @@ import {
   FigureValue,
   SourcesMark,
   sourceTitle,
+  useMedia,
   useRemote,
   useWidth,
 } from './ui';
@@ -61,6 +63,9 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   holders_count: 'Holders',
   top10_holder_share_pct: 'Top 10 holder share',
 };
+
+/** Below this width the header is one line and its figures move into the Overview. */
+const PHONE = '(max-width: 40rem)';
 
 /** The figures that lead the header. The market panel shows the rest. */
 const HEADLINE = ['price_usd', 'price_change_24h_pct'];
@@ -109,8 +114,8 @@ const MARKET_IDS = ['fdv_usd', 'price_sol'];
 /** The token-wide figures the header strip carries, so the rail does not repeat them. */
 const STRIP = [
   ['market_cap_usd', 'Market cap'],
-  ['total_liquidity_usd', 'Liquidity, all pools'],
-  ['total_volume_24h_usd', 'Volume 24h, all pools'],
+  ['total_liquidity_usd', 'Liquidity'],
+  ['total_volume_24h_usd', 'Volume 24h'],
   ['holders_count', 'Holders'],
 ] as const;
 const STRIP_IDS: readonly string[] = STRIP.map(([id]) => id);
@@ -137,6 +142,25 @@ function Cell({ figure }: { readonly figure: Figure }) {
   );
 }
 
+function Cells(props: {
+  readonly figures: readonly Figure[];
+  readonly skipped: readonly string[];
+}) {
+  return (
+    <>
+      {props.figures.map((figure) => (
+        <Cell key={figure.id} figure={figure} />
+      ))}
+      {props.skipped.map((id) => (
+        <div class="cell skipped" key={id}>
+          <dt>{KNOWN_LABELS[id] ?? id.replaceAll('_', ' ')}</dt>
+          <dd>not available from CoinGecko</dd>
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Group(props: {
   readonly title: string;
   readonly figures: readonly Figure[];
@@ -146,17 +170,9 @@ function Group(props: {
   if (figures.length === 0 && skipped.length === 0) return null;
   return (
     <>
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       <dl class="grid">
-        {figures.map((figure) => (
-          <Cell key={figure.id} figure={figure} />
-        ))}
-        {skipped.map((id) => (
-          <div class="cell skipped" key={id}>
-            <dt>{KNOWN_LABELS[id] ?? id.replaceAll('_', ' ')}</dt>
-            <dd>not available from CoinGecko</dd>
-          </div>
-        ))}
+        <Cells figures={figures} skipped={skipped} />
       </dl>
     </>
   );
@@ -164,10 +180,7 @@ function Group(props: {
 
 /** Market cap, liquidity, volume, holders and token age, as the header of GeckoTerminal and DexScreener carry them. */
 export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
-  const created = (mirror.pools?.pools ?? [])
-    .map((p) => p.createdAt)
-    .filter((at): at is string => at !== null)
-    .sort()[0];
+  const created = mirror.createdAt ?? undefined;
   const fetched = mirror.pools?.source.fetchedAt;
   return (
     <dl class="stat-strip">
@@ -178,7 +191,7 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
             ? mirror.figures.find((f) => f.id === 'fdv_usd')
             : undefined;
         const figure = own ?? fallback;
-        const label = fallback === undefined ? name : 'FDV';
+        const label = name;
         return (
           <div
             class="stat"
@@ -193,6 +206,9 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
               ) : (
                 <FigureValue figure={figure} mark={false} />
               )}
+              {fallback !== undefined && (
+                <small class="muted"> FDV, no market cap</small>
+              )}
             </dd>
           </div>
         );
@@ -204,7 +220,10 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
           title={`Counted to the time CoinGecko was read, ${formatFetched(fetched)}.`}
         >
           <dt>Age</dt>
-          <dd>{formatAge(created, fetched)}</dd>
+          <dd>
+            {mirror.createdAtIsFloor === true && 'at least '}
+            {formatAge(created, fetched)}
+          </dd>
         </div>
       )}
     </dl>
@@ -243,6 +262,7 @@ export function MirrorView(props: {
     props;
   const panes = useRef<HTMLDivElement>(null);
   useScrollCue(panes);
+  const phone = useMedia(PHONE);
   const title = mirror.name ?? mirror.symbol ?? 'Unnamed token';
   const byId = new Map(mirror.figures.map((f) => [f.id, f]));
   const price = byId.get('price_usd');
@@ -251,6 +271,12 @@ export function MirrorView(props: {
     ![...HEADLINE, ...STRIP_IDS, ...SAFETY_FIGURE_IDS].includes(id);
   const rest = mirror.figures.filter((f) => inRail(f.id));
   const skipped = mirror.skipped.filter(inRail);
+  const isOther = (id: string) =>
+    !MARKET_IDS.includes(id) && !POOL_IDS.includes(id);
+  const marketFigures = rest.filter((f) => MARKET_IDS.includes(f.id));
+  const marketSkipped = skipped.filter((id) => MARKET_IDS.includes(id));
+  const tokenFigures = rest.filter((f) => isOther(f.id));
+  const tokenSkipped = skipped.filter(isOther);
   const chart = mirror.chart ?? null;
   const oldest = [
     ...mirror.figures.map((f) => f.source.fetchedAt),
@@ -276,6 +302,40 @@ export function MirrorView(props: {
     trades.status === 'ok' && trades.data.trades.length > 0
       ? Math.max(...trades.data.trades.map((t) => Date.parse(t.time))) / 1000
       : null;
+  const toolbar = (
+    <>
+      <div class="token-tools">
+        <CopyMint mint={mirror.mint} />
+        <a
+          class="button-link"
+          aria-label="Open on GeckoTerminal"
+          href={sourcePage(mirror.mint, mainPool)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <span class="tool-text">GeckoTerminal </span>&#8599;
+        </a>
+      </div>
+      {oldest !== undefined && (
+        <p
+          class="fresh muted"
+          title="CoinGecko answers are kept for up to 10 minutes."
+        >
+          <span class="fresh-text">Updated {formatFetched(oldest)}</span>
+          {onRefresh && (
+            <button
+              type="button"
+              class="ghost"
+              title={`Updated ${formatFetched(oldest)}`}
+              onClick={onRefresh}
+            >
+              Refresh
+            </button>
+          )}
+        </p>
+      )}
+    </>
+  );
   return (
     <section class="token-top" aria-labelledby="mirror-h">
       <div class="token">
@@ -289,34 +349,15 @@ export function MirrorView(props: {
               <span class="sym">{mirror.symbol.toUpperCase()}</span>
             )}
           </h2>
-          <Pills mirror={mirror} />
+          {!phone && <Pills mirror={mirror} />}
           <SocialLinks links={mirror.links} />
           <CurveProgress mirror={mirror} />
         </div>
-        <StatStrip mirror={mirror} />
-        <div class="token-tools">
-          <CopyMint mint={mirror.mint} />
-          <a
-            class="button-link"
-            href={sourcePage(mirror.mint, mainPool)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            GeckoTerminal &#8599;
-          </a>
-        </div>
-        {oldest !== undefined && (
-          <p
-            class="fresh muted"
-            title="CoinGecko answers are kept for up to 10 minutes."
-          >
-            Updated {formatFetched(oldest)}
-            {onRefresh && (
-              <button type="button" class="ghost" onClick={onRefresh}>
-                Refresh
-              </button>
-            )}
-          </p>
+        {!phone && (
+          <>
+            <StatStrip mirror={mirror} />
+            {toolbar}
+          </>
         )}
       </div>
       <div class="shell">
@@ -328,6 +369,13 @@ export function MirrorView(props: {
         />
         <div class="panes" ref={panes}>
           <Pane id="overview" active={view}>
+            {phone && (
+              <div class="phone-summary">
+                <Pills mirror={mirror} />
+                <StatStrip mirror={mirror} />
+                {toolbar}
+              </div>
+            )}
             <PriceCard
               mirror={mirror}
               fetchFn={fetchFn}
@@ -337,37 +385,38 @@ export function MirrorView(props: {
               lastTradeAt={lastTradeAt}
             />
             <div class="rail">
-              <div class="card info-card">
-                <Group
-                  title="Market, whole token"
-                  figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
-                  skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
-                />
-                <Group
-                  title="Token"
-                  figures={rest.filter(
-                    (f) =>
-                      !MARKET_IDS.includes(f.id) && !POOL_IDS.includes(f.id),
-                  )}
-                  skipped={skipped.filter(
-                    (id) => !MARKET_IDS.includes(id) && !POOL_IDS.includes(id),
-                  )}
-                />
-                <p class="muted caption source-row">
-                  <SourcesMark
-                    line
-                    ariaLabel="Sources of the market figures"
-                    entries={[
-                      ...rest,
-                      ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
-                    ].map((f) => ({
-                      label: f.label,
-                      source: f.source,
-                    }))}
+              {(tokenFigures.length > 0 || tokenSkipped.length > 0) && (
+                <div class="card info-card">
+                  <Group
+                    title="Token"
+                    figures={tokenFigures}
+                    skipped={tokenSkipped}
                   />
-                </p>
-              </div>
-              <SafetyCard mirror={mirror} />
+                  <p class="muted caption source-row">
+                    <SourcesMark
+                      line
+                      ariaLabel="Sources of the token figures"
+                      entries={tokenFigures.map((f) => ({
+                        label: f.label,
+                        source: f.source,
+                      }))}
+                    />
+                  </p>
+                </div>
+              )}
+              <SafetyCard
+                mirror={mirror}
+                market={{
+                  cells: (
+                    <Cells figures={marketFigures} skipped={marketSkipped} />
+                  ),
+                  sources: [
+                    ...rest,
+                    ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
+                  ].map((f) => ({ label: f.label, source: f.source })),
+                  empty: marketFigures.length + marketSkipped.length === 0,
+                }}
+              />
               {mirror.pools && (
                 <MainPoolCard
                   list={mirror.pools}
@@ -381,13 +430,20 @@ export function MirrorView(props: {
             </div>
           </Pane>
           <Pane id="trading" active={view}>
-            <DetailTabs mirror={mirror} fetchFn={fetchFn} />
-            {mirror.activity && (
-              <TradingCard
-                activity={mirror.activity}
-                lastTradeAt={lastTradeAt}
+            <TradesCard mirror={mirror} fetchFn={fetchFn} />
+            <div class="trading-side">
+              {mirror.activity && (
+                <TradingCard
+                  activity={mirror.activity}
+                  lastTradeAt={lastTradeAt}
+                />
+              )}
+              <HoldersCard
+                mirror={mirror}
+                fetchFn={fetchFn}
+                shown={view === 'trading'}
               />
-            )}
+            </div>
           </Pane>
           {mirror.pools && (
             <Pane id="pools" active={view}>
@@ -421,8 +477,6 @@ const STRIP_EDGE = 3;
 const along = (fraction: number): string =>
   `${String(((STRIP_EDGE + fraction * (STRIP_W - 2 * STRIP_EDGE)) / STRIP_W) * 100)}%`;
 
-const ROW_REM = 1.3;
-
 /** Labels sit in the first row clear of the others at the strip's width on screen, so none touches another. */
 function stripLabels(
   marks: readonly StripMark[],
@@ -431,10 +485,10 @@ function stripLabels(
 ) {
   const all = [
     { key: 'median', label: 'Median', cls: 'median', at: medianAt },
-    ...marks.map((m, i) => ({
+    ...marks.map((m) => ({
       key: m.address,
       label: m.name,
-      cls: `peer s${String(i + 1)}`,
+      cls: `peer s${String(m.slot)}`,
       at: m.at,
     })),
   ];
@@ -476,11 +530,14 @@ function PoolStrip({
     <div
       ref={ref}
       class="strip-box"
-      style={{ paddingBottom: `${String(rows * ROW_REM + 0.2)}rem` }}
+      style={{
+        paddingBottom: `calc(${String(rows)} * var(--tick-row) + 0.2rem)`,
+      }}
     >
       <svg
         class="strip"
         viewBox={`0 0 ${String(STRIP_W)} 20`}
+        preserveAspectRatio="none"
         role="img"
         aria-label={`${rank.label}: rank ${String(rank.value)} of ${String(rank.outOf ?? peerValues.length + 1)}`}
       >
@@ -492,6 +549,16 @@ function PoolStrip({
             y="5"
             width="1.5"
             height="10"
+          />
+        ))}
+        {marks.map((m) => (
+          <rect
+            key={m.address}
+            class={`pick s${String(m.slot)}`}
+            x={STRIP_EDGE + m.at * (STRIP_W - 2 * STRIP_EDGE) - 1.5}
+            y="2"
+            width="3"
+            height="16"
           />
         ))}
         <rect
@@ -510,7 +577,7 @@ function PoolStrip({
             class={`tick ${t.cls}${t.anchor === 'start' ? ' first' : t.anchor === 'end' ? ' last' : ''}`}
             style={{
               left: along(t.at),
-              bottom: `${String(t.row * ROW_REM)}rem`,
+              bottom: `calc(${String(t.row)} * var(--tick-row))`,
             }}
           >
             {t.label}
@@ -591,6 +658,10 @@ export function CohortView(props: {
           `Ranks are out of ${String(field)} pools, ours included. `}
         {idleCount > 0 &&
           `${String(idleCount)} ${idleCount === 1 ? 'pool' : 'pools'} that traded less than ${usd1k()} in the last day ${idleCount === 1 ? 'is' : 'are'} left out. `}
+        {(cohort.duplicates ?? 0) > 0 &&
+          `${String(cohort.duplicates)} more ${cohort.duplicates === 1 ? 'pool' : 'pools'} of tokens already counted ${cohort.duplicates === 1 ? 'is' : 'are'} left out, each token by its biggest pool. `}
+        {cohort.widenedFrom != null &&
+          'Fewer than 5 pools traded in the first window, so it was widened once. '}
         Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
       <table class="bars">

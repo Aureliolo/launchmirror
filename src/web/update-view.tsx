@@ -496,6 +496,13 @@ function SignView(props: {
           {busy ? 'Waiting for wallet...' : `Sign with ${wallet.name}`}
         </button>
       )}
+      {!busy && (wallet === undefined || wrongWallet) && (
+        <p class="sign-note enable-note">
+          {wallet === undefined
+            ? 'This button turns on once a Solana wallet is found in this browser.'
+            : "This button turns on once the connected wallet is the token's authority."}
+        </p>
+      )}
       {failure !== null && (
         <p class="error" role="alert">
           {failure}

@@ -82,5 +82,37 @@ export function withStored(
     .sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** One line of the log: a single event, or the snapshots one cron run took of several tokens. */
+export interface LogEntry {
+  /** Time of the newest row. */
+  readonly at: string;
+  readonly rows: readonly ActivityRow[];
+}
+
+/** A run takes seconds, so snapshots this close together belong to one run. */
+export const RUN_WINDOW_MS = 10 * 60_000;
+
+/** Snapshots of one run share a line, and every alert keeps its own. Rows are newest first. */
+export function groupRuns(rows: readonly ActivityRow[]): LogEntry[] {
+  const entries: { at: string; rows: ActivityRow[] }[] = [];
+  const runs: { start: number; entry: { at: string; rows: ActivityRow[] } }[] =
+    [];
+  for (const row of rows) {
+    const time = Date.parse(row.at);
+    const run =
+      row.text === SNAPSHOT_TEXT
+        ? runs.find((r) => Math.abs(r.start - time) <= RUN_WINDOW_MS)
+        : undefined;
+    if (run) {
+      run.entry.rows.push(row);
+      continue;
+    }
+    const entry = { at: row.at, rows: [row] };
+    entries.push(entry);
+    if (row.text === SNAPSHOT_TEXT) runs.push({ start: time, entry });
+  }
+  return entries;
+}
+
 export const shortMint = (mint: string): string =>
   mint.length > 10 ? `${mint.slice(0, 4)}...${mint.slice(-4)}` : mint;

@@ -425,7 +425,12 @@ export function App(props: AppProps) {
               Launchmirror
             </a>
           </h1>
-          {!verifying && mint !== null && finder(true)}
+          {!verifying && mint !== null && (
+            <div class="finder-drop compact-drop">
+              {finder(true)}
+              {found}
+            </div>
+          )}
           {!verifying && mint !== null && (
             <div class="try-row">
               <span class="muted">Examples:</span>
@@ -433,13 +438,14 @@ export function App(props: AppProps) {
             </div>
           )}
           {(verifying || mint === null) && (
-            <p class="nav">
-              {verifying ? (
-                <a href="/">Check a token</a>
-              ) : (
-                <a href="/verify">Verify an update</a>
-              )}
-            </p>
+            <nav class="nav" aria-label="Pages">
+              <a href="/" aria-current={verifying ? undefined : 'page'}>
+                Home
+              </a>
+              <a href="/verify" aria-current={verifying ? 'page' : undefined}>
+                Verify an update
+              </a>
+            </nav>
           )}
         </div>
       </header>
@@ -480,9 +486,11 @@ export function App(props: AppProps) {
                 <div class="hero">
                   <p class="tagline">{TAGLINE}</p>
                   <p class="headline">{HERO_LINE}</p>
-                  {finder(false)}
+                  <div class="finder-drop">
+                    {finder(false)}
+                    {found}
+                  </div>
                   {alertText}
-                  {found}
                 </div>
                 <div class="home-examples">
                   <p class="muted try">Try a live example</p>
@@ -512,7 +520,6 @@ export function App(props: AppProps) {
               </CueBox>
             )}
             {mint !== null && alertText}
-            {mint !== null && found}
             {mint !== null && (
               <Mirrored
                 key={mint}

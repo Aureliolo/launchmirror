@@ -140,6 +140,11 @@ export function SourcesMark(props: {
         type="button"
         aria-expanded={open}
         aria-label={ariaLabel}
+        title={
+          line
+            ? undefined
+            : 'CG: CoinGecko is the source. Open for the call and time.'
+        }
         onClick={() => {
           if (open) {
             closeOpenMark = undefined;
@@ -280,4 +285,26 @@ export function useWidth() {
     };
   }, []);
   return { ref, width };
+}
+
+export const PHONE = '(max-width: 40rem)';
+
+/** Whether a media query matches now, kept current. False where the browser has no matchMedia. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(
+    () => typeof matchMedia === 'function' && matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const list = matchMedia(query);
+    const read = () => {
+      setOn(list.matches);
+    };
+    read();
+    list.addEventListener('change', read);
+    return () => {
+      list.removeEventListener('change', read);
+    };
+  }, [query]);
+  return on;
 }

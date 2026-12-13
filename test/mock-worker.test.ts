@@ -28,7 +28,7 @@ describe('the mock worker', () => {
       name?: string;
       mainPool?: { address: string };
       ranks?: { outOf: number }[];
-      pools?: { ours: boolean }[];
+      pools?: { ours: boolean; address?: string }[];
     }
     const get = async (path: string): Promise<Reply> => {
       const response = await mock.fetch(
@@ -40,12 +40,15 @@ describe('the mock worker', () => {
     const mirror = await get(`/api/mirror?mint=${HEARTBEAT}`);
     const pool = mirror.mainPool?.address ?? '';
     expect(mirror.name).toBe('Heartbeat');
-    expect(pool).toBe('EPkvEGjiavXW1qEMkuktppg7rQciBjAo1JR63HnwFByN');
+    expect(pool).toBe('12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2');
     const cohort = await get(`/api/cohort?pool=${pool}`);
     expect(cohort.ranks?.length).toBeGreaterThan(0);
     expect(cohort.ranks?.[0]?.outOf).toBeGreaterThan(3);
     const compare = await get(`/api/compare?pool=${pool}`);
     expect(compare.pools?.filter((p) => !p.ours).length).toBeGreaterThan(3);
+    expect(compare.pools?.find((p) => p.ours)?.address).toBe(pool);
+    expect(JSON.stringify(cohort)).toMatch(/PumpSwap/);
+    expect(JSON.stringify(cohort)).not.toMatch(/Meteora/);
   });
 
   it('answers the Trades tab of the DBC token with an empty list', async () => {

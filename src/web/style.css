@@ -580,7 +580,7 @@ button.example.active {
 }
 .activity li {
   display: grid;
-  grid-template-columns: 12rem minmax(12rem, 1.2fr) minmax(0, 2fr) auto;
+  grid-template-columns: 14rem minmax(14rem, 1.4fr) 7rem minmax(0, 2fr);
   gap: 0.25rem 1.25rem;
   align-items: center;
   padding: 0.55rem 0 0.55rem 0.9rem;
@@ -635,8 +635,26 @@ button.example.active {
   font-size: 0.82rem;
   font-weight: 400;
 }
-.activity .open {
-  font-size: 0.85rem;
+.activity .token {
+  flex: 0 1 auto;
+}
+.activity .token-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.activity .mint {
+  font-size: 0.8rem;
+}
+.activity li.run .run-title {
+  grid-column: 2 / 4;
+  font-weight: 600;
+}
+.activity .run-tokens {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 @container (max-width: 44rem) {
@@ -646,13 +664,9 @@ button.example.active {
   .activity li .when {
     grid-column: 1 / -1;
   }
-  .activity li .token,
-  .activity li .open {
-    grid-row: 2;
-  }
-  .activity li .what {
+  .activity li .what,
+  .activity li.run .run-title {
     grid-column: 1 / -1;
-    grid-row: 3;
   }
 }
 .agent-log .empty {
@@ -722,9 +736,6 @@ a.button-link:hover {
   font-size: var(--fs-small);
 }
 /* The rail and main wrappers only group the cards: each card sits in the token section's own grid. */
-.tabs-card .seg {
-  margin-bottom: 0.5rem;
-}
 .tabs-card .table-scroll {
   max-height: 30rem;
   overflow-y: auto;
@@ -733,13 +744,6 @@ a.button-link:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-}
-.links a.chip {
-  text-decoration: none;
-  color: var(--text);
-}
-.links a.chip:hover {
-  border-color: var(--accent);
 }
 .curve {
   display: flex;
@@ -1248,6 +1252,7 @@ a.button-link:hover {
   display: none;
 }
 .strip-box {
+  --tick-row: 1.3rem;
   position: relative;
   width: 100%;
   min-width: 8rem;
@@ -1256,7 +1261,7 @@ a.button-link:hover {
 .strip {
   display: block;
   width: 100%;
-  height: auto;
+  height: 1.6rem;
 }
 .ticks {
   position: absolute;
@@ -1307,6 +1312,9 @@ a.button-link:hover {
 }
 .strip .ours {
   fill: var(--good);
+}
+.strip .pick {
+  fill: var(--c);
 }
 
 /* Data tables: trading activity and pools */
@@ -1565,6 +1573,15 @@ a.button-link:hover {
 .chart .cursor line {
   stroke: var(--muted);
   stroke-width: 1;
+}
+.chart-row {
+  display: grid;
+  gap: 0.75rem;
+}
+.chart .seeded-label,
+.chart .chart-title {
+  fill: var(--muted);
+  font-size: 11px;
 }
 .chart .seeded-band {
   fill: var(--seeded);
@@ -2087,7 +2104,7 @@ footer a {
     padding-bottom: 0.6rem;
     gap: 0.5rem;
   }
-  .finder.compact {
+  .compact-drop {
     order: 3;
     flex-basis: 100%;
     max-width: none;
@@ -2236,22 +2253,27 @@ footer a {
 }
 
 /* Side-by-side comparison */
-.compare {
+.compare,
+.strip-box {
   --c0: var(--accent-fg);
   --c1: #5ab0ff;
   --c2: #f6bd4a;
   --c3: #c58bff;
 }
-.compare .s0 {
+.compare .s0,
+.strip-box .s0 {
   --c: var(--c0);
 }
-.compare .s1 {
+.compare .s1,
+.strip-box .s1 {
   --c: var(--c1);
 }
-.compare .s2 {
+.compare .s2,
+.strip-box .s2 {
   --c: var(--c2);
 }
-.compare .s3 {
+.compare .s3,
+.strip-box .s3 {
   --c: var(--c3);
 }
 .cmp-scroll {
@@ -2974,18 +2996,13 @@ a.plain:focus-visible {
     background: linear-gradient(transparent, var(--bg) 85%);
   }
   [data-more]::after {
-    content: 'More below';
+    content: '';
     position: sticky;
     bottom: 0;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    height: 2rem;
-    margin-top: -2rem;
-    background: linear-gradient(transparent, var(--panel) 85%);
-    color: var(--accent-fg);
-    font-size: var(--fs-label);
-    font-weight: 650;
+    display: block;
+    height: 1.5rem;
+    margin-top: -1.5rem;
+    background: linear-gradient(transparent, var(--panel) 90%);
     pointer-events: none;
   }
 }
@@ -3072,52 +3089,74 @@ a.plain:focus-visible {
 
 @media (min-width: 40.01rem) {
   .token {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 0 0.9rem;
     align-items: center;
-    gap: 0 1rem;
   }
   .token > img {
-    grid-row: 1 / 3;
-    width: 2.75rem;
-    height: 2.75rem;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
   }
   .who {
     display: flex;
-    flex-wrap: wrap;
-    grid-row: 1 / 3;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 0.2rem 0.5rem;
-    max-width: 21rem;
+    gap: 0.2rem 0.6rem;
+    min-width: 0;
   }
   .who h2 {
-    flex-basis: 100%;
-    font-size: 1.4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 1.2rem;
+    white-space: nowrap;
   }
-  .who .chips,
-  .who .links {
+  .who .chips {
+    flex-wrap: nowrap;
     margin: 0;
   }
   .stat-strip {
-    grid-row: 1 / 3;
+    flex: 1 1 auto;
     flex-wrap: nowrap;
+    justify-content: flex-end;
     gap: 0 1.25rem;
     padding-left: 1rem;
   }
   .stat dd {
     font-size: 1rem;
   }
-  .token-tools {
-    grid-column: 4;
-    justify-self: end;
-    margin: 0;
-  }
+  .token-tools,
   .token .fresh {
-    grid-column: 4;
-    justify-self: end;
+    flex: none;
     margin: 0;
   }
+}
+@media (max-width: 99.99rem) {
+  .fresh-text {
+    display: none;
+  }
+}
+.icon-links {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0;
+}
+.icon-link {
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--muted);
+}
+.icon-link:hover,
+.icon-link:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 @media (min-width: 40.01rem) {
@@ -3127,21 +3166,11 @@ a.plain:focus-visible {
     grid-auto-rows: min-content;
     overflow-y: auto;
   }
-  #view-trading .tabs-card .table-scroll {
-    flex: none;
-    max-height: 22rem;
-  }
   .tabs-card,
   .pools-card {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-  }
-  .tabs-card [role='tabpanel'] {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
   }
   .tabs-card .table-scroll,
   .pools-card .table-scroll {
@@ -3149,6 +3178,9 @@ a.plain:focus-visible {
     min-height: 0;
     max-height: none;
     overflow: auto;
+  }
+  .tabs-card .table-scroll {
+    max-height: 30rem;
   }
   .pools-card .data thead th {
     position: sticky;
@@ -3158,9 +3190,6 @@ a.plain:focus-visible {
   }
   .stat dd {
     white-space: nowrap;
-  }
-  .who {
-    max-width: 18rem;
   }
 }
 
@@ -3182,14 +3211,664 @@ a.plain:focus-visible {
     overflow: visible;
   }
 }
-@media (min-width: 105rem) {
+@media (min-width: 64.01rem) {
   #view-trading {
-    grid-template-columns: minmax(0, 1fr) minmax(46rem, 1fr);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     overflow-y: visible;
   }
-  #view-trading .tabs-card .table-scroll {
+  .trading-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    min-height: 0;
+    min-width: 0;
+  }
+  .trading-side > .trading-card {
+    flex: none;
+  }
+  .trading-side > .holders-card {
     flex: 1;
+    min-height: 0;
+  }
+  #view-trading .tabs-card .table-scroll {
     max-height: none;
+  }
+}
+@media (max-width: 64rem) {
+  .trading-side {
+    display: grid;
+    gap: var(--gap);
+  }
+  .share-col {
+    display: none;
+  }
+}
+@media (max-width: 104.99rem) {
+  .wide-col {
+    display: none;
+  }
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0;
+}
+.pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pool-card .link-col a,
+.pools-card .link-col a {
+  text-decoration: none;
+  font-size: 1.1rem;
+}
+.phone-summary {
+  display: grid;
+  gap: 0.6rem;
+}
+.phone-summary .stat-strip,
+.phone-summary .token-tools,
+.phone-summary .fresh {
+  margin: 0;
+}
+@media (max-width: 40rem) {
+  .token {
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+  }
+  .token > img {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.5rem;
+    min-width: 0;
+  }
+  .who h2 {
+    font-size: 1.15rem;
+  }
+  .who .curve {
+    flex-basis: 100%;
+  }
+  .phone-summary .stat-strip {
+    flex-wrap: wrap;
+  }
+  .table-scroll:has(> .stack)::after {
+    content: none;
+  }
+  .data.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .data.stack,
+  .data.stack tbody {
+    display: block;
+  }
+  .data.stack tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem 0.75rem;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .data.stack th,
+  .data.stack td {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    text-align: left;
+    white-space: normal;
+  }
+  .data.stack tbody th {
+    position: static;
+    grid-column: 1 / -1;
+  }
+  .data.stack td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .data.stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-label);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+}
+
+/* Header: nothing wraps, so the row stays one line at 1280 */
+.sym {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who .chip {
+  white-space: nowrap;
+}
+.who .curve {
+  white-space: nowrap;
+}
+@media (min-width: 40.01rem) and (max-width: 99.99rem) {
+  .stat dt {
+    white-space: nowrap;
+  }
+  .stat-strip {
+    gap: 0 1rem;
+    padding-left: 0.5rem;
+  }
+  .who .chips .chip:first-child:not(:last-child),
+  .who .curve .muted,
+  .tool-text {
+    display: none;
+  }
+  .who .curve .meter {
+    width: 3.5rem;
+  }
+}
+.trading-card .data th,
+.trading-card .data td {
+  padding-inline: 0.4rem;
+}
+
+/* A short window: tighter rows and no explanatory paragraphs, so a view fits without a scroll box */
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  #view-trading .trading-card > p.muted,
+  .pools-card > p.muted {
+    display: none;
+  }
+  .pane .data td,
+  .pane .data th {
+    padding-block: 0.3rem;
+  }
+  .pane .data thead th {
+    padding-block: 0 0.2rem;
+  }
+  #view-overview {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #view-overview .rail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
+  }
+  #view-overview .rail > .info-card {
+    grid-area: 1 / 1;
+  }
+  #view-overview .rail > .safety-card {
+    grid-area: 2 / 1;
+  }
+  #view-overview .rail > .pool-card {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .trading-side .data th,
+  .trading-side .data td {
+    padding-inline: 0.3rem;
+    font-size: 0.85rem;
+  }
+  .trading-side .data .buyers-col,
+  .trading-side .data th:nth-child(7),
+  .trading-side .data td:nth-child(7),
+  .trading-side .data th:nth-child(8),
+  .trading-side .data td:nth-child(8) {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .trading-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #view-trading > *,
+  .trading-side > * {
+    min-width: 0;
+  }
+  .stack tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .data.stack,
+  .data.stack tbody {
+    display: block;
+    width: 100%;
+  }
+}
+
+/* f44 home, verify and update views */
+.nav {
+  display: flex;
+  gap: 0.5rem;
+}
+.nav a[aria-current='page'] {
+  border-color: var(--accent);
+  background: var(--panel-2);
+  color: var(--accent-fg);
+}
+.finder-drop {
+  position: relative;
+}
+.finder-drop > :not(.finder) {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  max-height: 60vh;
+  margin: 0.4rem 0 0;
+  padding: 0.75rem 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--panel);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 55%);
+}
+.finder-drop > .search-results {
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+.finder-drop > .search-results h2 {
+  margin-top: 0.5rem;
+  font-size: 1rem;
+}
+.sign-button:disabled {
+  border: 1px dashed var(--line);
+  background: var(--panel-2);
+  color: var(--muted);
+  opacity: 1;
+}
+.enable-note {
+  margin-top: 0.4rem;
+}
+.activity code.mint {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .headline,
+  .home-examples .example-text span {
+    display: none;
+  }
+  .activity li {
+    padding-block: 0.4rem;
+  }
+  .activity .checked {
+    display: none;
+  }
+}
+
+/* Fit: a short window (720px high) gives each view about 540px, so prose shrinks and charts take what is left */
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .card {
+    padding: 0.7rem 1rem;
+  }
+  h2 {
+    margin-bottom: 0.4rem;
+    font-size: 1.05rem;
+  }
+  .cell {
+    padding: 0.2rem 0;
+  }
+  .price {
+    font-size: 1.9rem;
+  }
+  .chart-slot {
+    min-height: 12rem;
+    margin-top: 0.4rem;
+  }
+  .chart-box {
+    min-height: 18.7rem;
+  }
+  .range-stats {
+    margin-bottom: 0.2rem;
+  }
+  .price-card .caption {
+    padding-top: 0.3rem;
+  }
+  #view-ranking > .card > p {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+    line-height: 1.35;
+  }
+  .bars {
+    margin-top: 0.2rem;
+  }
+  .bars th,
+  .bars td {
+    padding-block: 0.25rem;
+  }
+  .strip-box {
+    --tick-row: 1rem;
+  }
+  .strip {
+    height: 1.1rem;
+  }
+  .tick {
+    padding-top: 0.3rem;
+    font-size: 0.68rem;
+  }
+  .cmp-table td {
+    position: relative;
+  }
+  .cmp-table td .rank {
+    margin: 0.1rem 0 0;
+    white-space: nowrap;
+  }
+  .cmp-table td .lead-tag {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.5rem;
+    margin: 0;
+  }
+  .col-actions {
+    margin-top: 0.3rem;
+  }
+  .col-actions button {
+    padding: 0.1rem 0.6rem;
+    font-size: 0.8rem;
+  }
+  .col-name .mint {
+    display: none;
+  }
+  .bars th,
+  .bars td {
+    padding-block: 0.1rem;
+  }
+  #view-ranking > .card > p {
+    font-size: 0.8rem;
+  }
+  #view-side > .card > p.muted:not(.source-row),
+  #view-charts .compare-card > p.muted:not(.source-row) {
+    display: none;
+  }
+  .cmp-table th,
+  .cmp-table td {
+    padding-block: 0.3rem;
+  }
+}
+
+/* Watch: the daily list takes the height left over and scrolls inside its own card */
+@media (min-width: 64.01rem) {
+  #view-watch {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #view-watch > .card.watch {
+    display: flex;
+    flex-direction: column;
+  }
+  #view-watch .watch-grid {
+    flex: 1;
+    min-height: 0;
+  }
+  #view-watch .watch-grid > div {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+  #view-watch .daily {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 5rem;
+  }
+  #view-watch .daily .history {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  #view-watch .agent-strip {
+    flex-wrap: nowrap;
+    gap: 0.5rem 1rem;
+    margin: 0 0 0.5rem;
+    padding: 0.4rem 0.75rem;
+  }
+  #view-watch .agent-strip dl {
+    gap: 0.5rem 1.25rem;
+  }
+  #view-watch .strip-action button {
+    margin-top: 0;
+    padding: 0.35rem 0.8rem;
+  }
+  .watch-grid {
+    gap: 1.25rem;
+    margin-top: 0;
+  }
+  .watch .small:not(.no-chart),
+  .watch-grid > div > h3 + p.muted.small {
+    display: none;
+  }
+  .watch-grid > div > h3:not(:first-child) {
+    margin-top: 0.6rem;
+  }
+  .series-chip {
+    padding: 0.2rem 0.6rem;
+  }
+  .series-chip .s-at {
+    display: none;
+  }
+  .series-chips {
+    margin-bottom: 0.4rem;
+  }
+  .rules li {
+    padding-block: 0.3rem;
+  }
+  .rules li .rule-now {
+    font-size: 0.75rem;
+  }
+  .watch .note {
+    margin-top: 0.4rem;
+  }
+  .update-grid {
+    gap: 1rem;
+  }
+  .panel p,
+  .panel .sign-note {
+    margin: 0.3rem 0;
+    font-size: 0.85rem;
+    line-height: 1.35;
+  }
+  .sign-button {
+    margin-top: 0.5rem;
+    padding: 0.5rem 1rem;
+  }
+  .post {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
+  .panel button.secondary {
+    margin-top: 0.3rem;
+  }
+}
+
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .watch-grid > div > p.muted {
+    margin: 0 0 0.2rem;
+    font-size: 0.85rem;
+    line-height: 1.3;
+  }
+  .watch h3 {
+    margin-bottom: 0.3rem;
+  }
+}
+
+.trading-side > .card {
+  margin: 0;
+}
+
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .activity li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.1rem 0.9rem;
+  }
+  .activity li .when {
+    grid-column: auto;
+    font-size: 0.8rem;
+  }
+  .activity li .what,
+  .activity li.run .run-title {
+    grid-column: auto;
+  }
+  .activity li.run .run-title {
+    grid-column: 2 / 4;
+  }
+  .activity .mint {
+    display: none;
+  }
+}
+
+/* Phone: keep each view within about two screens */
+@media (max-width: 40rem) {
+  .pool-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 1rem;
+  }
+  .pool-facts .cell {
+    padding: 0.35rem 0;
+  }
+  .pools-card .table-scroll:has(> .stack) {
+    max-height: 26rem;
+    overflow-y: auto;
+  }
+  .trades-card .table-scroll {
+    max-height: 20rem;
+  }
+  .holders-card .table-scroll {
+    max-height: 14rem;
+  }
+  .data.stack tr {
+    padding: 0.4rem 0;
+    gap: 0.1rem 0.6rem;
+  }
+  .trading-card .table-scroll {
+    overflow: visible;
+  }
+  .bars tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0.4rem 0;
+  }
+  #view-ranking > .card > p.muted {
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+  .daily .history {
+    max-height: 20rem;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 40rem) {
+  .series-chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .series-chip {
+    flex-wrap: wrap;
+    padding: 0.3rem 0.5rem;
+  }
+  .series-chip .s-at,
+  .watch .small:not(.no-chart) {
+    display: none;
+  }
+  .agent-strip dl {
+    gap: 0.3rem 1rem;
+  }
+  .phone-summary .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.3rem 1rem;
+  }
+  .range-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.fold > summary {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .fold > summary {
+    display: block;
+    padding: 0.3rem 0;
+    color: var(--accent-fg);
+    cursor: pointer;
+  }
+  .activity-table {
+    font-size: 0.78rem;
+  }
+  .activity-table th,
+  .activity-table td {
+    padding: 0.4rem 0.25rem;
+  }
+  .activity-table th {
+    font-size: 0.65rem;
+    letter-spacing: 0;
+  }
+  .trading-card .table-scroll {
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 40rem) {
+  .hero {
+    padding-top: 0.75rem;
+  }
+  .tagline {
+    font-size: 1.5rem;
+  }
+  .headline {
+    font-size: 0.95rem;
+  }
+  .launch-list {
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+  .agent-strip {
+    padding: 0.5rem 0.75rem;
+  }
+  .agent-strip dd {
+    font-size: 0.85rem;
+  }
+  .series-chip .s-label {
+    font-size: 0.8rem;
+  }
+}
+
+.compact-drop {
+  flex: 1;
+  max-width: 44rem;
+}
+.compact-drop > .finder.compact {
+  max-width: none;
+}
+
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .price-card .price {
+    font-size: 1.5rem;
+  }
+  .price-card .price-head {
+    gap: 0.3rem;
+  }
+  .range-stats {
+    margin: 0.2rem 0;
   }
 }

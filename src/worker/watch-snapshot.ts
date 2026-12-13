@@ -1,6 +1,7 @@
 import { sourcePage, type Figure } from '../shared/evidence';
 import type { HolderShare, Snapshot } from '../shared/watch-diff';
 import { cgGet, type CgEnv } from './coingecko';
+import { isImplausiblePool, mainPool as pickMainPool } from './mirror';
 
 type Json = Record<string, unknown>;
 
@@ -48,10 +49,12 @@ export async function fetchSnapshot(
   ]);
 
   const poolList = list(at(pools.data, 'data'), 'pools');
-  const mainPool = at(poolList[0], 'attributes', 'address');
+  const main = pickMainPool(pools.data);
+  const mainPool = at(main, 'attributes', 'address');
+  const counted = poolList.filter((pool) => !isImplausiblePool(pool));
   const page = sourcePage(mint, typeof mainPool === 'string' ? mainPool : null);
   const sum = (path: string[], what: string): number =>
-    poolList.reduce<number>(
+    counted.reduce<number>(
       (total, pool) => total + num(at(pool, 'attributes', ...path), what),
       0,
     );
@@ -82,10 +85,8 @@ export async function fetchSnapshot(
     ...(typeof image === 'string' ? { image } : {}),
     liquidityUsd: sum(['reserve_in_usd'], 'reserve_in_usd'),
     volume24hUsd: sum(['volume_usd', 'h24'], 'volume h24'),
-    // Pools come sorted by liquidity, so the first pool carries the main FDV.
-    fdvUsd: poolList.length
-      ? num(at(poolList[0], 'attributes', 'fdv_usd'), 'fdv_usd')
-      : 0,
+    // The main pool, as the page picks it, carries the FDV.
+    fdvUsd: main ? num(at(main, 'attributes', 'fdv_usd'), 'fdv_usd') : 0,
     holders: num(
       at(info.data, 'data', 'attributes', 'holders', 'count'),
       'holders count',

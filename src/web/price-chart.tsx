@@ -3,6 +3,8 @@ import type { Figure } from '../shared/evidence';
 import { formatUtc } from '../shared/cohort-wording';
 import {
   fitAxis,
+  rangeSummary,
+  tickLabels,
   scaleSeries,
   supplyOf,
   toSeries,
@@ -44,6 +46,7 @@ const RANGES: Readonly<
       candle: string;
       caption: string;
       step: number;
+      seconds: number;
     }
   >
 > = {
@@ -54,6 +57,7 @@ const RANGES: Readonly<
     interval: '1m',
     caption: '1-minute candles from the main pool, times in UTC.',
     step: 60,
+    seconds: 3600,
   },
   '6h': {
     name: '6 hour',
@@ -62,6 +66,7 @@ const RANGES: Readonly<
     interval: '5m',
     caption: '5-minute candles from the main pool, times in UTC.',
     step: 300,
+    seconds: 21_600,
   },
   '24h': {
     name: '24 hour',
@@ -70,6 +75,7 @@ const RANGES: Readonly<
     interval: '15m',
     caption: '15-minute candles from the main pool, times in UTC.',
     step: 900,
+    seconds: 86_400,
   },
   '7d': {
     name: '7 day',
@@ -78,6 +84,7 @@ const RANGES: Readonly<
     interval: '1h',
     caption: 'Hourly candles from the main pool, times in UTC.',
     step: 3600,
+    seconds: 604_800,
   },
   '30d': {
     name: '30 day',
@@ -86,6 +93,7 @@ const RANGES: Readonly<
     interval: '4h',
     caption: '4-hour candles from the main pool, times in UTC.',
     step: 14_400,
+    seconds: 2_592_000,
   },
 };
 
@@ -102,10 +110,30 @@ const MIN_TICK_GAP = 96;
 const FALLBACK_WIDTH = 720;
 const PAD = { top: 12, left: 8, axis: 40, gap: 12 };
 const VOLUME_HEIGHT = 110;
+const VOLUME_SHORT = 56;
+const SHORT_BOX = 400;
 const VOLUME_LABEL = 18;
 const MIN_PLOT = 160;
 const TIP = { width: 196, height: 84 };
 const LABEL_CHAR = 7.6;
+
+/** A span as whole days and hours, or hours and minutes under a day. */
+function spanText(seconds: number): string {
+  const [days, hours, minutes] = [
+    Math.floor(seconds / 86_400),
+    Math.floor((seconds % 86_400) / 3600),
+    Math.floor((seconds % 3600) / 60),
+  ];
+  const part = (n: number, unit: string) =>
+    `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
+  if (days > 0)
+    return hours > 0
+      ? `${part(days, 'day')} ${part(hours, 'hour')}`
+      : part(days, 'day');
+  return hours > 0
+    ? `${part(hours, 'hour')} ${part(minutes, 'minute')}`
+    : part(minutes, 'minute');
+}
 
 const usd = (value: number): string => formatValue(value, 'USD');
 
@@ -126,6 +154,11 @@ function timeTicks(first: number, last: number, width: number): number[] {
   for (let at = Math.ceil(first / step) * step; at <= last; at += step)
     ticks.push(at);
   return ticks;
+}
+
+/** Volume bar height: shorter in a box too small to give the price line its minimum beside full-height bars. */
+export function volumeBarHeight(boxHeight: number): number {
+  return boxHeight > 0 && boxHeight < SHORT_BOX ? VOLUME_SHORT : VOLUME_HEIGHT;
 }
 
 /** The price plot height: what a box of that height leaves after the volume bars and axis, else a share of the width. */
@@ -176,21 +209,23 @@ function PriceChart(props: {
   const [first, last] = [points[0], points[points.length - 1]];
   if (first === undefined || last === undefined) return null;
   const candles = mode === 'candles';
-  const [low, high] = [
-    Math.min(
-      ...(candles ? ohlc.map(([, , l]) => l) : points.map(([, c]) => c)),
-    ),
-    Math.max(...(candles ? ohlc.map(([, h]) => h) : points.map(([, c]) => c))),
-  ];
+  const { low, high } = rangeSummary(
+    series,
+    RANGES[range].seconds,
+    RANGES[range].step,
+  );
   const fitted = fitAxis(low, high);
   const { bottom, top } = fitted;
+  const names = tickLabels(fitted.ticks, usd);
   const ticks = fitted.ticks.filter(
-    (value, i, all) => i === 0 || usd(value) !== usd(all[i - 1] ?? value),
+    (_, i) => i === 0 || names[i] !== names[i - 1],
   );
+  const labelOf = (value: number) =>
+    names[fitted.ticks.indexOf(value)] ?? usd(value);
   const labelWidth =
-    Math.max(...ticks.map((value) => usd(value).length)) * LABEL_CHAR + 14;
+    Math.max(...ticks.map((value) => labelOf(value).length)) * LABEL_CHAR + 14;
   const topVolume = Math.max(0, ...volumes);
-  const volumeHeight = topVolume > 0 ? VOLUME_HEIGHT : 0;
+  const volumeHeight = topVolume > 0 ? volumeBarHeight(boxHeight) : 0;
   const volumeRow = volumeHeight > 0 ? VOLUME_LABEL : 0;
   const priceHeight = plotHeight(W, boxHeight, volumeHeight + volumeRow);
   const priceBottom = PAD.top + priceHeight;
@@ -271,7 +306,7 @@ function PriceChart(props: {
             y2={y(value)}
           />
           <text class="axis" x={W - 4} y={y(value) + 5} text-anchor="end">
-            {usd(value)}
+            {labelOf(value)}
           </text>
         </g>
       ))}
@@ -421,6 +456,11 @@ function RangeStats(props: { readonly series: Series; readonly range: Range }) {
   const closes = series.points.map(([, close]) => close);
   const [first = 0, last = 0] = [closes[0], closes.at(-1)];
   const volume = series.volumes.reduce((sum, v) => sum + v, 0);
+  const { low, high, spanSeconds, short } = rangeSummary(
+    series,
+    RANGES[range].seconds,
+    RANGES[range].step,
+  );
   return (
     <dl class="range-stats">
       {range !== '24h' && (
@@ -437,21 +477,37 @@ function RangeStats(props: { readonly series: Series; readonly range: Range }) {
           </dd>
         </div>
       )}
+      {short && (
+        <div>
+          <dt
+            title={`CoinGecko holds less history than ${RANGES[range].words}.`}
+          >
+            History
+          </dt>
+          <dd>{spanText(spanSeconds)} only</dd>
+        </div>
+      )}
       <div>
-        <dt>Low</dt>
-        <dd class="num" title={fullValue(Math.min(...closes))}>
-          {usd(Math.min(...closes))}
+        <dt title="Lowest price any candle drawn below reached, wicks included.">
+          Low
+        </dt>
+        <dd class="num" title={fullValue(low)}>
+          {usd(low)}
         </dd>
       </div>
       <div>
-        <dt>High</dt>
-        <dd class="num" title={fullValue(Math.max(...closes))}>
-          {usd(Math.max(...closes))}
+        <dt title="Highest price any candle drawn below reached, wicks included.">
+          High
+        </dt>
+        <dd class="num" title={fullValue(high)}>
+          {usd(high)}
         </dd>
       </div>
       {volume > 0 && (
         <div>
-          <dt>Volume</dt>
+          <dt title="Added up over the candles drawn below. The main pool card holds the pool's own 24-hour figure.">
+            Volume, charted
+          </dt>
           <dd class="num">{usd(volume)}</dd>
         </div>
       )}
@@ -579,7 +635,10 @@ export function PriceCard(props: {
               {text}
             </span>
             {change !== undefined && (
-              <span class="change-24h">
+              <span
+                class="change-24h"
+                title="The main pool's 24-hour change, as CoinGecko reports it."
+              >
                 <Change value={change.value} />
                 <span class="muted period">24h</span>
               </span>

@@ -5,15 +5,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HolderTrend, Mirror, TradeList } from '../../src/web/api';
 import {
   CurveProgress,
-  DetailTabs,
+  HoldersCard,
   formatAgo,
   SafetyCard,
   SocialLinks,
   tradePrice,
+  TradesCard,
   tradeTime,
 } from '../../src/web/details-view';
 import { StatStrip } from '../../src/web/mirror-view';
-import { MainPoolCard, PoolsCard } from '../../src/web/trading-view';
+import {
+  MainPoolCard,
+  PoolsCard,
+  TradingCard,
+} from '../../src/web/trading-view';
 import pumpMirror from './fixtures/mirror-pump-fun.json';
 
 const source = { endpoint: '/x', fetchedAt: '2026-12-11T23:58:11.994Z' };
@@ -65,13 +70,8 @@ afterEach(() => {
   host = undefined;
 });
 
-const tab = (name: string) =>
-  [...document.querySelectorAll('[role="tab"]')].find(
-    (b) => b.textContent === name,
-  ) as HTMLElement;
-
-describe('DetailTabs', () => {
-  it('loads trades once, the holder history only when its tab opens, and never twice', async () => {
+describe('Trades and Holders cards', () => {
+  it('loads trades at once, the holder history only once Holders is shown, and never twice', async () => {
     const fetchFn = vi.fn((input: URL | string) =>
       Promise.resolve(
         Response.json(
@@ -79,30 +79,32 @@ describe('DetailTabs', () => {
         ),
       ),
     );
+    const f = fetchFn as unknown as typeof fetch;
     const el = await show(
-      <DetailTabs
-        mirror={sailor}
-        fetchFn={fetchFn as unknown as typeof fetch}
-      />,
+      <div>
+        <TradesCard mirror={sailor} fetchFn={f} />
+        <HoldersCard mirror={sailor} fetchFn={f} shown={false} />
+      </div>,
     );
     await act(() => new Promise((r) => setTimeout(r, 5)));
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(String(fetchFn.mock.calls[0]?.[0])).toContain('/api/trades?');
     expect(el.textContent).toContain('Sell');
     expect(el.textContent).toContain('23:33:07');
-    expect(el.textContent).toContain('$10.38');
-    expect(el.textContent).toContain('25m ago');
+    expect(el.textContent).toContain('10.38');
     expect(
       el.querySelector('a[href="https://solscan.io/tx/TXSIG"]'),
     ).not.toBeNull();
-    expect(
-      el.querySelector(
-        'a[href="https://solscan.io/account/EHZrLMpP9qQpKrRhrfmwjEj8FETFBarSA7CouXCXAQgM"]',
-      ),
-    ).not.toBeNull();
+    expect(el.querySelector('[role="tab"]')).toBeNull();
 
     await act(() => {
-      tab('Holders').click();
+      render(
+        <div>
+          <TradesCard mirror={sailor} fetchFn={f} />
+          <HoldersCard mirror={sailor} fetchFn={f} shown />
+        </div>,
+        el,
+      );
     });
     await act(() => new Promise((r) => setTimeout(r, 5)));
     expect(fetchFn).toHaveBeenCalledTimes(2);
@@ -112,10 +114,13 @@ describe('DetailTabs', () => {
     expect(el.textContent).toContain('100 to 150');
 
     await act(() => {
-      tab('Trades').click();
-    });
-    await act(() => {
-      tab('Holders').click();
+      render(
+        <div>
+          <TradesCard mirror={sailor} fetchFn={f} />
+          <HoldersCard mirror={sailor} fetchFn={f} shown={false} />
+        </div>,
+        el,
+      );
     });
     await act(() => new Promise((r) => setTimeout(r, 5)));
     expect(fetchFn).toHaveBeenCalledTimes(2);
@@ -216,10 +221,12 @@ describe('SocialLinks and CurveProgress', () => {
         }}
       />,
     );
-    expect([...el.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
-      expect.stringContaining('sailor.example'),
-      expect.stringContaining('X'),
-    ]);
+    expect(
+      [...el.querySelectorAll('a.icon-link')].map((a) =>
+        a.getAttribute('aria-label'),
+      ),
+    ).toEqual([expect.stringContaining('sailor.example'), 'X']);
+    expect(el.querySelector('a svg')).not.toBeNull();
     const none = await show(
       <SocialLinks
         links={{ websites: [], twitter: null, telegram: null, discord: null }}
@@ -260,7 +267,7 @@ describe('trades table', () => {
 
   it('gives each trade an age and a date when it is not from today, with fixed precision', async () => {
     const el = await show(
-      <DetailTabs
+      <TradesCard
         mirror={sailor}
         fetchFn={serve({
           trades: [
@@ -276,21 +283,24 @@ describe('trades table', () => {
       [...r.querySelectorAll('td')].map((c) => c.textContent),
     );
     expect(rows[0]).toEqual([
-      '31s ago',
       '23:57:40',
       'Buy',
-      '$1,234.50',
+      '1,234.50',
       '1,500',
       '$0.0₅8540',
       'EHZr...AQgM',
     ]);
-    expect(rows[1]?.slice(0, 2)).toEqual(['1d ago', '10 Dec 08:00:00']);
-    expect(rows[1]?.[4]).toBe('22,001');
+    expect(rows[1]?.slice(0, 1)).toEqual(['10 Dec 08:00:00']);
+    expect(rows[1]?.[3]).toBe('22,001');
+    expect(el.querySelector('thead')?.textContent).not.toContain('Age');
+    expect(el.querySelector('tbody td')?.getAttribute('title')).toContain(
+      '31s ago',
+    );
   });
 
   it('shows no link look on wallets and says older trades sit behind a scroll', async () => {
     const el = await show(
-      <DetailTabs
+      <TradesCard
         mirror={sailor}
         fetchFn={serve({
           trades: Array.from({ length: 12 }, (_, i) => ({
@@ -333,6 +343,7 @@ describe('token header and pool cards', () => {
     createdAt: '2026-12-07T21:27:00Z',
     baseMint: sailor.mint,
     quoteMint: 'ZecMint',
+    implausible: false,
   };
   const list = { pools: [pool], source };
 
@@ -343,18 +354,41 @@ describe('token header and pool cards', () => {
         : f,
     );
     const el = await show(
-      <StatStrip mirror={{ ...sailor, pools: list, figures }} />,
+      <StatStrip
+        mirror={{ ...sailor, pools: list, figures, createdAt: pool.createdAt }}
+      />,
     );
     const labels = [...el.querySelectorAll('dt')].map((d) => d.textContent);
     expect(labels).toEqual([
       'Market cap',
-      'Liquidity, all pools',
-      'Volume 24h, all pools',
+      'Liquidity',
+      'Volume 24h',
       'Holders',
       'Age',
     ]);
     expect(el.querySelector('[data-figure=age] dd')?.textContent).toBe(
       '4 d 2 h',
+    );
+  });
+
+  it('says the age is a floor when the pool list was cut, and keeps the Market cap label for an FDV fallback', async () => {
+    const el = await show(
+      <StatStrip
+        mirror={{
+          ...sailor,
+          pools: list,
+          createdAt: pool.createdAt,
+          createdAtIsFloor: true,
+        }}
+      />,
+    );
+    expect(el.querySelector('[data-figure=age] dd')?.textContent).toContain(
+      'at least 4 d 2 h',
+    );
+    const first = el.querySelector('dt');
+    expect(first?.textContent).toBe('Market cap');
+    expect(el.querySelector('[data-figure=fdv_usd] dd')?.textContent).toContain(
+      'FDV',
     );
   });
 
@@ -371,6 +405,54 @@ describe('token header and pool cards', () => {
       'pump.fun pools normally quote in SOL',
     );
     expect(el.textContent).not.toContain('Age');
+  });
+
+  it('leaves an implausible pool out of the share total and flags it', async () => {
+    const odd = {
+      ...pool,
+      address: 'OddPool',
+      implausible: true,
+      liquidityUsd: 900_000_000,
+    };
+    const el = await show(
+      <PoolsCard
+        list={{ source, pools: [odd, { ...pool, implausible: false }] }}
+        mainPool={pool.address}
+        mint={sailor.mint}
+      />,
+    );
+    const rows = [...el.querySelectorAll('tbody tr')];
+    expect(rows[0]?.textContent).toContain('implausible liquidity');
+    expect(rows[1]?.querySelector('.share-col')?.textContent).toContain('100');
+  });
+
+  it('stacks the trading activity table on a phone', async () => {
+    const activity = {
+      windows: [
+        {
+          window: '24h' as const,
+          changePct: 1,
+          volumeUsd: 2,
+          buys: 3,
+          sells: 4,
+          buyers: 5,
+          sellers: 6,
+        },
+      ],
+      source,
+    };
+    const el = await show(<TradingCard activity={activity} />);
+    expect(el.querySelector('table')?.classList.contains('stack')).toBe(true);
+  });
+
+  it('stacks the holders table on a phone', async () => {
+    const el = await show(
+      <HoldersCard mirror={sailor} fetchFn={fetch} shown={false} />,
+    );
+    const table = el.querySelector('table');
+    expect(table?.classList.contains('stack')).toBe(true);
+    for (const td of table?.querySelectorAll('tbody td') ?? [])
+      expect(td.getAttribute('data-label')).not.toBeNull();
   });
 
   it('keeps the tags to their content and shows reversed as neutral', async () => {

@@ -44,6 +44,29 @@ export function toSeries(chart: Candles, nowSeconds: number, step: number) {
   } satisfies Series;
 }
 
+/**
+ * The lowest and highest price the candles reached, wicks included, so every
+ * range reads its extremes from the same candles it draws. `short` is true when
+ * the history does not reach back over the whole range.
+ */
+export function rangeSummary(
+  series: Series,
+  rangeSeconds: number,
+  step: number,
+) {
+  const [first, last] = [series.points[0], series.points.at(-1)];
+  const highs = series.ohlc.map(([, high]) => high);
+  const lows = series.ohlc.map(([, , low]) => low);
+  const closes = series.points.map(([, close]) => close);
+  const spanSeconds = first && last ? last[0] - first[0] : 0;
+  return {
+    low: Math.min(...lows, ...closes),
+    high: Math.max(...highs, ...closes),
+    spanSeconds,
+    short: spanSeconds < rangeSeconds - 2 * step,
+  };
+}
+
 const STEP_FACTORS = [1, 2, 2.5, 5];
 const MAX_TICKS = 6;
 const AXIS_PAD = 0.06;
@@ -79,11 +102,52 @@ export function fitAxis(low: number, high: number) {
       ticks.push(Number((k * step).toPrecision(12)));
     return ticks;
   };
+  // A price is never zero, so the axis carries no $0 tick.
+  const kept = (ticks: number[]) =>
+    low > 0 ? ticks.filter((tick) => tick !== 0) : ticks;
   for (const scale of [magnitude, magnitude * 10]) {
     for (const factor of STEP_FACTORS) {
       const ticks = ticksAt(factor * scale);
-      if (ticks.length <= MAX_TICKS) return { bottom, top, ticks };
+      if (ticks.length <= MAX_TICKS) return { bottom, top, ticks: kept(ticks) };
     }
   }
-  return { bottom, top, ticks: ticksAt((top - bottom) / 2) };
+  return { bottom, top, ticks: kept(ticksAt((top - bottom) / 2)) };
+}
+
+/** Subscript prices such as $0.0₅9 and $0.0₅85 get trailing zeros, so every tick has the same digits. */
+function sameDigits(labels: string[]): string[] {
+  const parts = labels.map((l) => /^(-?\$0\.0[₀-₉]+)(\d+)$/.exec(l));
+  if (parts.some((p) => p === null)) return labels;
+  const width = Math.max(...parts.map((p) => p?.[2]?.length ?? 0));
+  return parts.map(
+    (p) => `${p?.[1] ?? ''}${(p?.[2] ?? '').padEnd(width, '0')}`,
+  );
+}
+
+const PLAIN_FROM = 1e-4;
+const PLAIN_BELOW = 1000;
+
+/**
+ * Axis labels that carry the same decimals on every tick, so $0.0005 and $0.0010 read alike.
+ * Ticks that need a suffix or a subscript go through format as they are.
+ */
+export function tickLabels(
+  ticks: readonly number[],
+  format: (value: number) => string,
+): string[] {
+  const plain = ticks.every(
+    (t) => t === 0 || (Math.abs(t) >= PLAIN_FROM && Math.abs(t) < PLAIN_BELOW),
+  );
+  if (!plain) return sameDigits(ticks.map(format));
+  const decimals = Math.max(
+    0,
+    ...ticks.map((t) => {
+      let d = 0;
+      while (d < 12 && Number(t.toFixed(d)) !== t) d += 1;
+      return d;
+    }),
+  );
+  return ticks.map(
+    (t) => `${t < 0 ? '-' : ''}$${Math.abs(t).toFixed(decimals)}`,
+  );
 }

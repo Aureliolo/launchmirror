@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 import { shortMint } from '../shared/activity';
 import { formatUtc } from '../shared/cohort-wording';
 import {
@@ -11,7 +11,8 @@ import {
   type Mirror,
   type TradeList,
 } from './api';
-import type { Figure } from '../shared/evidence';
+import type { ComponentChildren } from 'preact';
+import type { Figure, Source } from '../shared/evidence';
 import { Async, FigureValue, SourcesMark, useRemote, type Remote } from './ui';
 
 const DASH = '-';
@@ -90,18 +91,15 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                   : 'table-scroll'
               }
             >
-              <table class="data">
+              <table class="data stack">
                 <thead>
                   <tr>
-                    <th scope="col" class="n">
-                      Age
-                    </th>
                     <th scope="col">Time</th>
                     <th scope="col">Side</th>
                     <th scope="col" class="n">
                       Size USD
                     </th>
-                    <th scope="col" class="n">
+                    <th scope="col" class="n wide-col">
                       Size tokens
                     </th>
                     <th scope="col" class="n">
@@ -113,10 +111,10 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                 <tbody>
                   {trades.map((trade) => (
                     <tr key={trade.tx ?? trade.time + trade.wallet}>
-                      <td class="n muted">
-                        {formatAgo(trade.time, source.fetchedAt)}
-                      </td>
-                      <td title={formatUtc(trade.time)}>
+                      <td
+                        data-label="Time"
+                        title={`${formatAgo(trade.time, source.fetchedAt)}, ${formatUtc(trade.time)}`}
+                      >
                         {trade.tx === null ? (
                           tradeTime(trade.time, source.fetchedAt)
                         ) : (
@@ -131,24 +129,25 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                         )}
                       </td>
                       <td
+                        data-label="Side"
                         class={trade.side === 'buy' ? 'buy-text' : 'sell-text'}
                       >
                         {trade.side === 'buy' ? 'Buy' : 'Sell'}
                       </td>
-                      <td class="n">
-                        {trade.usd === null ? DASH : `$${fixed(trade.usd, 2)}`}
+                      <td class="n" data-label="Size USD">
+                        {trade.usd === null ? DASH : fixed(trade.usd, 2)}
                       </td>
-                      <td class="n">
+                      <td class="n wide-col" data-label="Size tokens">
                         {trade.tokens === null
                           ? DASH
                           : fixed(trade.tokens, places)}
                       </td>
-                      <td class="n">
+                      <td class="n" data-label="Price">
                         {trade.priceUsd === null
                           ? DASH
                           : tradePrice(trade.priceUsd)}
                       </td>
-                      <td>
+                      <td data-label="Wallet">
                         <Wallet address={trade.wallet} />
                       </td>
                     </tr>
@@ -228,7 +227,7 @@ function HoldersPanel(props: {
       {list ? (
         <>
           <div class="table-scroll">
-            <table class="data">
+            <table class="data stack">
               <thead>
                 <tr>
                   <th scope="col">#</th>
@@ -239,8 +238,8 @@ function HoldersPanel(props: {
               <tbody>
                 {list.rows.map((row) => (
                   <tr key={row.address}>
-                    <td>{row.rank}</td>
-                    <td>
+                    <td data-label="#">{row.rank}</td>
+                    <td data-label="Wallet">
                       <Wallet address={row.address} />
                       {row.label !== null && (
                         <span
@@ -251,7 +250,7 @@ function HoldersPanel(props: {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Share of supply">
                       <span class="pressure">
                         <span
                           class="meter"
@@ -291,53 +290,45 @@ function HoldersPanel(props: {
   );
 }
 
-/** Trades load with the page. The holder history waits until its tab is first opened. */
-export function DetailTabs(props: {
+/** Trades load with the page. */
+export function TradesCard(props: {
   readonly mirror: Mirror;
   readonly fetchFn: typeof fetch;
 }) {
   const { mirror, fetchFn } = props;
-  const [tab, setTab] = useState<'trades' | 'holders'>('trades');
-  const [holdersOpened, setHoldersOpened] = useState(false);
   const pool = mirror.mainPool?.address ?? null;
   const [trades] = useRemote(
     pool === null ? null : `${mirror.mint}/${pool}`,
     () => getTrades(fetchFn, mirror.mint, pool ?? ''),
   );
-  const [trend] = useRemote(holdersOpened ? mirror.mint : null, () =>
+  return (
+    <section class="card tabs-card trades-card" aria-labelledby="trades-h">
+      <h2 id="trades-h">Trades</h2>
+      {pool === null ? (
+        <p class="muted">This token has no pool to list trades for.</p>
+      ) : (
+        <TradesPanel remote={trades} />
+      )}
+    </section>
+  );
+}
+
+/** The holder history waits until the Trading view is first shown. */
+export function HoldersCard(props: {
+  readonly mirror: Mirror;
+  readonly fetchFn: typeof fetch;
+  readonly shown: boolean;
+}) {
+  const { mirror, fetchFn, shown } = props;
+  const opened = useRef(false);
+  opened.current ||= shown;
+  const [trend] = useRemote(opened.current ? mirror.mint : null, () =>
     getHolderTrend(fetchFn, mirror.mint),
   );
-  const choose = (next: 'trades' | 'holders') => () => {
-    setTab(next);
-    if (next === 'holders') setHoldersOpened(true);
-  };
   return (
-    <section class="card tabs-card" aria-label="Trades and holders">
-      <div class="seg" role="tablist">
-        {(['trades', 'holders'] as const).map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            class={tab === id ? 'on' : undefined}
-            aria-selected={tab === id}
-            onClick={choose(id)}
-          >
-            {id === 'trades' ? 'Trades' : 'Holders'}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
-        {tab === 'trades' ? (
-          pool === null ? (
-            <p class="muted">This token has no pool to list trades for.</p>
-          ) : (
-            <TradesPanel remote={trades} />
-          )
-        ) : (
-          <HoldersPanel list={mirror.holders} trend={trend} />
-        )}
-      </div>
+    <section class="card tabs-card holders-card" aria-labelledby="holders-h">
+      <h2 id="holders-h">Holders</h2>
+      <HoldersPanel list={mirror.holders} trend={trend} />
     </section>
   );
 }
@@ -433,12 +424,26 @@ function SafetyFigure({ figure }: { readonly figure: Figure }) {
   );
 }
 
-export function SafetyCard({ mirror }: { readonly mirror: Mirror }) {
+/** The whole-token market rows that share the safety card, with their sources. */
+export interface MarketRows {
+  readonly cells: ComponentChildren;
+  readonly sources: readonly { label: string; source: Source }[];
+  readonly empty: boolean;
+}
+
+export function SafetyCard({
+  mirror,
+  market,
+}: {
+  readonly mirror: Mirror;
+  readonly market?: MarketRows;
+}) {
   const { safety } = mirror;
   const figures = mirror.figures.filter((f) =>
     SAFETY_FIGURE_IDS.includes(f.id),
   );
-  if (safety === undefined && figures.length === 0) return null;
+  const lead = market !== undefined && !market.empty;
+  if (safety === undefined && figures.length === 0 && !lead) return null;
   const neither =
     safety?.mintAuthority.state === 'unknown' &&
     safety.freezeAuthority.state === 'unknown';
@@ -447,7 +452,7 @@ export function SafetyCard({ mirror }: { readonly mirror: Mirror }) {
   const known = figures.length > 0 || authoritiesKnown;
   return (
     <section class="card safety-card" aria-labelledby="safety-h">
-      <h2 id="safety-h">Safety</h2>
+      <h2 id="safety-h">{lead ? 'Token and safety' : 'Safety'}</h2>
       {known && (
         <p class="safety-read">
           {flags.length === 0 ? (
@@ -460,7 +465,8 @@ export function SafetyCard({ mirror }: { readonly mirror: Mirror }) {
           {flags.length > 0 && <span>{flags.join('. ')}.</span>}
         </p>
       )}
-      <dl class="pool-facts">
+      <dl class="pool-facts grid">
+        {lead && market.cells}
         {figures.map((figure) => (
           <SafetyFigure key={figure.id} figure={figure} />
         ))}
@@ -497,6 +503,7 @@ export function SafetyCard({ mirror }: { readonly mirror: Mirror }) {
               ? []
               : [{ label: 'Safety', source: safety.source }]),
             ...figures.map((f) => ({ label: f.label, source: f.source })),
+            ...(lead ? market.sources : []),
           ]}
         />
       </p>
@@ -512,20 +519,50 @@ function host(url: string): string {
   }
 }
 
+const ICON_PATHS: Readonly<Record<string, string>> = {
+  web: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0c2.5 2.4 3.8 5.4 3.8 9s-1.3 6.6-3.8 9m0-18C9.5 5.4 8.2 8.4 8.2 12s1.3 6.6 3.8 9M3 12h18',
+  x: 'M4 4l16 16M20 4L4 20',
+  telegram: 'M21 4 3 11l5 2 2 6 3-4 5 4 3-15ZM8 13l9-6',
+  discord:
+    'M8 7c1.3-.6 2.6-.9 4-.9s2.7.3 4 .9c1.7 2.6 2.4 5 2.3 8.2-1.1.8-2.2 1.3-3.3 1.6l-.8-1.4c-.9.3-2.5.3-3.4 0l-.8 1.4c-1.1-.3-2.2-.8-3.3-1.6C5.6 12 6.3 9.6 8 7ZM9 13h.01M15 13h.01',
+};
+
+/** Links as icons, so a token with several still takes one row of the header. */
 export function SocialLinks({ links }: { readonly links: Links | undefined }) {
   if (links === undefined) return null;
   const items = [
-    ...links.websites.map((url) => [host(url), url] as const),
-    ...(links.twitter === null ? [] : [['X', links.twitter] as const]),
-    ...(links.telegram === null ? [] : [['Telegram', links.telegram] as const]),
-    ...(links.discord === null ? [] : [['Discord', links.discord] as const]),
+    ...links.websites.map((url) => ['web', host(url), url] as const),
+    ...(links.twitter === null ? [] : [['x', 'X', links.twitter] as const]),
+    ...(links.telegram === null
+      ? []
+      : [['telegram', 'Telegram', links.telegram] as const]),
+    ...(links.discord === null
+      ? []
+      : [['discord', 'Discord', links.discord] as const]),
   ];
   if (items.length === 0) return null;
   return (
-    <p class="chips links">
-      {items.map(([label, url]) => (
-        <a key={url} class="chip" href={url} target="_blank" rel="noreferrer">
-          {label} &#8599;
+    <p class="icon-links">
+      {items.map(([kind, label, url]) => (
+        <a
+          key={url}
+          class="icon-link"
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={label}
+          title={label}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d={ICON_PATHS[kind] ?? ''}
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
         </a>
       ))}
     </p>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatFetched } from '../shared/cohort-wording';
-import { ageText, type LaunchList } from '../shared/launches';
+import { ageText, isNewToday, type LaunchList } from '../shared/launches';
 import { dexName, formatFigure } from '../shared/format';
 import { Change, SourcesMark } from './ui';
 
@@ -79,7 +79,11 @@ export function LaunchesView({
                   {launch.changeH24Pct !== null && (
                     <span>
                       <Change value={launch.changeH24Pct} />{' '}
-                      <span class="muted">24h</span>
+                      <span class="muted">
+                        {isNewToday(launch.createdAt, at)
+                          ? 'since launch'
+                          : '24h'}
+                      </span>
                     </span>
                   )}
                 </span>

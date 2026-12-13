@@ -21,10 +21,21 @@ import {
   lastFired,
   fittedAxis,
   percentFrom,
+  ruleLevel,
+  seededLabel,
+  showsLine,
   visibleSeeded,
 } from '../shared/watch-series';
 import { addWatch, ApiError, runWatch, type WatchData } from './api';
-import { Async, FigureValue, message, SourcesMark, type Remote } from './ui';
+import {
+  Async,
+  FigureValue,
+  message,
+  PHONE,
+  SourcesMark,
+  useMedia,
+  type Remote,
+} from './ui';
 
 type SeriesKey = 'holders' | 'liquidity' | 'top10';
 
@@ -302,7 +313,7 @@ function Rules(props: {
             value === null || value === undefined
               ? 0
               : Math.min(1, Math.max(0, value / rule.threshold));
-          const level = fired || near >= 1 ? 'bad' : near >= 0.5 ? 'warn' : '';
+          const level = ruleLevel(fired, near);
           return (
             <li key={kind} class={fired ? 'fired' : ''}>
               <span>{RULE_TEXT[kind]}</span>
@@ -381,10 +392,14 @@ const CHART = {
   bottom: 40,
 };
 
+/** One chart per series, side by side while each keeps this width, with this gap between them. */
+const CHART_MIN_W = 200;
+const CHART_GAP = 12;
+
 /** Narrow cards get a shorter axis margin and a squarer plot, and the chart is drawn at its real width so its text stays readable. */
 const chartBox = (w: number) => ({
   left: w < 520 ? 52 : 68,
-  h: Math.max(220, Math.round(w * 0.425)),
+  h: Math.max(180, Math.round(w * 0.425)),
 });
 
 const percentLabel = (value: number) =>
@@ -450,16 +465,18 @@ function HistoryChart(props: {
     );
   const { top, bottom, right } = CHART;
   const { left, h } = chartBox(w);
-  const lines = shown.filter(
-    (key) => rows.filter((row) => figureOf(row, key) !== undefined).length > 1,
+  const plotH = h - top - bottom;
+  const drawn = shown.slice(0, 1);
+  const readings = rows.filter(
+    (row) => figureOf(row, drawn[0] ?? 'holders') !== undefined,
+  ).length;
+  const [label = ''] = drawn.map(
+    (key) => SERIES.find((s) => s.key === key)?.label ?? key,
   );
-  // A series with one reading has no line to draw, so its value is shown in its chip.
-  const drawn = (lines.length > 0 ? lines : shown).slice(0, 3);
   const changes = new Map(drawn.map((key) => [key, seriesChanges(rows, key)]));
   const scale = fittedAxis(
     [...changes.values()].flatMap((list) => list.flatMap((n) => n ?? [])),
   );
-  const plotH = h - top - bottom;
   const x = (i: number) =>
     left + (i * (w - left - right)) / Math.max(1, rows.length - 1);
   const yOf = (percent: number) =>
@@ -478,8 +495,6 @@ function HistoryChart(props: {
     const last = run.at(-1)?.split(',')[0] ?? '0';
     return `${run.join(' ')} ${last},${String(h - bottom)} ${first},${String(h - bottom)}`;
   };
-  const lastKnown = known.at(-1);
-  const holdersOn = drawn.includes('holders');
   const every = Math.ceil(
     rows.length / Math.max(2, Math.floor((w - left - right) / 80)),
   );
@@ -491,6 +506,10 @@ function HistoryChart(props: {
     'seeded' in row && row.seeded && known.some((k) => !k.seeded) ? [i] : [],
   );
   const lastSeeded = seededRuns.at(-1);
+  const bandWidth =
+    lastSeeded === undefined
+      ? 0
+      : Math.min(w - right, x(lastSeeded) + step / 2) - left;
   const at = (event: PointerEvent) => {
     const box = (event.currentTarget as SVGElement).getBoundingClientRect();
     const px = ((event.clientX - box.left) / box.width) * w;
@@ -505,8 +524,7 @@ function HistoryChart(props: {
       viewBox={`0 0 ${String(w)} ${String(h)}`}
       role="img"
       tabIndex={0}
-      aria-label={`${drawn.map((key) => SERIES.find((s) => s.key === key)?.label ?? key).join(', ')} by day`}
-      aria-describedby="history-readout"
+      aria-label={`${label} by day`}
       onPointerMove={(event) => {
         onActive(at(event));
       }}
@@ -531,14 +549,27 @@ function HistoryChart(props: {
         </linearGradient>
       </defs>
       {seededRuns.length > 0 && lastSeeded !== undefined && (
-        <rect
-          class="seeded-band"
-          x={left}
-          y={top}
-          width={Math.min(w - right, x(lastSeeded) + step / 2) - left}
-          height={plotH}
-        />
+        <g>
+          <rect
+            class="seeded-band"
+            x={left}
+            y={top}
+            width={bandWidth}
+            height={plotH}
+          />
+          <text class="seeded-label" x={left + 6} y={top + 14}>
+            {seededLabel(bandWidth)}
+          </text>
+        </g>
       )}
+      <text
+        class="chart-title"
+        x={w - right - 6}
+        y={top + 14}
+        text-anchor="end"
+      >
+        {label}
+      </text>
       {scale.ticks.map((tick) => (
         <line
           key={tick}
@@ -592,7 +623,7 @@ function HistoryChart(props: {
       })}
       {drawn.flatMap((key) =>
         runs(key)
-          .filter((run) => run.length > 1)
+          .filter((run) => run.length > 1 && showsLine(readings))
           .map((run) => (
             <g key={`${key}${run[0] ?? ''}`}>
               {key === 'holders' && (
@@ -621,7 +652,7 @@ function HistoryChart(props: {
               }
               cx={x(i)}
               cy={y(key, i)}
-              r={flag ? 5.5 : key === 'holders' ? 4 : 3}
+              r={flag ? 5.5 : key === 'holders' || !showsLine(readings) ? 4 : 3}
             >
               <title>
                 {formatDate(row.day)}: {formatFigure(figure)}
@@ -648,20 +679,6 @@ function HistoryChart(props: {
             );
           })}
         </g>
-      )}
-      {drawn.length === 1 && holdersOn && lastKnown && active === null && (
-        <text
-          class="last-label"
-          x={x(rows.indexOf(lastKnown))}
-          y={y('holders', rows.indexOf(lastKnown)) - 12}
-          text-anchor="end"
-        >
-          {lastKnown.holders.value.toLocaleString('en-US')} on{' '}
-          {formatDate(lastKnown.day)},{' '}
-          {lastKnown.seeded
-            ? 'daily chart'
-            : `${lastKnown.holders.source.fetchedAt.slice(11, 16)} UTC`}
-        </text>
       )}
       {dated.map(({ day, i }) => (
         <text
@@ -726,8 +743,8 @@ const changeText = (key: SeriesKey, now: number, before: number): string =>
 /** A point's own reading time, so a snapshot is not mistaken for the live figures beside the chart. */
 const takenAt = (point: HistoryPoint): string =>
   point.seeded
-    ? `${shortDate(point.day)}, daily chart`
-    : `${shortDate(point.day)} at ${point.holders.source.fetchedAt.slice(11, 16)} UTC`;
+    ? `Snapshot ${shortDate(point.day)}, daily chart`
+    : `Snapshot ${shortDate(point.day)} at ${point.holders.source.fetchedAt.slice(11, 16)} UTC`;
 
 /** The move of a series on a day since its previous reading, with the day it is measured against. */
 function sinceText(
@@ -797,58 +814,6 @@ function SeriesChips(props: {
   );
 }
 
-/** Every series for the hovered day, each value with its CoinGecko source, and the alerts of that day. */
-function Readout(props: {
-  readonly row: Row | undefined;
-  readonly marks: readonly Mark[];
-  readonly hovered: boolean;
-  readonly points: readonly HistoryPoint[];
-}) {
-  const { row, marks, hovered, points } = props;
-  if (row === undefined) return <div id="history-readout" class="readout" />;
-  return (
-    <div id="history-readout" class="readout" aria-live="polite">
-      <strong>{formatDate(row.day)}</strong>
-      <span class="muted small">{hovered ? '' : 'Latest day'}</span>
-      {'missing' in row ? (
-        <span class="muted">no data for this day</span>
-      ) : (
-        <>
-          {SERIES.flatMap(({ key, label }) => {
-            const figure = row[key];
-            return figure === undefined
-              ? []
-              : [
-                  <span key={key} class="readout-item">
-                    <span class={`swatch-line ${key}`} aria-hidden="true" />
-                    {label} <FigureValue figure={figure} />
-                    <span class="muted small">
-                      {sinceText(points, key, row.day)}
-                    </span>
-                  </span>,
-                ];
-          })}
-          <span class="tag">
-            {row.seeded
-              ? 'seeded day, daily chart'
-              : `snapshot at ${row.holders.source.fetchedAt.slice(11, 16)} UTC`}
-          </span>
-        </>
-      )}
-      {marks
-        .filter((mark) => mark.day === row.day)
-        .map((mark) => (
-          <span
-            key={mark.kind + mark.text}
-            class={`readout-alert alert-${mark.kind}`}
-          >
-            {mark.kind === 'live' ? 'Live' : 'Replay'}: {mark.text}
-          </span>
-        ))}
-    </div>
-  );
-}
-
 function HolderHistory({
   points,
   flagged,
@@ -862,13 +827,13 @@ function HolderHistory({
   const [hidden, setHidden] = useState<readonly SeriesKey[]>([]);
   const [hover, setHover] = useState<number | null>(null);
   const [width, setWidth] = useState(CHART.w);
+  const phone = useMedia(PHONE);
   const box = useRef<HTMLDivElement>(null);
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   const present = SERIES.filter(({ key }) =>
     known.some((point) => point[key] !== undefined),
   ).map(({ key }) => key);
   const shown = present.filter((key) => !hidden.includes(key));
-  const lastKnown = known.at(-1);
   const drawable = present.some(
     (key) => known.filter((point) => point[key] !== undefined).length > 1,
   );
@@ -886,14 +851,18 @@ function HolderHistory({
       watcher.disconnect();
     };
   }, [drawable]);
-  const index = hover ?? (lastKnown ? rows.indexOf(lastKnown) : -1);
+  const columns = Math.max(
+    1,
+    Math.min(shown.length, Math.floor(width / CHART_MIN_W)),
+  );
+  const cellW = Math.floor((width - CHART_GAP * (columns - 1)) / columns);
   return (
     <>
       <h3>History by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
       <p class="muted small">
-        Each line is drawn as percent change from its first value, on one axis
-        fitted to the data. Every figure is a snapshot with its time. The
-        read-out and the table hold the values.
+        Each chart is percent change from its own first value, on its own axis.
+        The chips hold the latest values and the table every day. CG after a
+        figure opens the CoinGecko call and time behind it.
       </p>
       <SeriesChips
         known={known}
@@ -907,22 +876,24 @@ function HolderHistory({
       {drawable ? (
         <>
           <div class="chart-scroll" ref={box}>
-            <HistoryChart
-              rows={rows}
-              w={width}
-              flagged={flagged}
-              marks={marks}
-              shown={shown}
-              active={hover}
-              onActive={setHover}
-            />
+            <div
+              class="chart-row"
+              style={{ gridTemplateColumns: `repeat(${String(columns)}, 1fr)` }}
+            >
+              {shown.map((key) => (
+                <HistoryChart
+                  key={key}
+                  rows={rows}
+                  w={cellW}
+                  flagged={flagged}
+                  marks={marks}
+                  shown={[key]}
+                  active={hover}
+                  onActive={setHover}
+                />
+              ))}
+            </div>
           </div>
-          <Readout
-            row={rows[index]}
-            marks={marks}
-            hovered={hover !== null}
-            points={known}
-          />
           <Legend rows={rows} flagged={flagged} marks={marks} />
         </>
       ) : (
@@ -936,7 +907,7 @@ function HolderHistory({
           hold holder counts only.
         </p>
       )}
-      <details class="daily" open>
+      <details class="daily" open={!phone}>
         <summary>Daily values</summary>
         <div class="history-head" aria-hidden="true">
           <span>Day</span>

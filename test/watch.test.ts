@@ -68,6 +68,38 @@ const post = (path: string, body?: unknown): Request =>
   });
 
 describe('fetchSnapshot', () => {
+  it('leaves an implausible pool out of the totals and takes the main pool by volume, as the header does', async () => {
+    const add = (body: unknown) => {
+      const pools = structuredClone(body) as {
+        data: { attributes: Record<string, unknown> }[];
+      };
+      const first = pools.data[0];
+      if (!first) throw new Error('fixture has no pool');
+      const odd = structuredClone(first);
+      Object.assign(odd.attributes, {
+        address: 'InflatedPool',
+        reserve_in_usd: '900000000',
+        volume_usd: { h24: '99' },
+        transactions: { h24: { buys: 1, sells: 0 } },
+      });
+      pools.data.unshift(odd);
+      return pools;
+    };
+    const base = await fetchSnapshot(
+      { CG_API_KEY: 'k' },
+      PUMP,
+      fixtureFetch().fetchFn,
+    );
+    const spoofed = await fetchSnapshot(
+      { CG_API_KEY: 'k' },
+      PUMP,
+      fixtureFetch({ pools: add }).fetchFn,
+    );
+    expect(spoofed.liquidityUsd).toBe(base.liquidityUsd);
+    expect(spoofed.volume24hUsd).toBe(base.volume24hUsd);
+    expect(spoofed.fdvUsd).toBe(base.fdvUsd);
+  });
+
   it('reads liquidity, volume, fdv, holders and top 10 from the fixtures', async () => {
     const { fetchFn } = fixtureFetch();
     const snapshot = await fetchSnapshot({ CG_API_KEY: 'k' }, PUMP, fetchFn);
@@ -222,7 +254,7 @@ describe('POST /api/watch', () => {
     expect(response?.status).toBe(409);
   });
 
-  it('returns null for other paths and 404 for unwatched reads', async () => {
+  it('returns null for other paths and a plain null, not a 404, for unwatched reads', async () => {
     const env = makeEnv();
     expect(
       await handleWatch(new Request('https://x/api/other'), env),
@@ -231,7 +263,8 @@ describe('POST /api/watch', () => {
       new Request(`https://x/api/watch?mint=${PUMP}`),
       env,
     );
-    expect(response?.status).toBe(404);
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toBeNull();
   });
 });
 

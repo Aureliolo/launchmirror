@@ -386,7 +386,11 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     const swapped = nearest.map((r) => ({
       ...r,
       relationships: {
-        base_token: { data: { id: tokenId + 'x' } },
+        base_token: {
+          data: {
+            id: `${r.attributes.address}x`,
+          },
+        },
         quote_token: { data: { id: sol } },
       },
     }));
@@ -428,6 +432,82 @@ describe.each(TOKENS)('buildCohort for $dex', (token) => {
     expect(enough.peers.value).toBe(3);
     expect(enough.launched.value).toBe(few.launched.value + 1);
     expect(enough.ranks.every((r) => r.outOf === 4)).toBe(true);
+  });
+});
+
+describe('peer set', () => {
+  const [token] = TOKENS as unknown as [Token];
+  const nearest = () => {
+    const own0 = Date.parse(ownAttributes(token).pool_created_at);
+    return [...token.rows]
+      .sort(
+        (x, y) =>
+          Math.abs(Date.parse(x.attributes.pool_created_at) - own0) -
+          Math.abs(Date.parse(y.attributes.pool_created_at) - own0),
+      )
+      .slice(0, 12)
+      .map(idle);
+  };
+  const ofToken = (row: Row, id: string) => ({
+    ...row,
+    relationships: {
+      base_token: { data: { id } },
+      quote_token: { data: { id: 'solana_quote' } },
+    },
+  });
+
+  it('counts a token once, by its biggest pool, and says how many pools it dropped', async () => {
+    const rows = nearest();
+    const [a, b, c] = rows
+      .slice(0, 3)
+      .map((r, i) =>
+        ofToken(busy(r, `dup${String(i)}`.padEnd(40, 'x')), 'solana_same'),
+      ) as unknown as [Row, Row, Row];
+    const bigger = {
+      ...b,
+      attributes: { ...b.attributes, volume_usd: { h24: '9999999' } },
+    };
+    const result = await run(token, [[...rows, a, bigger, c]]);
+    expect(result.duplicates).toBe(2);
+    const without = await run(token, [rows]);
+    expect(result.launched.value).toBe(without.launched.value + 1);
+    const alone = await run(token, [[...rows, bigger]]);
+    expect(alone.duplicates).toBe(0);
+    expect(alone.launched.value).toBe(result.launched.value);
+  });
+  it('widens the window once when fewer than five pools traded, and says it did', async () => {
+    const own = ownAttributes(token);
+    const at = (minutes: number, i: number): Row =>
+      busy(
+        {
+          attributes: {
+            ...own,
+            pool_created_at: new Date(
+              Date.parse(own.pool_created_at) + minutes * MINUTE_MS,
+            ).toISOString(),
+          },
+        },
+        `wide${String(i)}`.padEnd(40, 'x'),
+      );
+    const crowd = Array.from({ length: PAGE_SIZE }, (_, i) =>
+      i < 2 ? at(i / 2, i) : idle(at(i / 2, i)),
+    );
+    const far = [1, 2, 3, 4, 5, 6].map((i) => at(30 + i * 3, i + 40));
+    const narrow = await run(token, [crowd]);
+    expect(narrow.widenedFrom).toBeNull();
+    const widened = await run(token, [crowd, far]);
+    expect(widened.widenedFrom).toBe(narrow.halfMinutes);
+    expect(widened.halfMinutes).toBeGreaterThan(narrow.halfMinutes);
+    expect(widened.peers.value).toBeGreaterThan(narrow.peers.value);
+    const asked = await buildCohort(
+      freshEnv(),
+      addressOf(token),
+      server(token, [crowd, far]).fetchFn,
+      () => nowOf(token),
+      narrow.halfMinutes,
+    );
+    expect(asked.widenedFrom).toBeNull();
+    expect(asked.halfMinutes).toBe(narrow.halfMinutes);
   });
 });
 

@@ -91,16 +91,6 @@ export function VerifyStart(props: { readonly example: string }) {
         Paste the signature the team posts with its update to see who signed it
         and whether the posted text is the text they signed.
       </p>
-      <p>
-        <a class="button" href={props.example}>
-          See a devnet example
-        </a>
-      </p>
-      <p class="muted">
-        The example is a devnet test token signed by its own update authority.
-        Devnet is Solana's practice network, so the update holds one on-chain
-        figure, its total supply, rather than CoinGecko figures.
-      </p>
       <form
         class="verify-form"
         method="get"
@@ -137,6 +127,12 @@ export function VerifyStart(props: { readonly example: string }) {
           Paste a transaction signature first.
         </p>
       )}
+      <p class="muted">
+        No signature to hand? <a href={props.example}>See a devnet example</a>.
+        It is a devnet test token signed by its own update authority. Devnet is
+        Solana's practice network, so the update holds one on-chain figure, its
+        total supply, rather than CoinGecko figures.
+      </p>
     </section>
   );
 }

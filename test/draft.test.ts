@@ -140,8 +140,8 @@ describe('draftFromTemplate and render', () => {
     const { draft, ledger, rendered } = withRanks(many);
     const comparisons = rendered.lines.filter((l) => l.startsWith('We rank'));
     expect(comparisons).toEqual([
-      'We rank #1 of 39 for 24h volume among pump.fun pools launched within a minute either side of ours that traded at least $1,000 in the last day.',
-      'We rank #2 of 39 for liquidity among pump.fun pools launched within a minute either side of ours that traded at least $1,000 in the last day.',
+      'We rank #1 of 39 for 24h volume among pump.fun pools launched within a minute either side of ours that traded at least $1,000 in the last day (our peers).',
+      'We rank #2 of 39 for liquidity among peers.',
     ]);
     expect(rendered.body).not.toContain('Only');
     expect(verifyNumbers(rendered.body, ledger, draft.literals)).toEqual([]);
@@ -204,7 +204,7 @@ describe('draftFromTemplate and render', () => {
     for (const f of [peers, volume, own]) ledger.add(f);
     const { body } = render(draft, ledger);
     expect(body).toContain(
-      'for 24h volume among pump.fun pools launched within a minute either side of ours that traded at least $1,000 in the last day: $783, while most peers had no trades in the last day.',
+      'for 24h volume among pump.fun pools launched within a minute either side of ours that traded at least $1,000 in the last day (our peers): $783, while most peers had no trades in the last day.',
     );
     expect(body).not.toContain('median');
   });

@@ -70,6 +70,18 @@ export async function storeSnapshotMeta(
   );
 }
 
+/** Brings the home log's logo for a watched token in line with the one the token page just showed. */
+export async function syncMetaImage(
+  env: LabelEnv,
+  mint: string,
+  image: string | null,
+): Promise<void> {
+  if (image === null) return;
+  const meta = await env.WATCH.get<TokenMeta>(metaKey(mint), 'json');
+  if (meta === null || meta.image === image) return;
+  await env.WATCH.put(metaKey(mint), JSON.stringify({ ...meta, image }));
+}
+
 /**
  * Gives each row its token's name, ticker and logo from the kept labels.
  * An offensive name leaves the row with the short mint only.

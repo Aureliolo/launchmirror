@@ -301,9 +301,9 @@ describe('the overlaid chart', () => {
     expect(chart?.querySelectorAll('path.line.ours')).toHaveLength(1);
     const legend = [...el.querySelectorAll('.legend li')].map(text);
     expect(
-      legend.map((l) => l.replace(/[+-][\d.]+% over the chart$/, '')),
+      legend.map((l) => l.replace(/[+-][\d.]+% since the first candle$/, '')),
     ).toEqual(['Sailor', 'Big', 'Fresh', 'Mid']);
-    expect(legend[1]).toContain('-60.0% over the chart');
+    expect(legend[1]).toContain('-60.0% since the first candle');
     expect(legend[1]).not.toContain('-2.5%');
     expect(chart?.querySelectorAll('text.axis').length).toBeGreaterThan(5);
   });

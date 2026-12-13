@@ -115,9 +115,16 @@ function strongest(input: DraftInput): Figure[] {
     .slice(0, MAX_COMPARISONS);
 }
 
-function comparison(f: Figure, input: DraftInput, peerName: string): string {
+function comparison(
+  f: Figure,
+  input: DraftInput,
+  peerName: string,
+  first: boolean,
+): string {
   const { window } = input;
-  const basis = `among ${peerName} pools${window ? ` launched ${windowPhrase(window.from, window.to)} ours` : ''} that traded ${LIVE_FLOOR} in the last day`;
+  const basis = first
+    ? `among ${peerName} pools${window ? ` launched ${windowPhrase(window.from, window.to)} ours` : ''} that traded ${LIVE_FLOOR} in the last day (our peers)`
+    : 'among peers';
   const own = input.owns?.[f.id];
   const median = input.medians?.[f.id];
   const detail = !own
@@ -132,7 +139,9 @@ function comparison(f: Figure, input: DraftInput, peerName: string): string {
 
 function cohortLines(input: DraftInput, peerName: string): string[] {
   if (!input.peers || input.peers.value === 0) return [];
-  return strongest(input).map((f) => comparison(f, input, peerName));
+  return strongest(input).map((f, i) =>
+    comparison(f, input, peerName, i === 0),
+  );
 }
 
 export function draftFromTemplate(input: DraftInput): Draft {

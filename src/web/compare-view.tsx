@@ -3,9 +3,11 @@ import type { Figure, Source } from '../shared/evidence';
 import {
   fdvBelowLiquidity,
   hourTicks,
+  linearPercentAxis,
+  logPercentAxis,
   MAX_COMPARED,
-  niceTicks,
   percentSeries,
+  ratioLog,
   placeLabels,
   type ComparePool,
   type CompareResult,
@@ -375,6 +377,9 @@ function Swapper(props: {
   );
 }
 
+/** Spread of the lines, in percentage points, from which the overlay opens on a log scale. */
+const LOG_FROM = 300;
+
 const OV = { left: 56, right: 16, top: 14, bottom: 30 };
 
 function Overlay(props: {
@@ -384,6 +389,7 @@ function Overlay(props: {
 }) {
   const { data, columns, mirror } = props;
   const [at, setAt] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<'linear' | 'log' | null>(null);
   const { ref, width: boxWidth } = useWidth();
   const boxHeight = boxWidth < 520 ? 280 : 360;
   const all = columns.flatMap((pool, i) => {
@@ -411,14 +417,19 @@ function Overlay(props: {
   const values = lines.flatMap((l) => l.points.map(([, v]) => v));
   const note = (address: string) =>
     all.find((l) => l.pool.address === address && !lines.includes(l))?.off;
-  const ticks = niceTicks(Math.min(...values, 0), Math.max(...values, 0));
-  const [lo = 0, hi = 1] = [ticks[0], ticks[ticks.length - 1]];
+  const [low, high] = [Math.min(...values, 0), Math.max(...values, 0)];
+  const scale = chosen ?? (high - low > LOG_FROM ? 'log' : 'linear');
+  const { lo, hi, ticks } = (
+    scale === 'log' ? logPercentAxis : linearPercentAxis
+  )(low, high);
+  const warp = scale === 'log' ? ratioLog : (v: number) => v;
   const [w, h] = [
     boxWidth - OV.left - OV.right,
     boxHeight - OV.top - OV.bottom,
   ];
   const x = (t: number) => OV.left + ((t - t0) / (t1 - t0)) * w;
-  const y = (v: number) => OV.top + (1 - (v - lo) / (hi - lo)) * h;
+  const y = (v: number) =>
+    OV.top + (1 - (warp(v) - warp(lo)) / (warp(hi) - warp(lo))) * h;
   const clamp = (t: number) => Math.min(t1, Math.max(t0, t));
   const valueAt = (points: readonly (readonly [number, number])[], t: number) =>
     points.reduce<readonly [number, number] | undefined>(
@@ -468,12 +479,27 @@ function Overlay(props: {
               <span class="muted">
                 {line === undefined
                   ? 'no chart'
-                  : `${signed(line.points[line.points.length - 1]?.[1] ?? 0)} over the chart${skipped ? `, ${skipped}` : ''}`}
+                  : `${signed(line.points[line.points.length - 1]?.[1] ?? 0)} since the first candle${skipped ? `, ${skipped}` : ''}`}
               </span>
             </li>
           );
         })}
       </ul>
+      <div class="seg" role="group" aria-label="Chart scale">
+        {(['linear', 'log'] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            class={s === scale ? 'on' : ''}
+            aria-pressed={s === scale}
+            onClick={() => {
+              setChosen(s);
+            }}
+          >
+            {s === 'log' ? 'Log scale' : 'Linear'}
+          </button>
+        ))}
+      </div>
       <svg
         class="cmp-chart"
         viewBox={`0 0 ${String(boxWidth)} ${String(boxHeight)}`}
@@ -500,7 +526,7 @@ function Overlay(props: {
             />
             <text class="axis" x={OV.left - 8} y={y(v) + 4} text-anchor="end">
               {v > 0 ? '+' : ''}
-              {v}%
+              {v.toLocaleString('en-US')}%
             </text>
           </g>
         ))}

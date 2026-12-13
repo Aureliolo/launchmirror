@@ -1,16 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { plotHeight, rangesFor } from '../../src/web/price-chart';
+import {
+  plotHeight,
+  rangesFor,
+  volumeBarHeight,
+} from '../../src/web/price-chart';
 
 describe('chart box minimum height', () => {
   it('fits the smallest chart at every width, so the drawing never spills over the legend', () => {
     const css = readFileSync('src/web/style.css', 'utf8');
-    const smallest = 12 + 160 + 12 + 18 + 110 + 40;
-    const rems = [
+    const smallest = (volume: number) => 12 + 160 + 12 + 18 + volume + 40;
+    const rules = [
       ...css.matchAll(/\.chart-box\s*\{[^}]*min-height:\s*([\d.]+)rem/g),
-    ].map((m) => Number(m[1]) * 16);
-    expect(rems.length).toBeGreaterThan(0);
-    for (const px of rems) expect(px).toBeGreaterThanOrEqual(smallest);
+    ];
+    expect(rules.length).toBeGreaterThan(0);
+    for (const m of rules) {
+      const media = css.lastIndexOf('@media', m.index);
+      const short = css.slice(media, m.index).includes('max-height');
+      expect(Number(m[1]) * 16).toBeGreaterThanOrEqual(
+        smallest(short ? volumeBarHeight(300) : volumeBarHeight(0)),
+      );
+    }
   });
 });
 
@@ -50,5 +60,16 @@ describe('plotHeight', () => {
 
   it('never goes below a readable plot', () => {
     expect(plotHeight(1000, 100, 72)).toBe(160);
+  });
+});
+
+describe('volumeBarHeight', () => {
+  it('keeps full bars when the box is unmeasured or tall', () => {
+    expect(volumeBarHeight(0)).toBe(110);
+    expect(volumeBarHeight(520)).toBe(110);
+  });
+
+  it('shortens the bars in a short box so the legend stays clear of the plot', () => {
+    expect(volumeBarHeight(297)).toBe(56);
   });
 });

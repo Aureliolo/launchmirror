@@ -1,6 +1,11 @@
 import { useState } from 'preact/hooks';
-import { shortMint, SNAPSHOT_TEXT, type ActivityRow } from '../shared/activity';
-import { formatUtc } from '../shared/cohort-wording';
+import {
+  groupRuns,
+  shortMint,
+  SNAPSHOT_TEXT,
+  type ActivityRow,
+} from '../shared/activity';
+import { formatUtcSeconds } from '../shared/cohort-wording';
 import { initial } from './launches-view';
 
 const isAlert = (row: ActivityRow): boolean => row.text !== SNAPSHOT_TEXT;
@@ -47,30 +52,52 @@ export function ActivityView({
             <p class="muted empty">No alerts among the latest events.</p>
           )}
           <ul class="activity">
-            {shown.map((row, index) => {
+            {groupRuns(shown).map((entry, index) => {
+              const [row] = entry.rows;
+              if (row === undefined) return null;
+              const when = (
+                <span class="muted when">{formatUtcSeconds(entry.at)}</span>
+              );
+              if (entry.rows.length > 1)
+                return (
+                  <li key={`${entry.at}${String(index)}`} class="run">
+                    {when}
+                    <span class="run-title">
+                      Snapshot of {String(entry.rows.length)} watched tokens
+                    </span>
+                    <span class="muted what run-tokens">
+                      {entry.rows
+                        .map((r) => r.name ?? shortMint(r.mint))
+                        .join(', ')}
+                    </span>
+                  </li>
+                );
               const label = row.name ?? shortMint(row.mint);
               return (
                 <li
                   key={`${row.at}${row.mint}${String(index)}`}
                   class={isAlert(row) ? 'alerted' : ''}
                 >
-                  <span class="muted when">{formatUtc(row.at)}</span>
-                  <a class="token" href={`/?mint=${row.mint}`}>
-                    {row.image === undefined ? (
-                      <span class="logo" aria-hidden="true">
-                        {row.name === undefined ? '' : initial(row.name)}
-                      </span>
-                    ) : (
-                      <img src={row.image} alt="" width="28" height="28" />
-                    )}
-                    <span class="token-name">{label}</span>
-                    {row.symbol !== undefined && (
-                      <span class="muted">{row.symbol}</span>
-                    )}
-                    {row.name !== undefined && (
-                      <code class="muted">{shortMint(row.mint)}</code>
-                    )}
-                  </a>
+                  {when}
+                  <span class="token-cell">
+                    <a class="token" href={`/?mint=${row.mint}`}>
+                      {row.image === undefined ? (
+                        <span class="logo" aria-hidden="true">
+                          {row.name === undefined ? '' : initial(row.name)}
+                        </span>
+                      ) : (
+                        <img src={row.image} alt="" width="28" height="28" />
+                      )}
+                      <span class="token-name">{label}</span>
+                    </a>
+                    {row.symbol !== undefined &&
+                      row.symbol.toLowerCase() !== row.name?.toLowerCase() && (
+                        <span class="muted">{row.symbol}</span>
+                      )}
+                  </span>
+                  <code class="muted mint">
+                    {row.name === undefined ? '' : shortMint(row.mint)}
+                  </code>
                   <span class="what">
                     {row.text}
                     {!isAlert(row) && (
@@ -79,13 +106,6 @@ export function ActivityView({
                       </span>
                     )}
                   </span>
-                  <a
-                    class="open"
-                    href={`/?mint=${row.mint}`}
-                    aria-label={`Open ${label}`}
-                  >
-                    Open token
-                  </a>
                 </li>
               );
             })}

@@ -303,24 +303,65 @@ describe('buildMirror', () => {
     expect(mirror.figures.length).toBeGreaterThan(5);
   });
 
-  it('picks the pool with the highest reserve', async () => {
+  const withExtraPool = async (extra: Record<string, unknown>) => {
     const pools = fixture(PUMP, 'pools') as {
       data: { attributes: Record<string, unknown> }[];
     };
     const first = pools.data[0];
     if (!first) throw new Error('fixture has no pool');
-    const rich = structuredClone(first);
-    rich.attributes['address'] = 'RichPool';
-    rich.attributes['reserve_in_usd'] = '999999';
-    pools.data.push(rich);
+    const added = structuredClone(first);
+    Object.assign(added.attributes, extra);
+    pools.data.push(added);
     const fetchFn = vi.fn((url: URL | string) => {
       const name = new URL(url).pathname.split('/').pop() ?? '';
       return Promise.resolve(
         Response.json(name === 'pools' ? pools : fixture(PUMP, name)),
       );
     });
-    const mirror = await buildMirror(makeEnv(), PUMP, asFetch(fetchFn));
-    expect(mirror.mainPool?.address).toBe('RichPool');
+    return {
+      base: await buildMirror(makeEnv(), PUMP, asFetch(fixtureFetch(PUMP))),
+      mirror: await buildMirror(makeEnv(), PUMP, asFetch(fetchFn)),
+    };
+  };
+
+  it('picks the pool with the most 24h volume, not the most liquidity', async () => {
+    const { mirror } = await withExtraPool({
+      address: 'BusyPool',
+      reserve_in_usd: '10',
+      volume_usd: { h24: '99999999' },
+    });
+    expect(mirror.mainPool?.address).toBe('BusyPool');
+  });
+
+  it('does not pick or count a pool whose liquidity is out of line with its volume and trades', async () => {
+    const { base, mirror } = await withExtraPool({
+      address: 'InflatedPool',
+      reserve_in_usd: '900000000',
+      volume_usd: { h24: '99' },
+      transactions: { h24: { buys: 1, sells: 0 } },
+    });
+    expect(mirror.mainPool?.address).toBe(base.mainPool?.address);
+    const total = (m: typeof mirror) =>
+      m.figures.find((f) => f.id === 'total_liquidity_usd');
+    expect(total(mirror)?.value).toBe(total(base)?.value);
+    expect(total(mirror)?.label).toContain('without 1 with implausible');
+  });
+
+  it('dates the token by its oldest pool and says when the list is cut', async () => {
+    const mirror = await buildMirror(
+      makeEnv(),
+      PUMP,
+      asFetch(fixtureFetch(PUMP)),
+    );
+    const oldest = (
+      fixture(PUMP, 'pools') as {
+        data: { attributes: { pool_created_at: string } }[];
+      }
+    ).data
+      .map((p) => Date.parse(p.attributes.pool_created_at))
+      .sort((a, b) => a - b)[0];
+    expect(Date.parse(mirror.createdAt ?? '')).toBe(oldest);
+    expect(mirror.createdAtIsFloor).toBe(false);
   });
 
   it('skips top holders when that endpoint fails with any status', async () => {

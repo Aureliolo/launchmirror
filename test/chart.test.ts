@@ -1,7 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { fitAxis, scaleSeries, supplyOf, toSeries } from '../src/shared/chart';
+import {
+  fitAxis,
+  rangeSummary,
+  scaleSeries,
+  supplyOf,
+  toSeries,
+} from '../src/shared/chart';
 import { ownFromMirror } from '../src/shared/cohort-align';
 import type { Figure } from '../src/shared/evidence';
+
+describe('rangeSummary', () => {
+  const series = toSeries(
+    {
+      points: [
+        [3600, 10],
+        [7200, 12],
+      ],
+      volumes: [1, 1],
+      ohlc: [
+        [10, 11, 9],
+        [10, 14, 8],
+      ],
+    },
+    7200,
+    3600,
+  );
+
+  it('reads low and high from the candle wicks, not only the closes', () => {
+    const s = rangeSummary(series, 7200, 3600);
+    expect([s.low, s.high]).toEqual([8, 14]);
+  });
+
+  it('flags a history shorter than the range and gives its real span', () => {
+    expect(rangeSummary(series, 604_800, 3600)).toMatchObject({
+      short: true,
+      spanSeconds: 3600,
+    });
+    expect(rangeSummary(series, 7200, 3600).short).toBe(false);
+  });
+});
 
 describe('toSeries', () => {
   const chart = {

@@ -3,7 +3,14 @@ import { formatFetched, formatUtc } from '../shared/cohort-wording';
 import { dexName } from '../shared/format';
 import type { Mirror, PoolRow, TradingWindow } from './api';
 import type { Figure } from '../shared/evidence';
-import { Change, FigureValue, formatValue, SourcesMark } from './ui';
+import {
+  Change,
+  FigureValue,
+  formatValue,
+  PHONE,
+  SourcesMark,
+  useMedia,
+} from './ui';
 import { useState } from 'preact/hooks';
 
 const DASH = '-';
@@ -26,7 +33,7 @@ const POOL_LABELS = [
   ['unique_traders_24h', 'Unique traders 24h'],
 ] as const;
 
-/** Pools shown before "Show more", deepest liquidity first. */
+/** Pools on one page of the pools table, deepest liquidity first. */
 export const POOLS_SHOWN = 8;
 
 /** The windows up to 6 hours that saw no trade at all, as one line. */
@@ -80,7 +87,7 @@ export function TradingCard({
         count wallets.
       </p>
       <div class="table-scroll">
-        <table class="data">
+        <table class="data stack activity-table">
           <thead>
             <tr>
               <th scope="col">Window</th>
@@ -102,7 +109,9 @@ export function TradingCard({
               <th scope="col" class="n">
                 Sellers
               </th>
-              <th scope="col">Buy and sell pressure</th>
+              <th scope="col" class="wide-col">
+                Buy and sell pressure
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -121,23 +130,31 @@ export function TradingCard({
               .map((row) => (
                 <tr key={row.window}>
                   <th scope="row">{row.window}</th>
-                  <td class="n">
+                  <td class="n" data-label="Price change">
                     {row.changePct === null ? (
                       DASH
                     ) : (
                       <Change value={row.changePct} />
                     )}
                   </td>
-                  <td class="n">
+                  <td class="n" data-label="Volume">
                     {row.volumeUsd === null
                       ? DASH
                       : formatValue(row.volumeUsd, 'USD')}
                   </td>
-                  <td class="n buy-text">{count(row.buys)}</td>
-                  <td class="n sell-text">{count(row.sells)}</td>
-                  <td class="n">{count(row.buyers)}</td>
-                  <td class="n">{count(row.sellers)}</td>
-                  <td>
+                  <td class="n buy-text" data-label="Buys">
+                    {count(row.buys)}
+                  </td>
+                  <td class="n sell-text" data-label="Sells">
+                    {count(row.sells)}
+                  </td>
+                  <td class="n" data-label="Buyers">
+                    {count(row.buyers)}
+                  </td>
+                  <td class="n" data-label="Sellers">
+                    {count(row.sellers)}
+                  </td>
+                  <td class="wide-col">
                     <Pressure row={row} />
                   </td>
                 </tr>
@@ -205,11 +222,14 @@ export function PoolsCard(props: {
   readonly mint: string;
 }) {
   const { list, mainPool, mint } = props;
-  const [all, setAll] = useState(false);
-  const total = list.pools.reduce((sum, p) => sum + (p.liquidityUsd ?? 0), 0);
-  const hidden = list.pools.length - POOLS_SHOWN;
-  const shown =
-    all || hidden <= 0 ? list.pools : list.pools.slice(0, POOLS_SHOWN);
+  const [page, setPage] = useState(0);
+  const total = list.pools.reduce(
+    (sum, p) => sum + (p.implausible ? 0 : (p.liquidityUsd ?? 0)),
+    0,
+  );
+  const pages = Math.ceil(list.pools.length / POOLS_SHOWN);
+  const from = page * POOLS_SHOWN;
+  const shown = list.pools.slice(from, from + POOLS_SHOWN);
   return (
     <section class="card pools-card" aria-labelledby="pools-h">
       <h2 id="pools-h">
@@ -222,11 +242,10 @@ export function PoolsCard(props: {
         move.
       </p>
       <div class="table-scroll">
-        <table class="data">
+        <table class="data stack">
           <thead>
             <tr>
               <th scope="col">Pool</th>
-              <th scope="col">Venue</th>
               <th scope="col" class="n">
                 Liquidity
               </th>
@@ -239,7 +258,9 @@ export function PoolsCard(props: {
               <th scope="col" class="n">
                 Change 24h
               </th>
-              <th scope="col">Share of liquidity</th>
+              <th scope="col" class="share-col">
+                Share of liquidity
+              </th>
               <th scope="col">
                 <span class="sr-only">Link</span>
               </th>
@@ -253,7 +274,7 @@ export function PoolsCard(props: {
                 main={pool.address === mainPool}
                 mint={mint}
                 share={
-                  total > 0 && pool.liquidityUsd !== null
+                  total > 0 && pool.liquidityUsd !== null && !pool.implausible
                     ? (pool.liquidityUsd / total) * 100
                     : null
                 }
@@ -262,17 +283,32 @@ export function PoolsCard(props: {
           </tbody>
         </table>
       </div>
-      {hidden > 0 && (
-        <button
-          type="button"
-          class="ghost show-more"
-          aria-expanded={all}
-          onClick={() => {
-            setAll(!all);
-          }}
-        >
-          {all ? 'Show fewer' : `Show ${String(hidden)} more`}
-        </button>
+      {pages > 1 && (
+        <p class="pager">
+          <button
+            type="button"
+            class="ghost"
+            disabled={page === 0}
+            onClick={() => {
+              setPage(page - 1);
+            }}
+          >
+            Previous
+          </button>
+          <span class="muted">
+            {from + 1} to {from + shown.length} of {list.pools.length}
+          </span>
+          <button
+            type="button"
+            class="ghost"
+            disabled={page === pages - 1}
+            onClick={() => {
+              setPage(page + 1);
+            }}
+          >
+            Next
+          </button>
+        </p>
       )}
       <p class="muted caption source-row">
         <span>Opens the pool on GeckoTerminal.</span>
@@ -304,6 +340,14 @@ function PoolLine(props: {
           {note !== undefined && <span class="note-mark">*</span>}
         </span>
         {main && <span class="flag good">Main</span>}
+        {pool.implausible && (
+          <span
+            class="flag neutral"
+            title="Its liquidity is far out of line with its volume and trades, so it counts in no total."
+          >
+            implausible liquidity
+          </span>
+        )}
         {reversed && (
           <span
             class="flag neutral"
@@ -312,19 +356,21 @@ function PoolLine(props: {
             reversed
           </span>
         )}
-        {pool.createdAt !== null && (
-          <span class="sub">Created {formatUtc(pool.createdAt)}</span>
-        )}
+        <span class="sub">
+          {pool.dex === null ? DASH : dexName(pool.dex)}
+          {pool.createdAt !== null && `, created ${formatUtc(pool.createdAt)}`}
+        </span>
       </th>
-      <td>{pool.dex === null ? DASH : dexName(pool.dex)}</td>
-      <td class="n">
+      <td class="n" data-label="Liquidity">
         {pool.liquidityUsd === null ? DASH : poolUsd(pool.liquidityUsd)}
       </td>
-      <td class="n">
+      <td class="n" data-label="Volume 24h">
         {pool.volume24hUsd === null ? DASH : poolUsd(pool.volume24hUsd)}
       </td>
-      <td class="n">{count(pool.trades24h)}</td>
-      <td class="n">
+      <td class="n" data-label="Trades 24h">
+        {count(pool.trades24h)}
+      </td>
+      <td class="n" data-label="Change 24h">
         {pool.changeH24Pct === null ? (
           DASH
         ) : (
@@ -334,15 +380,18 @@ function PoolLine(props: {
           </>
         )}
       </td>
-      <td>{share === null ? DASH : <PoolShare share={share} />}</td>
-      <td class="n">
+      <td class="share-col">
+        {share === null ? DASH : <PoolShare share={share} />}
+      </td>
+      <td class="n link-col">
         <a
           href={poolPage(pool.address)}
           target="_blank"
           rel="noreferrer"
           aria-label={`Open ${name} on GeckoTerminal`}
+          title="Open on GeckoTerminal"
         >
-          GeckoTerminal &#8599;
+          &#8599;
         </a>
       </td>
     </tr>
@@ -358,62 +407,66 @@ export function MainPoolCard(props: {
   readonly figures: readonly Figure[];
 }) {
   const { list, mainPool, mint, figures } = props;
+  const phone = useMedia(PHONE);
   const pool = list.pools.find((p) => p.address === mainPool);
   if (pool === undefined) return null;
   return (
     <section class="card pool-card" aria-labelledby="main-pool-h">
       <h2 id="main-pool-h">Main pool</h2>
-      <dl class="pool-facts">
-        <div class="cell">
-          <dt>Pair</dt>
-          <dd title={quoteNote(pool, mint)}>
-            {pool.name ?? DASH}
-            {quoteNote(pool, mint) !== undefined && (
-              <span class="note-mark">*</span>
-            )}
-          </dd>
-        </div>
-        <div class="cell">
-          <dt>Venue</dt>
-          <dd>{pool.dex === null ? DASH : dexName(pool.dex)}</dd>
-        </div>
-        {pool.createdAt !== null && (
+      <details class="fold" open={!phone}>
+        <summary>Show the pool's figures</summary>
+        <dl class="pool-facts">
           <div class="cell">
-            <dt>Created</dt>
-            <dd>{formatUtc(pool.createdAt)}</dd>
+            <dt>Pair</dt>
+            <dd title={quoteNote(pool, mint)}>
+              {pool.name ?? DASH}
+              {quoteNote(pool, mint) !== undefined && (
+                <span class="note-mark">*</span>
+              )}
+            </dd>
           </div>
-        )}
-        {POOL_LABELS.map(([id, label]) => {
-          const figure = figures.find((f) => f.id === id);
-          return (
-            <div class="cell" key={id} data-figure={id}>
-              <dt>{label}</dt>
-              <dd>
-                {figure === undefined ? (
-                  DASH
-                ) : (
-                  <FigureValue figure={figure} mark={false} />
-                )}
-              </dd>
+          <div class="cell">
+            <dt>Venue</dt>
+            <dd>{pool.dex === null ? DASH : dexName(pool.dex)}</dd>
+          </div>
+          {pool.createdAt !== null && (
+            <div class="cell">
+              <dt>Created</dt>
+              <dd>{formatUtc(pool.createdAt)}</dd>
             </div>
-          );
-        })}
-        <div class="cell">
-          <dt>Pool address</dt>
-          <dd>
-            <a href={poolPage(pool.address)} target="_blank" rel="noreferrer">
-              <code>
-                {pool.address.slice(0, 4)}...{pool.address.slice(-4)}
-              </code>
-            </a>
-          </dd>
-        </div>
-      </dl>
-      {quoteNote(pool, mint) !== undefined && (
-        <p class="muted pool-note">
-          <span class="note-mark">*</span> {quoteNote(pool, mint)}
-        </p>
-      )}
+          )}
+          {POOL_LABELS.map(([id, label]) => {
+            const figure = figures.find((f) => f.id === id);
+            return (
+              <div class="cell" key={id} data-figure={id}>
+                <dt>{label}</dt>
+                <dd>
+                  {figure === undefined ? (
+                    DASH
+                  ) : (
+                    <FigureValue figure={figure} mark={false} />
+                  )}
+                </dd>
+              </div>
+            );
+          })}
+          <div class="cell">
+            <dt>Pool address</dt>
+            <dd>
+              <a href={poolPage(pool.address)} target="_blank" rel="noreferrer">
+                <code>
+                  {pool.address.slice(0, 4)}...{pool.address.slice(-4)}
+                </code>
+              </a>
+            </dd>
+          </div>
+        </dl>
+        {quoteNote(pool, mint) !== undefined && (
+          <p class="muted pool-note">
+            <span class="note-mark">*</span> {quoteNote(pool, mint)}
+          </p>
+        )}
+      </details>
       <p class="muted caption source-row">
         <SourcesMark
           line

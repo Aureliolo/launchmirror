@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACTIVITY_LIMIT,
+  groupRuns,
   mergeActivity,
   type ActivityRow,
 } from '../src/shared/activity';
@@ -304,5 +305,37 @@ describe('withStored', () => {
     expect(withStored(busy, [row(PUMP, 1)]).map((r) => r.mint)).not.toContain(
       PUMP,
     );
+  });
+});
+
+describe('groupRuns', () => {
+  const at = (s: string) => `2026-12-13T00:00:${s}.000Z`;
+  const row = (when: string, mint: string, text = 'Snapshot taken') => ({
+    at: when,
+    mint,
+    text,
+  });
+
+  it('puts the snapshots of one run on one line and keeps each alert on its own', () => {
+    const entries = groupRuns([
+      row(at('25'), 'a'),
+      row(at('24'), 'b'),
+      row(at('23'), 'b', 'Holders fell'),
+      row(at('22'), 'c'),
+    ]);
+    expect(entries.map((e) => e.rows.map((r) => r.text))).toEqual([
+      ['Snapshot taken', 'Snapshot taken', 'Snapshot taken'],
+      ['Holders fell'],
+    ]);
+    expect(entries[0]?.at).toBe(at('25'));
+    expect(entries[0]?.rows.map((r) => r.mint)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps snapshots of different days on different lines', () => {
+    const entries = groupRuns([
+      row(at('25'), 'a'),
+      row('2026-12-12T00:00:25.000Z', 'a'),
+    ]);
+    expect(entries).toHaveLength(2);
   });
 });

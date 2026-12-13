@@ -33,6 +33,8 @@ import dbcTop from '../test/fixtures/2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWe
 
 const EXAMPLE_MINT = '3yEaiiDXzAsvSkEpoksMH6UPMhoMym1bwDTfqyd4pump';
 const HEARTBEAT_POOL = 'EPkvEGjiavXW1qEMkuktppg7rQciBjAo1JR63HnwFByN';
+/** The pool with the most 24h volume, so the page picks it as the main pool. */
+const HEARTBEAT_MAIN_POOL = '12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2';
 const TWO_STRANGERS_MINT = '7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump';
 
 /** Gives a recorded token the name and mint of a home example, so the preview never shows the fixture's own. */
@@ -55,6 +57,7 @@ const FIXTURES: Record<string, { data: unknown }> = {
   [`${EXAMPLE_MINT}/top_holders`]: heartbeatTop,
   [`${EXAMPLE_MINT}/holders_chart`]: heartbeatHolders,
   [`${HEARTBEAT_POOL}/trades`]: heartbeatTrades,
+  [`${HEARTBEAT_MAIN_POOL}/trades`]: heartbeatTrades,
   // No recorded trades for this pool, so the Trades tab shows its empty state.
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj/trades': { data: { data: [] } },
   '2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/info': dbcInfo,
@@ -175,12 +178,24 @@ function cohortReplay(
     const url = new URL(input);
     if (url.pathname.includes('/ohlcv/'))
       return Promise.resolve(Response.json(syntheticChart(url.pathname)));
-    const call = recording.calls.find((c) => c.search === url.search);
-    const data = url.pathname.includes('/megafilter') ? call?.data : pool.data;
+    const page = url.searchParams.get('page');
+    const call =
+      recording.calls.find((c) => c.search === url.search) ??
+      recording.calls.find(
+        (c) => new URLSearchParams(c.search).get('page') === page,
+      );
+    const data = url.pathname.includes('/megafilter')
+      ? (call?.data ?? { data: [] })
+      : pool.data;
     return Promise.resolve(Response.json(synthetic ? withVolume(data) : data));
   }) as typeof fetch;
   return { clock, fetchFn };
 }
+
+/** The pool the page picks as main, from the recorded pools list, so its own cohort is PumpSwap's. */
+const heartbeatMainPool = heartbeatPools.data.data.find(
+  (pool) => pool.attributes.address === HEARTBEAT_MAIN_POOL,
+);
 
 const COHORTS: Record<
   string,
@@ -189,6 +204,11 @@ const COHORTS: Record<
   [HEARTBEAT_POOL]: {
     pool: heartbeatPool,
     recording: heartbeatMega as never,
+    synthetic: false,
+  },
+  [HEARTBEAT_MAIN_POOL]: {
+    pool: { data: { data: heartbeatMainPool } },
+    recording: rename(heartbeatMega, [['"meteora"', '"pumpswap"']]) as never,
     synthetic: false,
   },
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj': {

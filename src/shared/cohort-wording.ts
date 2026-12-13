@@ -33,6 +33,12 @@ export function formatUtc(iso: string): string {
   return `${date} ${time} UTC`;
 }
 
+/** Like formatUtc, with the seconds. */
+export function formatUtcSeconds(iso: string): string {
+  const seconds = two(new Date(iso).getUTCSeconds());
+  return formatUtc(iso).replace(/(\d\d:\d\d) UTC$/, `$1:${seconds} UTC`);
+}
+
 /** The time of day in UTC, with the date added when it is not today. */
 export function formatFetched(iso: string, now: Date = new Date()): string {
   const { date, time } = parts(iso);

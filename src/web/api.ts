@@ -29,6 +29,10 @@ export interface Mirror {
     readonly dex: string | null;
     readonly createdAt: string | null;
   } | null;
+  /** The token's first pool, from the pools read. */
+  readonly createdAt?: string | null;
+  /** True when the pools read was cut at one page, so the token may be older. */
+  readonly createdAtIsFloor?: boolean;
   readonly figures: readonly Figure[];
   readonly skipped: readonly string[];
   readonly chart?: Chart | null;
@@ -117,6 +121,7 @@ export interface PoolRow {
   readonly createdAt: string | null;
   readonly baseMint: string | null;
   readonly quoteMint: string | null;
+  readonly implausible?: boolean;
 }
 
 export interface PoolList {
@@ -132,6 +137,10 @@ export interface CohortResult {
   readonly launched: Figure;
   readonly capped: boolean;
   readonly incomplete?: boolean;
+  /** Pools left out because a bigger pool of the same token is a peer already. */
+  readonly duplicates?: number;
+  /** The half window first read, when too few peers traded and the read widened itself. */
+  readonly widenedFrom?: number | null;
   /** The next wider half window that can be read in full, absent or null when there is none. */
   readonly wider?: {
     readonly halfMinutes: number;
@@ -279,17 +288,8 @@ export const getCompare = (
   );
 
 /** Resolves null when the mint is not on the watch list. */
-export async function getWatch(
-  fetchFn: typeof fetch,
-  mint: string,
-): Promise<WatchData | null> {
-  try {
-    return await request<WatchData>(fetchFn, `/api/watch?${q({ mint })}`);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
-    throw error;
-  }
-}
+export const getWatch = (fetchFn: typeof fetch, mint: string) =>
+  request<WatchData | null>(fetchFn, `/api/watch?${q({ mint })}`);
 
 /** Name or ticker search on Solana, one call per submit. */
 export const getSearch = (fetchFn: typeof fetch, query: string) =>

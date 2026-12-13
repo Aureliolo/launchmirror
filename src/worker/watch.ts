@@ -199,8 +199,9 @@ async function addMint(
   );
 }
 
+/** An unwatched mint answers null, not 404, so the browser logs no failed request on every token page. */
 async function readMint(env: WatchEnv, mint: string): Promise<Response> {
-  if (!(await readList(env)).includes(mint)) return error('not watched', 404);
+  if (!(await readList(env)).includes(mint)) return Response.json(null);
   const days = recentDays();
   const [snapshots, alertsByDay] = await Promise.all([
     Promise.all(

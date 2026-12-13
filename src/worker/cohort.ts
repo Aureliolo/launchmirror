@@ -43,8 +43,12 @@ export interface CohortResult {
   readonly incomplete: boolean;
   /** Where the token's own values came from. Each rank figure's source is the peer list. */
   readonly ownSource: Source;
+  /** Pools left out because another pool of the same token was kept, the biggest by 24h volume. */
+  readonly duplicates: number;
   /** The half window, in minutes, the peers were read from. */
   readonly halfMinutes: number;
+  /** The half window first read when too few live peers made the read widen it, else null. */
+  readonly widenedFrom: number | null;
   /** The next wider half window that can still be read in full, or null when there is none. */
   readonly wider: {
     readonly halfMinutes: number;
@@ -165,6 +169,15 @@ const tradesToken = (pool: PoolMetrics, token: string | undefined): boolean =>
   token !== undefined &&
   (pool.baseToken === token || pool.quoteToken === token);
 
+/** The pool that stands for its token: the one with more 24h volume, else more liquidity. */
+const biggerPool = (a: PoolMetrics, b: PoolMetrics): boolean =>
+  (a.values.volume24h ?? -1) !== (b.values.volume24h ?? -1)
+    ? (a.values.volume24h ?? -1) > (b.values.volume24h ?? -1)
+    : (a.liquidity ?? -1) > (b.liquidity ?? -1);
+
+/** Fewest live peers a rank should rest on before the window is widened to find more. */
+const COMFORTABLE_PEERS = 5;
+
 export interface PeerSet {
   readonly own: PoolMetrics;
   readonly ownFetchedAt: string;
@@ -174,6 +187,10 @@ export interface PeerSet {
   readonly fromMs: number;
   readonly toMs: number;
   readonly peers: readonly PoolMetrics[];
+  /** Pools dropped because a bigger pool of the same token is a peer already. */
+  readonly duplicates: number;
+  /** The half window first read, when too few live peers made the read widen it. */
+  readonly widenedFrom: number | null;
   readonly truncated: boolean;
   /** A capped read that never got back to the token, so no rank or comparison is fair. */
   readonly missesToken: boolean;
@@ -188,12 +205,12 @@ export interface PeerSet {
  * measures the window from its own now, so each page reads the clock again to
  * keep the same absolute window while paging.
  */
-export async function readPeerSet(
+async function readWindow(
   env: CohortEnv,
   poolAddress: string,
-  fetchFn: typeof fetch = fetch,
-  clock: () => Date = () => new Date(),
-  askedHalf?: number,
+  fetchFn: typeof fetch,
+  clock: () => Date,
+  askedHalf: number | undefined,
 ): Promise<PeerSet> {
   if (!ADDRESS.test(poolAddress))
     throw new RangeError('pool is not a Solana address');
@@ -244,7 +261,8 @@ export async function readPeerSet(
   const fromMs = ownPool.createdAtMs - half * MINUTE_MS;
   const toMs = ownPool.createdAtMs + half * MINUTE_MS;
   const ownToken = ownTokenOf(ownPool);
-  const peers = new Map<string, PoolMetrics>();
+  const byToken = new Map<string, PoolMetrics>();
+  let duplicates = 0;
   let full = false;
   let oldestReadMs = Infinity;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
@@ -258,8 +276,14 @@ export async function readPeerSet(
         !tradesToken(pool, ownToken) &&
         pool.createdAtMs >= fromMs &&
         pool.createdAtMs <= toMs
-      )
-        peers.set(pool.address, pool);
+      ) {
+        const token = ownTokenOf(pool) ?? pool.address;
+        const kept = byToken.get(token);
+        if (kept !== undefined && kept.address !== pool.address)
+          duplicates += 1;
+        if (kept === undefined || biggerPool(pool, kept))
+          byToken.set(token, pool);
+      }
     }
     full = rows.length === PAGE_SIZE;
     if (!full) break;
@@ -280,12 +304,43 @@ export async function readPeerSet(
     halfMinutes: half,
     fromMs,
     toMs,
-    peers: [...peers.values()],
+    peers: [...byToken.values()],
+    duplicates,
+    widenedFrom: null,
     truncated,
     // Newest first: a capped read that never got back to the token holds only later pools.
     missesToken: truncated && oldestReadMs > ownPool.createdAtMs,
     source,
   };
+}
+
+const liveCount = (set: PeerSet): number =>
+  set.peers.filter((p) => isLivePeer(p.values)).length;
+
+/**
+ * Reads the peer window, and when no window was asked for and fewer than
+ * COMFORTABLE_PEERS traded, the next wider one too, keeping it only when it was
+ * read in full and holds more live peers. At most one extra read of pages that
+ * the cache keeps.
+ */
+export async function readPeerSet(
+  env: CohortEnv,
+  poolAddress: string,
+  fetchFn: typeof fetch = fetch,
+  clock: () => Date = () => new Date(),
+  askedHalf?: number,
+): Promise<PeerSet> {
+  const first = await readWindow(env, poolAddress, fetchFn, clock, askedHalf);
+  if (askedHalf !== undefined || first.truncated) return first;
+  if (liveCount(first) >= COMFORTABLE_PEERS) return first;
+  const next = WIDER_HALF_WINDOWS.find(
+    (minutes) => minutes > first.halfMinutes,
+  );
+  if (next === undefined) return first;
+  const wider = await readWindow(env, poolAddress, fetchFn, clock, next);
+  return !wider.truncated && liveCount(wider) > liveCount(first)
+    ? { ...wider, widenedFrom: first.halfMinutes }
+    : first;
 }
 
 export async function buildCohort(
@@ -379,6 +434,8 @@ export async function buildCohort(
       fetchedAt: own.fetchedAt,
       page: source.page,
     },
+    duplicates: set.duplicates,
+    widenedFrom: set.widenedFrom,
     halfMinutes: half,
     wider: widerWindow(half, truncated || missesToken),
     ranks,

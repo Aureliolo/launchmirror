@@ -14,6 +14,24 @@ export function percentFrom(
 export const baseOf = (values: readonly (number | undefined)[]) =>
   values.find((value) => value !== undefined);
 
+/** Fewer readings than this are drawn as points, since a line or area through them would pose as a trend. */
+export const FEW_SAMPLES = 5;
+export const showsLine = (readings: number): boolean => readings >= FEW_SAMPLES;
+
+/** Near the limit from this share of it, the rule's bar turns amber. */
+export const NEAR_LIMIT = 0.4;
+
+export function ruleLevel(fired: boolean, near: number): '' | 'warn' | 'bad' {
+  if (fired || near >= 1) return 'bad';
+  return near >= NEAR_LIMIT ? 'warn' : '';
+}
+
+const SEEDED_LABEL_PX = 170;
+
+/** The name of the grey band of seeded days, shortened when the band is narrow. */
+export const seededLabel = (bandPx: number): string =>
+  bandPx >= SEEDED_LABEL_PX ? 'Seeded days, from before the watch' : 'Seeded';
+
 const MIN_SPAN = 10;
 const STEPS = [1, 2, 5, 10];
 
