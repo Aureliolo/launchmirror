@@ -135,7 +135,7 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                         {trade.side === 'buy' ? 'Buy' : 'Sell'}
                       </td>
                       <td class="n" data-label="Size USD">
-                        {trade.usd === null ? DASH : fixed(trade.usd, 2)}
+                        {trade.usd === null ? DASH : `$${fixed(trade.usd, 2)}`}
                       </td>
                       <td class="n wide-col" data-label="Size tokens">
                         {trade.tokens === null

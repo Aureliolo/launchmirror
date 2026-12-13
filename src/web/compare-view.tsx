@@ -18,7 +18,7 @@ import { formatDate, formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 import { MIN_LIVE_VOLUME_USD, isLivePeer, rankAmong } from '../shared/rank';
 import { getCompare, type Mirror } from './api';
-import { Pane, type ViewId } from './views';
+import { Pane, Segments, type ViewId } from './views';
 import {
   Async,
   FigureValue,
@@ -391,7 +391,7 @@ function Overlay(props: {
   const [at, setAt] = useState<number | null>(null);
   const [chosen, setChosen] = useState<'linear' | 'log' | null>(null);
   const { ref, width: boxWidth } = useWidth();
-  const boxHeight = boxWidth < 520 ? 280 : 360;
+  const boxHeight = boxWidth < 520 ? 220 : 360;
   const all = columns.flatMap((pool, i) => {
     const series = data.series.find((s) => s.address === pool.address);
     const points = series ? percentSeries(series.points) : [];
@@ -944,6 +944,54 @@ function Body(props: {
     { label: 'Peer list', source: data.sources.peers },
     { label: 'Our pool', source: data.sources.own },
   ];
+  const overlayCard = (
+    <section class="card compare-card wide" aria-labelledby="overlay-h">
+      <h2 id="overlay-h">Price change, overlaid</h2>
+      <p class="muted">
+        Each line is the price move in percent from the first 15-minute candle
+        of the last 24 hours, so pools of any price share one axis. The figure
+        by each name is where its line ends. The tables show CoinGecko&apos;s
+        24h change, which is measured over a different span, so the two can
+        differ. Hover the chart to bring the peers forward.
+      </p>
+      <WhenVisible height={420}>
+        <Overlay data={data} columns={columns} mirror={mirror} />
+      </WhenVisible>
+      <p class="muted caption source-row">
+        <span />
+        <SourcesMark
+          line
+          ariaLabel="Sources of the overlaid chart"
+          entries={data.series.map((s) => ({
+            label:
+              data.pools.find((p) => p.address === s.address)?.name ??
+              s.address,
+            source: s.source,
+          }))}
+        />
+      </p>
+    </section>
+  );
+  const scatterCard = (
+    <section class="card compare-card wide" aria-labelledby="scatter-h">
+      <h2 id="scatter-h">The whole peer set</h2>
+      <p class="muted">
+        Liquidity against 24h volume on log scales. Pools above the dashed line
+        trade more than they hold.
+      </p>
+      <WhenVisible height={460}>
+        <Scatter data={data} columns={columns} mirror={mirror} />
+      </WhenVisible>
+      <p class="muted caption source-row">
+        <span />
+        <SourcesMark
+          line
+          ariaLabel="Sources of the peer scatter"
+          entries={peerSource}
+        />
+      </p>
+    </section>
+  );
   return (
     <>
       <Pane id="side" active={view} className="compare">
@@ -992,51 +1040,16 @@ function Body(props: {
         </section>
       </Pane>
       <Pane id="charts" active={view} className="compare">
-        <section class="card compare-card wide" aria-labelledby="overlay-h">
-          <h2 id="overlay-h">Price change, overlaid</h2>
-          <p class="muted">
-            Each line is the price move in percent from the first 15-minute
-            candle of the last 24 hours, so pools of any price share one axis.
-            The figure by each name is where its line ends. The tables show
-            CoinGecko&apos;s 24h change, which is measured over a different
-            span, so the two can differ. Hover the chart to bring the peers
-            forward.
-          </p>
-          <WhenVisible height={420}>
-            <Overlay data={data} columns={columns} mirror={mirror} />
-          </WhenVisible>
-          <p class="muted caption source-row">
-            <span />
-            <SourcesMark
-              line
-              ariaLabel="Sources of the overlaid chart"
-              entries={data.series.map((s) => ({
-                label:
-                  data.pools.find((p) => p.address === s.address)?.name ??
-                  s.address,
-                source: s.source,
-              }))}
-            />
-          </p>
-        </section>
-        <section class="card compare-card wide" aria-labelledby="scatter-h">
-          <h2 id="scatter-h">The whole peer set</h2>
-          <p class="muted">
-            Liquidity against 24h volume on log scales. Pools above the dashed
-            line trade more than they hold.
-          </p>
-          <WhenVisible height={460}>
-            <Scatter data={data} columns={columns} mirror={mirror} />
-          </WhenVisible>
-          <p class="muted caption source-row">
-            <span />
-            <SourcesMark
-              line
-              ariaLabel="Sources of the peer scatter"
-              entries={peerSource}
-            />
-          </p>
-        </section>
+        <Segments
+          label="Chart sections"
+          parts={[
+            { id: 'overlay', name: 'Price change', node: overlayCard },
+            { id: 'scatter', name: 'Whole peer set', node: scatterCard },
+          ]}
+        >
+          {overlayCard}
+          {scatterCard}
+        </Segments>
       </Pane>
     </>
   );

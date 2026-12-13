@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { PHONE, useMedia } from './ui';
 
 export const VIEWS = [
   { id: 'overview', label: 'Overview' },
@@ -68,7 +69,8 @@ export function ViewNav(props: {
   );
 }
 
-const SCROLLERS = '.pane, .table-scroll, .home-log > .card, .home-side > .card';
+const SCROLLERS =
+  '.pane, .table-scroll, .home-log > .card, .home-side .launch-list';
 
 /** Marks each scrolling box that has more below it, for the "More below" cue. */
 export function useScrollCue(root: RefObject<HTMLElement | null>) {
@@ -135,5 +137,64 @@ export function Pane(props: {
     >
       {props.children}
     </div>
+  );
+}
+
+export interface Part {
+  readonly id: string;
+  readonly name: string;
+  readonly node: ComponentChildren;
+}
+
+/** A segmented control: one button per item, the active one pressed. */
+export function SegTabs(props: {
+  readonly label: string;
+  readonly items: readonly { readonly id: string; readonly name: string }[];
+  readonly active: string | undefined;
+  readonly onSelect: (id: string) => void;
+}) {
+  const { label, items, active, onSelect } = props;
+  return (
+    <div class="seg-tabs" role="group" aria-label={label}>
+      {items.map((item) => (
+        <button
+          type="button"
+          key={item.id}
+          aria-pressed={item.id === active}
+          onClick={() => {
+            onSelect(item.id);
+          }}
+        >
+          {item.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** On a phone one part shows at a time under a segmented control. Wider screens show the children as laid out. */
+export function Segments(props: {
+  readonly label: string;
+  readonly parts: readonly Part[];
+  readonly children: ComponentChildren;
+}) {
+  const { label, parts, children } = props;
+  const phone = useMedia(PHONE);
+  const [active, setActive] = useState(parts[0]?.id);
+  if (!phone) return <>{children}</>;
+  return (
+    <>
+      <SegTabs
+        label={label}
+        items={parts}
+        active={active}
+        onSelect={setActive}
+      />
+      {parts.map((part) => (
+        <div class="segment" key={part.id} hidden={part.id !== active}>
+          {part.node}
+        </div>
+      ))}
+    </>
   );
 }

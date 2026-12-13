@@ -26,6 +26,7 @@ import {
   showsLine,
   visibleSeeded,
 } from '../shared/watch-series';
+import { Segments } from './views';
 import { addWatch, ApiError, runWatch, type WatchData } from './api';
 import {
   Async,
@@ -1100,6 +1101,54 @@ export function WatchView(props: {
       });
   };
 
+  const historyCard = (data: WatchData) => (
+    <HolderHistory
+      points={history(data)}
+      flagged={new Set(replays(data).map((item) => item.to))}
+      marks={alertMarks(data)}
+    />
+  );
+  const stripCard = (data: WatchData) => (
+    <AgentStrip
+      data={data}
+      busy={busy}
+      notes={[checked, limit]}
+      onCheck={() => {
+        act(() =>
+          runWatch(fetchFn, mint).then(({ alerts }) => {
+            const at = utcTime(Date.now());
+            setChecked(
+              `Checked ${at} UTC, ${
+                alerts.length === 0
+                  ? 'no alert'
+                  : `${String(alerts.length)} alert${alerts.length === 1 ? '' : 's'} found`
+              }`,
+            );
+          }),
+        );
+      }}
+    />
+  );
+  const alertsCard = (data: WatchData) => (
+    <AlertList alerts={data.alerts} replayed={replays(data)} />
+  );
+  const rulesCard = (data: WatchData) => (
+    <>
+      <Rules
+        alerts={data.alerts}
+        standing={standing(data, history(data))}
+        figures={figures ?? []}
+      />
+      <details class="note">
+        <summary>How the watch works</summary>
+        <p>{SCHEDULE} Check now runs at most once an hour per token.</p>
+        <p>
+          Alerts also appear in the agent activity list on the home page.
+          Nothing is sent anywhere else.
+        </p>
+      </details>
+    </>
+  );
   return (
     <section class="card watch" aria-labelledby="watch-h">
       <h2 id="watch-h">
@@ -1147,52 +1196,24 @@ export function WatchView(props: {
                   {watchedLine(data)}
                 </p>
               )}
-              <AgentStrip
-                data={data}
-                busy={busy}
-                notes={[checked, limit]}
-                onCheck={() => {
-                  act(() =>
-                    runWatch(fetchFn, mint).then(({ alerts }) => {
-                      const at = utcTime(Date.now());
-                      setChecked(
-                        `Checked ${at} UTC, ${
-                          alerts.length === 0
-                            ? 'no alert'
-                            : `${String(alerts.length)} alert${alerts.length === 1 ? '' : 's'} found`
-                        }`,
-                      );
-                    }),
-                  );
-                }}
-              />
-              <div class="watch-grid">
-                <div>
-                  <HolderHistory
-                    points={history(data)}
-                    flagged={new Set(replays(data).map((item) => item.to))}
-                    marks={alertMarks(data)}
-                  />
+              <Segments
+                label="Watch sections"
+                parts={[
+                  { id: 'history', name: 'History', node: historyCard(data) },
+                  { id: 'alerts', name: 'Alerts', node: alertsCard(data) },
+                  { id: 'rules', name: 'Rules', node: rulesCard(data) },
+                  { id: 'agent', name: 'Agent', node: stripCard(data) },
+                ]}
+              >
+                {stripCard(data)}
+                <div class="watch-grid">
+                  <div>{historyCard(data)}</div>
+                  <div>
+                    {alertsCard(data)}
+                    {rulesCard(data)}
+                  </div>
                 </div>
-                <div>
-                  <AlertList alerts={data.alerts} replayed={replays(data)} />
-                  <Rules
-                    alerts={data.alerts}
-                    standing={standing(data, history(data))}
-                    figures={figures ?? []}
-                  />
-                  <details class="note">
-                    <summary>How the watch works</summary>
-                    <p>
-                      {SCHEDULE} Check now runs at most once an hour per token.
-                    </p>
-                    <p>
-                      Alerts also appear in the agent activity list on the home
-                      page. Nothing is sent anywhere else.
-                    </p>
-                  </details>
-                </div>
-              </div>
+              </Segments>
               <SourcesMark
                 line
                 ariaLabel="Sources of the daily watch"

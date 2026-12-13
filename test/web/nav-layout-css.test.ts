@@ -68,3 +68,33 @@ describe('the cue on a scrolling list', () => {
     expect(css.slice(at, css.indexOf('}', at))).toMatch(/content:\s*''/);
   });
 });
+
+describe('home launches and the update view', () => {
+  it('scrolls only the launch list on a desktop home', () => {
+    expect(css).toMatch(
+      /\.home-side \.launch-list\s*\{[^}]*overflow-y:\s*auto/,
+    );
+    expect(readFileSync('src/web/views.tsx', 'utf8')).toContain(
+      '.home-side .launch-list',
+    );
+  });
+
+  it('uses a third column for the verify note on a wide screen', () => {
+    expect(css).toMatch(
+      /min-width: 100rem\)\s*\{\s*\.update-grid\s*\{[^}]*1\.4fr/,
+    );
+  });
+});
+
+describe('chart sizing', () => {
+  it('never caps the height of an svg chart, which would letterbox it and skew pointer picks', () => {
+    expect(css).not.toMatch(/\.cmp-chart\s*\{[^}]*max-height/);
+  });
+});
+
+describe('phone first screen', () => {
+  it('keeps the home segments near the top', () => {
+    expect(css).toMatch(/\.home \.headline\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/\.home-examples \.example-quote/);
+  });
+});

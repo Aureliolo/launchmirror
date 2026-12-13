@@ -23,6 +23,7 @@ import { CompareView } from './compare-view';
 import {
   CueBox,
   Pane,
+  Segments,
   VIEWS,
   viewFromHash,
   viewHref,
@@ -400,6 +401,12 @@ export function App(props: AppProps) {
       })}
     </div>
   );
+  const log = activity.status === 'ok' && (
+    <ActivityView rows={activity.data.rows} />
+  );
+  const fresh = launches.status === 'ok' && (
+    <LaunchesView list={launches.data} />
+  );
   const alertText =
     problem === null ? null : (
       <p class="error" role="alert">
@@ -507,16 +514,16 @@ export function App(props: AppProps) {
                     ))}
                   </div>
                 </div>
-                <div class="home-log">
-                  {activity.status === 'ok' && (
-                    <ActivityView rows={activity.data.rows} />
-                  )}
-                </div>
-                <div class="home-side">
-                  {launches.status === 'ok' && (
-                    <LaunchesView list={launches.data} />
-                  )}
-                </div>
+                <Segments
+                  label="Home sections"
+                  parts={[
+                    { id: 'log', name: 'What the agent did', node: log },
+                    { id: 'launches', name: 'New on Solana', node: fresh },
+                  ]}
+                >
+                  <div class="home-log">{log}</div>
+                  <div class="home-side">{fresh}</div>
+                </Segments>
               </CueBox>
             )}
             {mint !== null && alertText}

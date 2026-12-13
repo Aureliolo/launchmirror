@@ -16,6 +16,7 @@ import {
   type MintInspection,
 } from '../shared/verify';
 import { Async, message, useRemote, type Remote } from './ui';
+import { Segments } from './views';
 import { buildUpdate } from './update-draft';
 import { SIGNER } from './verify-view';
 
@@ -131,131 +132,172 @@ export function UpdateView(props: {
       });
   };
 
-  return (
-    <section class="card" aria-labelledby="update-h">
-      <div class="update-grid">
-        <div class="doc-col">
-          <UpdateText rendered={shown} />
-          {rewrite === null && busy && (
-            <p class="muted" role="status">
-              Writing an AI version beside it...
-            </p>
+  const docCol = (
+    <div class="doc-col">
+      <UpdateText rendered={shown} />
+      {rewrite === null && busy && (
+        <p class="muted" role="status">
+          Writing an AI version beside it...
+        </p>
+      )}
+      <div class="ai-row">
+        <p class="muted version" role="status">
+          {aiVersion === null ? (
+            'Showing the draft as written.'
+          ) : useAi ? (
+            <>
+              Showing the <strong>AI version</strong>. Reworded by{' '}
+              {aiVersion.by}. Every number checked against CoinGecko.
+            </>
+          ) : (
+            <>
+              Showing the <strong>original draft</strong>. AI rewrite available,
+              by {aiVersion.by}.
+            </>
           )}
-          <div class="ai-row">
-            <p class="muted version" role="status">
-              {aiVersion === null ? (
-                'Showing the draft as written.'
-              ) : useAi ? (
-                <>
-                  Showing the <strong>AI version</strong>. Reworded by{' '}
-                  {aiVersion.by}. Every number checked against CoinGecko.
-                </>
-              ) : (
-                <>
-                  Showing the <strong>original draft</strong>. AI rewrite
-                  available, by {aiVersion.by}.
-                </>
-              )}
-            </p>
-            {aiVersion !== null && (
-              <button
-                type="button"
-                class="secondary"
-                onClick={() => {
-                  setUseAi(!useAi);
-                }}
-              >
-                {useAi ? 'Use the original draft' : 'Use the AI version'}
-              </button>
-            )}
-            <button
-              type="button"
-              class="secondary"
-              aria-expanded={keyOpen}
-              onClick={() => {
-                setKeyOpen(!keyOpen);
-              }}
-            >
-              Use your own AI key
-            </button>
-          </div>
-          {rewrite?.source === 'template' && rewrite.reason !== '' && (
-            <div class="notice" role="status">
-              <p>
-                The AI rewrite was not used, so this is the original draft.{' '}
-                {rewrite.reason}
-              </p>
-              {rewrite.blocked.length > 0 && (
-                <p>
-                  Blocked numbers:{' '}
-                  {rewrite.blocked.map((b, i) => (
-                    <code key={`${b.text}${String(i)}`}>{b.text} </code>
-                  ))}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-        <SignView
-          key={shown.text}
-          mint={mirror.mint}
-          text={shown.text}
-          signer={signer}
-          fetchFn={fetchFn}
-        />
+        </p>
+        {aiVersion !== null && (
+          <button
+            type="button"
+            class="secondary"
+            onClick={() => {
+              setUseAi(!useAi);
+            }}
+          >
+            {useAi ? 'Use the original draft' : 'Use the AI version'}
+          </button>
+        )}
+        <button
+          type="button"
+          class="secondary"
+          aria-expanded={keyOpen}
+          onClick={() => {
+            setKeyOpen(!keyOpen);
+          }}
+        >
+          Use your own AI key
+        </button>
       </div>
-      {keyOpen && (
-        <div class="byo">
-          <div class="row">
-            <label>
-              Provider
-              <select
-                value={provider}
-                onChange={(e) => {
-                  setProvider(
-                    e.currentTarget.value === 'openai' ? 'openai' : 'anthropic',
-                  );
-                }}
-              >
-                <option value="anthropic">Anthropic</option>
-                <option value="openai">OpenAI</option>
-              </select>
-            </label>
-            <label>
-              API key
-              <input
-                type="password"
-                autocomplete="off"
-                value={apiKey}
-                onInput={(e) => {
-                  setApiKey(e.currentTarget.value);
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              class="secondary"
-              disabled={busy || apiKey === ''}
-              onClick={() => {
-                reword(
-                  rewriteDraft({
-                    provider,
-                    apiKey,
-                    draft: base.draft,
-                    ledger: base.ledger,
-                    fetchFn,
-                  }),
-                );
-              }}
-            >
-              {busy ? 'Rewording...' : 'Reword'}
-            </button>
-          </div>
-          <p class="muted">
-            Your key stays in this browser tab and goes only to that provider.
+      {rewrite?.source === 'template' && rewrite.reason !== '' && (
+        <div class="notice" role="status">
+          <p>
+            The AI rewrite was not used, so this is the original draft.{' '}
+            {rewrite.reason}
           </p>
+          {rewrite.blocked.length > 0 && (
+            <p>
+              Blocked numbers:{' '}
+              {rewrite.blocked.map((b, i) => (
+                <code key={`${b.text}${String(i)}`}>{b.text} </code>
+              ))}
+            </p>
+          )}
         </div>
       )}
+    </div>
+  );
+  const signView = (
+    <SignView
+      key={shown.text}
+      mint={mirror.mint}
+      text={shown.text}
+      signer={signer}
+      fetchFn={fetchFn}
+    />
+  );
+  const byo = (
+    <div class="byo">
+      <div class="row">
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(e) => {
+              setProvider(
+                e.currentTarget.value === 'openai' ? 'openai' : 'anthropic',
+              );
+            }}
+          >
+            <option value="anthropic">Anthropic</option>
+            <option value="openai">OpenAI</option>
+          </select>
+        </label>
+        <label>
+          API key
+          <input
+            type="password"
+            autocomplete="off"
+            value={apiKey}
+            onInput={(e) => {
+              setApiKey(e.currentTarget.value);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          class="secondary"
+          disabled={busy || apiKey === ''}
+          onClick={() => {
+            reword(
+              rewriteDraft({
+                provider,
+                apiKey,
+                draft: base.draft,
+                ledger: base.ledger,
+                fetchFn,
+              }),
+            );
+          }}
+        >
+          {busy ? 'Rewording...' : 'Reword'}
+        </button>
+      </div>
+      <p class="muted">
+        Your key stays in this browser tab and goes only to that provider.
+      </p>
+    </div>
+  );
+  return (
+    <section class="card" aria-labelledby="update-h">
+      <Segments
+        label="Update sections"
+        parts={[
+          {
+            id: 'draft',
+            name: 'Draft',
+            node: (
+              <>
+                {docCol}
+                {keyOpen && byo}
+              </>
+            ),
+          },
+          { id: 'sign', name: 'Sign', node: signView },
+        ]}
+      >
+        <div class="update-grid">
+          {docCol}
+          {signView}
+          <aside class="verify-note">
+            <h3>How anyone checks it</h3>
+            <ol>
+              <li>The signer posts the exact text from the draft.</li>
+              <li>
+                The wallet signs a memo holding the token and a hash of that
+                text.
+              </li>
+              <li>
+                The verify page recomputes the hash and checks the signer is the
+                token's authority.
+              </li>
+            </ol>
+            <p class="muted small">
+              Change one character and the hash differs, so the page says No.
+            </p>
+          </aside>
+        </div>
+        {keyOpen && byo}
+      </Segments>
     </section>
   );
 }

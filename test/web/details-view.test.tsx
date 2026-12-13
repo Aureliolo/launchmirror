@@ -285,7 +285,7 @@ describe('trades table', () => {
     expect(rows[0]).toEqual([
       '23:57:40',
       'Buy',
-      '1,234.50',
+      '$1,234.50',
       '1,500',
       '$0.0₅8540',
       'EHZr...AQgM',
@@ -371,7 +371,7 @@ describe('token header and pool cards', () => {
     );
   });
 
-  it('says the age is a floor when the pool list was cut, and keeps the Market cap label for an FDV fallback', async () => {
+  it('says the age is a floor when the pool list was cut, and labels an FDV fallback FDV', async () => {
     const el = await show(
       <StatStrip
         mirror={{
@@ -386,7 +386,7 @@ describe('token header and pool cards', () => {
       'at least 4 d 2 h',
     );
     const first = el.querySelector('dt');
-    expect(first?.textContent).toBe('Market cap');
+    expect(first?.textContent).toBe('FDV');
     expect(el.querySelector('[data-figure=fdv_usd] dd')?.textContent).toContain(
       'FDV',
     );

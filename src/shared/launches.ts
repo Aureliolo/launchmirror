@@ -20,14 +20,6 @@ export interface LaunchList {
 
 const MINUTE_MS = 60_000;
 
-const DAY_MS = 24 * 60 * MINUTE_MS;
-
-/** A pool under a day old has no 24h window of its own, so its change runs from launch. */
-export function isNewToday(createdAt: string | null, now: number): boolean {
-  const created = createdAt === null ? Number.NaN : Date.parse(createdAt);
-  return !Number.isNaN(created) && now - created < DAY_MS;
-}
-
 /** How long ago a pool was created, in the largest whole unit. */
 export function ageText(createdAt: string | null, now: number): string {
   const created = createdAt === null ? Number.NaN : Date.parse(createdAt);

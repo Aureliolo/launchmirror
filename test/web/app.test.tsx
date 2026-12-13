@@ -138,7 +138,7 @@ describe('the header stat strip', () => {
   it('falls back to the fully diluted value, labelled FDV, when there is no market cap', async () => {
     const fdv = valueOf(sailor);
     const text = await strip(sailor);
-    expect(text).toMatch(/^Market cap/);
+    expect(text).toMatch(/^FDV/);
     expect(text).toContain('FDV, no market cap');
     expect(
       document.querySelector('.stat-strip [data-figure="fdv_usd"] dd')
@@ -2873,7 +2873,7 @@ describe('the home page', () => {
     expect(links[0]?.textContent).toContain('20 min ago');
     expect(links[0]?.textContent).toContain('$2.1k liquidity');
     expect(links[0]?.textContent).toContain('$9.5k market cap');
-    expect(links[0]?.textContent).toContain('-4.2% since launch');
+    expect(links[0]?.textContent).toContain('-4.2% 24h');
     expect(links[0]?.querySelector('.logo')?.textContent).toBe('F');
     expect(document.querySelector('.launches')?.textContent).toContain(
       'New on Solana',
@@ -2910,7 +2910,6 @@ describe('the home page', () => {
     await until(() => document.querySelector('.launch') !== null);
     const text = document.querySelector('.launch')?.textContent;
     expect(text).toContain('+12.0% 24h');
-    expect(text).not.toContain('since launch');
   });
 
   it('keeps the launch ages current without a new fetch', async () => {
@@ -2943,7 +2942,7 @@ describe('the home page', () => {
       '20 min ago',
     );
     expect(document.querySelector('.launch')?.textContent).toContain(
-      '0.0% since launch',
+      '0.0% 24h',
     );
     expect(document.querySelector('.launch')?.textContent).not.toContain(
       '-0.0%',

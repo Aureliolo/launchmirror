@@ -29,7 +29,14 @@ import {
   SocialLinks,
 } from './details-view';
 import { PriceCard } from './price-chart';
-import { Pane, ViewNav, useScrollCue, type ViewId } from './views';
+import {
+  Pane,
+  SegTabs,
+  Segments,
+  ViewNav,
+  useScrollCue,
+  type ViewId,
+} from './views';
 import {
   formatAge,
   MainPoolCard,
@@ -39,6 +46,7 @@ import {
 } from './trading-view';
 import {
   FigureValue,
+  PHONE,
   SourcesMark,
   sourceTitle,
   useMedia,
@@ -63,9 +71,6 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   holders_count: 'Holders',
   top10_holder_share_pct: 'Top 10 holder share',
 };
-
-/** Below this width the header is one line and its figures move into the Overview. */
-const PHONE = '(max-width: 40rem)';
 
 /** The figures that lead the header. The market panel shows the rest. */
 const HEADLINE = ['price_usd', 'price_change_24h_pct'];
@@ -191,7 +196,7 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
             ? mirror.figures.find((f) => f.id === 'fdv_usd')
             : undefined;
         const figure = own ?? fallback;
-        const label = name;
+        const label = figure?.id === 'fdv_usd' ? 'FDV' : name;
         return (
           <div
             class="stat"
@@ -336,6 +341,59 @@ export function MirrorView(props: {
       )}
     </>
   );
+  const priceCard = (
+    <PriceCard
+      mirror={mirror}
+      fetchFn={fetchFn}
+      price={price}
+      change={change}
+      headline={headline}
+      lastTradeAt={lastTradeAt}
+    />
+  );
+  const infoCard = (tokenFigures.length > 0 || tokenSkipped.length > 0) && (
+    <div class="card info-card">
+      <Group title="Token" figures={tokenFigures} skipped={tokenSkipped} />
+      <p class="muted caption source-row">
+        <SourcesMark
+          line
+          ariaLabel="Sources of the token figures"
+          entries={tokenFigures.map((f) => ({
+            label: f.label,
+            source: f.source,
+          }))}
+        />
+      </p>
+    </div>
+  );
+  const safetyCard = (
+    <SafetyCard
+      mirror={mirror}
+      market={{
+        cells: <Cells figures={marketFigures} skipped={marketSkipped} />,
+        sources: [
+          ...rest,
+          ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
+        ].map((f) => ({ label: f.label, source: f.source })),
+        empty: marketFigures.length + marketSkipped.length === 0,
+      }}
+    />
+  );
+  const poolCard = mirror.pools && (
+    <MainPoolCard
+      list={mirror.pools}
+      mainPool={mainPool}
+      mint={mirror.mint}
+      figures={mirror.figures.filter((f) => POOL_IDS.includes(f.id))}
+    />
+  );
+  const tradesCard = <TradesCard mirror={mirror} fetchFn={fetchFn} />;
+  const activityCard = mirror.activity && (
+    <TradingCard activity={mirror.activity} lastTradeAt={lastTradeAt} />
+  );
+  const holdersCard = (
+    <HoldersCard mirror={mirror} fetchFn={fetchFn} shown={view === 'trading'} />
+  );
   return (
     <section class="token-top" aria-labelledby="mirror-h">
       <div class="token">
@@ -369,81 +427,59 @@ export function MirrorView(props: {
         />
         <div class="panes" ref={panes}>
           <Pane id="overview" active={view}>
-            {phone && (
-              <div class="phone-summary">
-                <Pills mirror={mirror} />
-                <StatStrip mirror={mirror} />
-                {toolbar}
-              </div>
-            )}
-            <PriceCard
-              mirror={mirror}
-              fetchFn={fetchFn}
-              price={price}
-              change={change}
-              headline={headline}
-              lastTradeAt={lastTradeAt}
-            />
-            <div class="rail">
-              {(tokenFigures.length > 0 || tokenSkipped.length > 0) && (
-                <div class="card info-card">
-                  <Group
-                    title="Token"
-                    figures={tokenFigures}
-                    skipped={tokenSkipped}
-                  />
-                  <p class="muted caption source-row">
-                    <SourcesMark
-                      line
-                      ariaLabel="Sources of the token figures"
-                      entries={tokenFigures.map((f) => ({
-                        label: f.label,
-                        source: f.source,
-                      }))}
-                    />
-                  </p>
-                </div>
-              )}
-              <SafetyCard
-                mirror={mirror}
-                market={{
-                  cells: (
-                    <Cells figures={marketFigures} skipped={marketSkipped} />
+            <Segments
+              label="Overview sections"
+              parts={[
+                { id: 'chart', name: 'Chart', node: priceCard },
+                {
+                  id: 'summary',
+                  name: 'Summary',
+                  node: (
+                    <>
+                      <div class="phone-summary">
+                        <Pills mirror={mirror} />
+                        <StatStrip mirror={mirror} />
+                        {toolbar}
+                      </div>
+                      {poolCard}
+                    </>
                   ),
-                  sources: [
-                    ...rest,
-                    ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
-                  ].map((f) => ({ label: f.label, source: f.source })),
-                  empty: marketFigures.length + marketSkipped.length === 0,
-                }}
-              />
-              {mirror.pools && (
-                <MainPoolCard
-                  list={mirror.pools}
-                  mainPool={mainPool}
-                  mint={mirror.mint}
-                  figures={mirror.figures.filter((f) =>
-                    POOL_IDS.includes(f.id),
-                  )}
-                />
-              )}
-            </div>
+                },
+                {
+                  id: 'safety',
+                  name: 'Token and safety',
+                  node: (
+                    <>
+                      {infoCard}
+                      {safetyCard}
+                    </>
+                  ),
+                },
+              ]}
+            >
+              {priceCard}
+              <div class="rail">
+                {infoCard}
+                {safetyCard}
+                {poolCard}
+              </div>
+            </Segments>
           </Pane>
           <Pane id="trading" active={view}>
-            <TradesCard mirror={mirror} fetchFn={fetchFn} />
-            <div class="trading-side">
-              {mirror.activity && (
-                <TradingCard
-                  activity={mirror.activity}
-                  lastTradeAt={lastTradeAt}
-                />
-              )}
-              <HoldersCard
-                mirror={mirror}
-                fetchFn={fetchFn}
-                shown={view === 'trading'}
-              />
-            </div>
+            <Segments
+              label="Trading sections"
+              parts={[
+                { id: 'trades', name: 'Trades', node: tradesCard },
+                { id: 'activity', name: 'Activity', node: activityCard },
+                { id: 'holders', name: 'Holders', node: holdersCard },
+              ]}
+            >
+              {tradesCard}
+              <div class="trading-side">
+                {activityCard}
+                {holdersCard}
+              </div>
+            </Segments>
           </Pane>
           {mirror.pools && (
             <Pane id="pools" active={view}>
@@ -637,6 +673,10 @@ export function CohortView(props: {
 }) {
   const cohort = ownFromMirror(props.cohort, props.figures);
   const compare = props.compare ?? null;
+  const phone = useMedia(PHONE);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const shownRank =
+    cohort.ranks.find((rank) => rank.id === picked)?.id ?? cohort.ranks[0]?.id;
   const { peers, launched } = cohort;
   const idleCount = launched.value - peers.value;
   const field = cohort.ranks[0]?.outOf;
@@ -664,6 +704,17 @@ export function CohortView(props: {
           'Fewer than 5 pools traded in the first window, so it was widened once. '}
         Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
+      {phone && cohort.ranks.length > 1 && (
+        <SegTabs
+          label="Metrics"
+          items={cohort.ranks.map((rank) => ({
+            id: rank.id,
+            name: rank.label,
+          }))}
+          active={shownRank}
+          onSelect={setPicked}
+        />
+      )}
       <table class="bars">
         <thead>
           <tr>
@@ -688,7 +739,7 @@ export function CohortView(props: {
             const own = cohort.owns?.[rank.id];
             const values = cohort.peerValues?.[rank.id];
             return (
-              <tr key={rank.id}>
+              <tr key={rank.id} hidden={phone && rank.id !== shownRank}>
                 <th scope="row" title={`Source: ${sourceTitle(rank.source)}`}>
                   {rank.label}
                 </th>

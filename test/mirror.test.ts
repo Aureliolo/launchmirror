@@ -619,6 +619,30 @@ describe('GET /api/mirror', () => {
       asFetch(fetchFn),
     );
 
+  it('writes the logo to KV only when it differs from the kept one, never on a repeat read', async () => {
+    const env = makeEnv();
+    const fetchFn = fixtureFetch(PUMP);
+    const shown = await (
+      await call(env, PUMP, fetchFn)
+    ).json<{
+      image: string;
+    }>();
+    await env.WATCH.put(
+      `meta:${PUMP}`,
+      JSON.stringify({ name: 'Old', image: 'https://i.test/old.png' }),
+    );
+    const put = vi.spyOn(env.WATCH, 'put');
+    await call(env, PUMP, fetchFn);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(await env.WATCH.get(`meta:${PUMP}`, 'json')).toEqual({
+      name: 'Old',
+      image: shown.image,
+    });
+    await call(env, PUMP, fetchFn);
+    await call(env, PUMP, fetchFn);
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the mirror', async () => {
     const response = await call(makeEnv(), PUMP, fixtureFetch(PUMP));
     expect(response.status).toBe(200);
