@@ -20,6 +20,14 @@ import { SEARCH_MIN, looksLikeAddress } from '../shared/search';
 import { ActivityView } from './activity-view';
 import type { CompareResult } from '../shared/compare';
 import { CompareView } from './compare-view';
+import {
+  CueBox,
+  Pane,
+  VIEWS,
+  viewFromHash,
+  viewHref,
+  type ViewId,
+} from './views';
 import { LaunchesView } from './launches-view';
 import { CohortView, MirrorView, NoPeers } from './mirror-view';
 import { SearchView, type Lookup } from './search-view';
@@ -82,10 +90,12 @@ function Footer() {
 
 function Mirrored(props: {
   readonly mint: string;
+  readonly view: ViewId;
+  readonly onView: (id: ViewId) => void;
   readonly fetchFn: typeof fetch;
   readonly signer: MemoSigner;
 }) {
-  const { mint, fetchFn, signer } = props;
+  const { mint, view, onView, fetchFn, signer } = props;
   const [mirror, refreshMirror] = useRemote(
     mint,
     () => getMirror(fetchFn, mint),
@@ -116,63 +126,82 @@ function Mirrored(props: {
     );
   return (
     <Async remote={mirror} what="CoinGecko data">
-      {(data) => (
-        <div class="page-grid">
+      {(data) => {
+        const hasCompare =
+          data.launchpad.dexId !== null && compared?.status !== 'too_small';
+        const available = VIEWS.map((v) => v.id).filter((id) =>
+          id === 'pools'
+            ? data.pools
+            : id === 'side' || id === 'charts'
+              ? hasCompare
+              : true,
+        );
+        const active = available.includes(view) ? view : 'overview';
+        return (
           <MirrorView
             mirror={data}
             fetchFn={fetchFn}
+            view={active}
+            available={available}
+            onView={onView}
             onRefresh={refreshMirror}
-          />
-          <div class="peers">
-            {cohortKey === null ? (
-              data.launchpad.dexId === null ? (
-                <NoPeers />
-              ) : null
-            ) : (
-              <Async remote={cohort} what="peer comparison">
-                {(c) =>
-                  c === null ? null : (
-                    <CohortView
-                      cohort={c}
-                      figures={data.figures}
-                      compare={compared}
-                      onWider={setHalf}
-                    />
-                  )
+          >
+            <Pane id="ranking" active={active}>
+              {cohortKey === null ? (
+                data.launchpad.dexId === null ? (
+                  <NoPeers />
+                ) : null
+              ) : (
+                <Async remote={cohort} what="peer comparison">
+                  {(c) =>
+                    c === null ? null : (
+                      <CohortView
+                        cohort={c}
+                        figures={data.figures}
+                        compare={compared}
+                        onWider={setHalf}
+                      />
+                    )
+                  }
+                </Async>
+              )}
+            </Pane>
+            <CompareView
+              mirror={data}
+              fetchFn={fetchFn}
+              half={half}
+              view={active}
+              onData={setCompared}
+            />
+            <Pane id="watch" active={active}>
+              <WatchView
+                mint={mint}
+                fetchFn={fetchFn}
+                remote={watch}
+                reload={reloadWatch}
+                figures={data.figures}
+              />
+            </Pane>
+            <Pane id="update" active={active}>
+              <UpdateView
+                mirror={data}
+                cohort={cohort.status === 'ok' ? cohort.data : null}
+                alerts={
+                  watch.status === 'ok' && watch.data ? watch.data.alerts : []
                 }
-              </Async>
-            )}
-          </div>
-          <CompareView
-            mirror={data}
-            fetchFn={fetchFn}
-            half={half}
-            onData={setCompared}
-          />
-          <WatchView
-            mint={mint}
-            fetchFn={fetchFn}
-            remote={watch}
-            reload={reloadWatch}
-            figures={data.figures}
-          />
-          <UpdateView
-            mirror={data}
-            cohort={cohort.status === 'ok' ? cohort.data : null}
-            alerts={
-              watch.status === 'ok' && watch.data ? watch.data.alerts : []
-            }
-            settled={
-              (cohortKey === null ||
-                cohort.status === 'ok' ||
-                cohort.status === 'error') &&
-              (watch.status === 'ok' || watch.status === 'error')
-            }
-            fetchFn={fetchFn}
-            signer={signer}
-          />
-        </div>
-      )}
+                settled={
+                  (cohortKey === null ||
+                    cohort.status === 'ok' ||
+                    cohort.status === 'error') &&
+                  (watch.status === 'ok' || watch.status === 'error')
+                }
+                fetchFn={fetchFn}
+                signer={signer}
+              />
+            </Pane>
+          </MirrorView>
+        );
+      }}
     </Async>
   );
 }
@@ -243,6 +272,9 @@ export function App(props: AppProps) {
     linked !== null && isAddress(linked) ? linked : null,
   );
   const [lookup, setLookup] = useState<Lookup>({ status: 'idle' });
+  const [view, setView] = useState<ViewId>(() =>
+    viewFromHash(window.location.hash),
+  );
   const searched = useRef(new Map<string, Lookup>());
   const latest = useRef('');
   const [problem, setProblem] = useState<string | null>(
@@ -292,8 +324,10 @@ export function App(props: AppProps) {
           : NOT_A_MINT,
     );
     setMint(next !== '' && isAddress(next) ? next : null);
-    if (push && next !== '' && isAddress(next))
+    if (push && next !== '' && isAddress(next)) {
       window.history.pushState(null, '', `/?mint=${next}`);
+      setView('overview');
+    }
   };
 
   useEffect(() => {
@@ -302,6 +336,7 @@ export function App(props: AppProps) {
         new URLSearchParams(window.location.search).get('mint') ?? '',
         false,
       );
+      setView(viewFromHash(window.location.hash));
     };
     window.addEventListener('popstate', onBack);
     return () => {
@@ -391,16 +426,24 @@ export function App(props: AppProps) {
             </a>
           </h1>
           {!verifying && mint !== null && finder(true)}
-          <p class="nav">
-            {verifying ? (
-              <a href="/">Check a token</a>
-            ) : (
-              <a href="/verify">Verify an update</a>
-            )}
-          </p>
+          {!verifying && mint !== null && (
+            <div class="try-row">
+              <span class="muted">Examples:</span>
+              {examples}
+            </div>
+          )}
+          {(verifying || mint === null) && (
+            <p class="nav">
+              {verifying ? (
+                <a href="/">Check a token</a>
+              ) : (
+                <a href="/verify">Verify an update</a>
+              )}
+            </p>
+          )}
         </div>
       </header>
-      <main>
+      <main class={mint !== null && !verifying ? 'token-main' : undefined}>
         {verifying ? (
           <div class="narrow">
             {sig === null || cluster === null ? (
@@ -433,7 +476,7 @@ export function App(props: AppProps) {
         ) : (
           <>
             {mint === null && (
-              <div class="home">
+              <CueBox className="home">
                 <div class="hero">
                   <p class="tagline">{TAGLINE}</p>
                   <p class="headline">{HERO_LINE}</p>
@@ -466,13 +509,7 @@ export function App(props: AppProps) {
                     <LaunchesView list={launches.data} />
                   )}
                 </div>
-              </div>
-            )}
-            {mint !== null && (
-              <div class="try-row">
-                <span class="muted">Examples:</span>
-                {examples}
-              </div>
+              </CueBox>
             )}
             {mint !== null && alertText}
             {mint !== null && found}
@@ -480,6 +517,11 @@ export function App(props: AppProps) {
               <Mirrored
                 key={mint}
                 mint={mint}
+                view={view}
+                onView={(id) => {
+                  window.history.pushState(null, '', viewHref(mint, id));
+                  setView(id);
+                }}
                 fetchFn={fetchFn}
                 signer={signer}
               />

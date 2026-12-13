@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useRef, useState } from 'preact/hooks';
 import type { Figure } from '../shared/evidence';
 import { getTrades, type Mirror, type CohortResult } from './api';
 import { DEX_NAMES, dexName } from '../shared/format';
@@ -27,6 +28,7 @@ import {
   SocialLinks,
 } from './details-view';
 import { PriceCard } from './price-chart';
+import { Pane, ViewNav, useScrollCue, type ViewId } from './views';
 import {
   formatAge,
   MainPoolCard,
@@ -227,12 +229,20 @@ function CopyMint({ mint }: { readonly mint: string }) {
   );
 }
 
+/** The token header stays above every view. The other views arrive as children. */
 export function MirrorView(props: {
   readonly mirror: Mirror;
   readonly fetchFn: typeof fetch;
+  readonly view: ViewId;
+  readonly available: readonly ViewId[];
+  readonly onView: (id: ViewId) => void;
   readonly onRefresh?: () => void;
+  readonly children?: ComponentChildren;
 }) {
-  const { mirror, fetchFn, onRefresh } = props;
+  const { mirror, fetchFn, view, available, onView, onRefresh, children } =
+    props;
+  const panes = useRef<HTMLDivElement>(null);
+  useScrollCue(panes);
   const title = mirror.name ?? mirror.symbol ?? 'Unnamed token';
   const byId = new Map(mirror.figures.map((f) => [f.id, f]));
   const price = byId.get('price_usd');
@@ -309,65 +319,88 @@ export function MirrorView(props: {
           </p>
         )}
       </div>
-      <div class="dash">
-        <div class="dash-main">
-          <PriceCard
-            mirror={mirror}
-            fetchFn={fetchFn}
-            price={price}
-            change={change}
-            headline={headline}
-            lastTradeAt={lastTradeAt}
-          />
-          <DetailTabs mirror={mirror} fetchFn={fetchFn} />
-        </div>
-        <div class="dash-rail">
-          <div class="card info-card">
-            <Group
-              title="Market, whole token"
-              figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
-              skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
+      <div class="shell">
+        <ViewNav
+          mint={mirror.mint}
+          active={view}
+          available={available}
+          onSelect={onView}
+        />
+        <div class="panes" ref={panes}>
+          <Pane id="overview" active={view}>
+            <PriceCard
+              mirror={mirror}
+              fetchFn={fetchFn}
+              price={price}
+              change={change}
+              headline={headline}
+              lastTradeAt={lastTradeAt}
             />
-            <Group
-              title="Token"
-              figures={rest.filter(
-                (f) => !MARKET_IDS.includes(f.id) && !POOL_IDS.includes(f.id),
+            <div class="rail">
+              <div class="card info-card">
+                <Group
+                  title="Market, whole token"
+                  figures={rest.filter((f) => MARKET_IDS.includes(f.id))}
+                  skipped={skipped.filter((id) => MARKET_IDS.includes(id))}
+                />
+                <Group
+                  title="Token"
+                  figures={rest.filter(
+                    (f) =>
+                      !MARKET_IDS.includes(f.id) && !POOL_IDS.includes(f.id),
+                  )}
+                  skipped={skipped.filter(
+                    (id) => !MARKET_IDS.includes(id) && !POOL_IDS.includes(id),
+                  )}
+                />
+                <p class="muted caption source-row">
+                  <SourcesMark
+                    line
+                    ariaLabel="Sources of the market figures"
+                    entries={[
+                      ...rest,
+                      ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
+                    ].map((f) => ({
+                      label: f.label,
+                      source: f.source,
+                    }))}
+                  />
+                </p>
+              </div>
+              <SafetyCard mirror={mirror} />
+              {mirror.pools && (
+                <MainPoolCard
+                  list={mirror.pools}
+                  mainPool={mainPool}
+                  mint={mirror.mint}
+                  figures={mirror.figures.filter((f) =>
+                    POOL_IDS.includes(f.id),
+                  )}
+                />
               )}
-              skipped={skipped.filter(
-                (id) => !MARKET_IDS.includes(id) && !POOL_IDS.includes(id),
-              )}
-            />
-            <p class="muted caption source-row">
-              <SourcesMark
-                line
-                ariaLabel="Sources of the market figures"
-                entries={[
-                  ...rest,
-                  ...mirror.figures.filter((f) => STRIP_IDS.includes(f.id)),
-                ].map((f) => ({
-                  label: f.label,
-                  source: f.source,
-                }))}
+            </div>
+          </Pane>
+          <Pane id="trading" active={view}>
+            <DetailTabs mirror={mirror} fetchFn={fetchFn} />
+            {mirror.activity && (
+              <TradingCard
+                activity={mirror.activity}
+                lastTradeAt={lastTradeAt}
               />
-            </p>
-          </div>
-          <SafetyCard mirror={mirror} />
+            )}
+          </Pane>
           {mirror.pools && (
-            <MainPoolCard
-              list={mirror.pools}
-              mainPool={mainPool}
-              mint={mirror.mint}
-              figures={mirror.figures.filter((f) => POOL_IDS.includes(f.id))}
-            />
+            <Pane id="pools" active={view}>
+              <PoolsCard
+                list={mirror.pools}
+                mainPool={mainPool}
+                mint={mirror.mint}
+              />
+            </Pane>
           )}
+          {children}
         </div>
       </div>
-      {mirror.activity && (
-        <TradingCard activity={mirror.activity} lastTradeAt={lastTradeAt} />
-      )}
-      {mirror.pools && (
-        <PoolsCard list={mirror.pools} mainPool={mainPool} mint={mirror.mint} />
-      )}
     </section>
   );
 }

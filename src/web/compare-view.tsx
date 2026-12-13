@@ -16,6 +16,7 @@ import { formatDate, formatUtc } from '../shared/cohort-wording';
 import { formatFigure } from '../shared/format';
 import { MIN_LIVE_VOLUME_USD, isLivePeer, rankAmong } from '../shared/rank';
 import { getCompare, type Mirror } from './api';
+import { Pane, type ViewId } from './views';
 import {
   Async,
   FigureValue,
@@ -895,10 +896,11 @@ function Scatter(props: {
 function Body(props: {
   readonly data: CompareResult;
   readonly mirror: Mirror;
+  readonly view: ViewId | undefined;
   readonly onChoose: (peers: readonly string[]) => void;
   readonly onData?: ((data: CompareResult) => void) | undefined;
 }) {
-  const { data, mirror, onChoose, onData } = props;
+  const { data, mirror, view, onChoose, onData } = props;
   const usd1k = `$${MIN_LIVE_VOLUME_USD.toLocaleString('en-US')}`;
   const [slot, setSlot] = useState<number | null>(null);
   useEffect(() => {
@@ -917,94 +919,100 @@ function Body(props: {
     { label: 'Our pool', source: data.sources.own },
   ];
   return (
-    <div class="compare">
-      <section class="card compare-card wide" aria-labelledby="compare-h">
-        <h2 id="compare-h">Side by side</h2>
-        <p class="muted">
-          Our token against up to {MAX_COMPARED} peers from the{' '}
-          {data.pools.filter((p) => !p.ours && isLivePeer(p)).length} that
-          traded {usd1k} or more in the last day. A bar shows each pool against
-          the longest in its row, and the small rank is among those pools.
-        </p>
-        <Table
-          data={data}
-          columns={columns}
-          mirror={mirror}
-          onSwap={setSlot}
-          onRemove={(address) => {
-            onChoose(data.selected.filter((a) => a !== address));
-          }}
-        />
-        {slot !== null && (
-          <Swapper
+    <>
+      <Pane id="side" active={view} className="compare">
+        <section class="card compare-card wide" aria-labelledby="compare-h">
+          <h2 id="compare-h">Side by side</h2>
+          <p class="muted">
+            Our token against up to {MAX_COMPARED} peers from the{' '}
+            {data.pools.filter((p) => !p.ours && isLivePeer(p)).length} that
+            traded {usd1k} or more in the last day. A bar shows each pool
+            against the longest in its row, and the small rank is among those
+            pools.
+          </p>
+          <Table
             data={data}
+            columns={columns}
             mirror={mirror}
-            slot={slot}
-            onCancel={() => {
-              setSlot(null);
-            }}
-            onPick={(address) => {
-              const next = [...data.selected];
-              next[slot] = address;
-              setSlot(null);
-              onChoose(next);
+            onSwap={setSlot}
+            onRemove={(address) => {
+              onChoose(data.selected.filter((a) => a !== address));
             }}
           />
-        )}
-        <p class="muted caption source-row">
-          <span />
-          <SourcesMark
-            line
-            ariaLabel="Sources of the side-by-side comparison"
-            entries={peerSource}
-          />
-        </p>
-      </section>
-      <section class="card compare-card wide" aria-labelledby="overlay-h">
-        <h2 id="overlay-h">Price change, overlaid</h2>
-        <p class="muted">
-          Each line is the price move in percent from the first 15-minute candle
-          of the last 24 hours, so pools of any price share one axis. The figure
-          by each name is where its line ends. The tables show CoinGecko&apos;s
-          24h change, which is measured over a different span, so the two can
-          differ. Hover the chart to bring the peers forward.
-        </p>
-        <WhenVisible height={420}>
-          <Overlay data={data} columns={columns} mirror={mirror} />
-        </WhenVisible>
-        <p class="muted caption source-row">
-          <span />
-          <SourcesMark
-            line
-            ariaLabel="Sources of the overlaid chart"
-            entries={data.series.map((s) => ({
-              label:
-                data.pools.find((p) => p.address === s.address)?.name ??
-                s.address,
-              source: s.source,
-            }))}
-          />
-        </p>
-      </section>
-      <section class="card compare-card wide" aria-labelledby="scatter-h">
-        <h2 id="scatter-h">The whole peer set</h2>
-        <p class="muted">
-          Liquidity against 24h volume on log scales. Pools above the dashed
-          line trade more than they hold.
-        </p>
-        <WhenVisible height={460}>
-          <Scatter data={data} columns={columns} mirror={mirror} />
-        </WhenVisible>
-        <p class="muted caption source-row">
-          <span />
-          <SourcesMark
-            line
-            ariaLabel="Sources of the peer scatter"
-            entries={peerSource}
-          />
-        </p>
-      </section>
-    </div>
+          {slot !== null && (
+            <Swapper
+              data={data}
+              mirror={mirror}
+              slot={slot}
+              onCancel={() => {
+                setSlot(null);
+              }}
+              onPick={(address) => {
+                const next = [...data.selected];
+                next[slot] = address;
+                setSlot(null);
+                onChoose(next);
+              }}
+            />
+          )}
+          <p class="muted caption source-row">
+            <span />
+            <SourcesMark
+              line
+              ariaLabel="Sources of the side-by-side comparison"
+              entries={peerSource}
+            />
+          </p>
+        </section>
+      </Pane>
+      <Pane id="charts" active={view} className="compare">
+        <section class="card compare-card wide" aria-labelledby="overlay-h">
+          <h2 id="overlay-h">Price change, overlaid</h2>
+          <p class="muted">
+            Each line is the price move in percent from the first 15-minute
+            candle of the last 24 hours, so pools of any price share one axis.
+            The figure by each name is where its line ends. The tables show
+            CoinGecko&apos;s 24h change, which is measured over a different
+            span, so the two can differ. Hover the chart to bring the peers
+            forward.
+          </p>
+          <WhenVisible height={420}>
+            <Overlay data={data} columns={columns} mirror={mirror} />
+          </WhenVisible>
+          <p class="muted caption source-row">
+            <span />
+            <SourcesMark
+              line
+              ariaLabel="Sources of the overlaid chart"
+              entries={data.series.map((s) => ({
+                label:
+                  data.pools.find((p) => p.address === s.address)?.name ??
+                  s.address,
+                source: s.source,
+              }))}
+            />
+          </p>
+        </section>
+        <section class="card compare-card wide" aria-labelledby="scatter-h">
+          <h2 id="scatter-h">The whole peer set</h2>
+          <p class="muted">
+            Liquidity against 24h volume on log scales. Pools above the dashed
+            line trade more than they hold.
+          </p>
+          <WhenVisible height={460}>
+            <Scatter data={data} columns={columns} mirror={mirror} />
+          </WhenVisible>
+          <p class="muted caption source-row">
+            <span />
+            <SourcesMark
+              line
+              ariaLabel="Sources of the peer scatter"
+              entries={peerSource}
+            />
+          </p>
+        </section>
+      </Pane>
+    </>
   );
 }
 
@@ -1012,9 +1020,10 @@ export function CompareView(props: {
   readonly mirror: Mirror;
   readonly fetchFn?: typeof fetch;
   readonly half?: number | null;
+  readonly view?: ViewId;
   readonly onData?: (data: CompareResult) => void;
 }) {
-  const { mirror, fetchFn = fetch, half = null, onData } = props;
+  const { mirror, fetchFn = fetch, half = null, view, onData } = props;
   const pool =
     mirror.launchpad.dexId === null ? null : (mirror.mainPool?.address ?? null);
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
@@ -1029,16 +1038,27 @@ export function CompareView(props: {
     true,
   );
   if (pool === null) return null;
+  const waiting = (id: ViewId) => (
+    <Pane id={id} active={view}>
+      <Async remote={remote} what="side-by-side comparison">
+        {() => null}
+      </Async>
+    </Pane>
+  );
+  if (remote.status !== 'ok')
+    return (
+      <>
+        {waiting('side')}
+        {waiting('charts')}
+      </>
+    );
   return (
-    <Async remote={remote} what="side-by-side comparison">
-      {(data) => (
-        <Body
-          data={data}
-          mirror={mirror}
-          onChoose={setChosen}
-          onData={onData}
-        />
-      )}
-    </Async>
+    <Body
+      view={view}
+      data={remote.data}
+      mirror={mirror}
+      onChoose={setChosen}
+      onData={onData}
+    />
   );
 }

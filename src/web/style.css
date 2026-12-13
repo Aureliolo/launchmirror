@@ -662,9 +662,6 @@ button.example.active {
 }
 
 /* Token page: header, dashboard grid, price chart, tables, rail */
-.token-top {
-  margin-top: var(--gap);
-}
 .token {
   display: flex;
   gap: 1rem;
@@ -725,51 +722,6 @@ a.button-link:hover {
   font-size: var(--fs-small);
 }
 /* The rail and main wrappers only group the cards: each card sits in the token section's own grid. */
-.dash,
-.dash-main,
-.dash-rail {
-  display: contents;
-}
-.token-top {
-  display: grid;
-  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
-  grid-template-areas:
-    'head head'
-    'price info'
-    'tabs safety'
-    'trading pool'
-    'pools pools';
-  gap: var(--gap);
-}
-.token-top .card {
-  margin: 0;
-}
-.token-top > .token {
-  grid-area: head;
-}
-.price-card {
-  grid-area: price;
-}
-.info-card {
-  grid-area: info;
-}
-.pool-card {
-  grid-area: pool;
-}
-.trading-card {
-  grid-area: trading;
-}
-.pools-card {
-  grid-area: pools;
-}
-.tabs-card {
-  grid-area: tabs;
-  min-width: 0;
-}
-.safety-card {
-  grid-area: safety;
-  align-self: start;
-}
 .tabs-card .seg {
   margin-bottom: 0.5rem;
 }
@@ -2101,35 +2053,7 @@ footer a {
   color: var(--accent-fg);
 }
 
-@media (min-width: 100rem) {
-  .token-top {
-    grid-template-columns: minmax(0, 9fr) minmax(0, 3fr);
-    grid-template-rows: auto auto 1fr auto auto auto;
-    grid-template-areas:
-      'head head'
-      'price info'
-      'price pool'
-      'tabs safety'
-      'trading trading'
-      'pools pools';
-  }
-  .pool-card {
-    align-self: start;
-  }
-}
 @media (max-width: 64rem) {
-  .token-top {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'head'
-      'price'
-      'tabs'
-      'info'
-      'safety'
-      'pool'
-      'trading'
-      'pools';
-  }
   .home {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2317,13 +2241,6 @@ footer a {
   --c1: #5ab0ff;
   --c2: #f6bd4a;
   --c3: #c58bff;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 1rem;
-  grid-column: 1 / -1;
-}
-.compare .card.wide {
-  grid-column: 1 / -1;
 }
 .compare .s0 {
   --c: var(--c0);
@@ -2617,11 +2534,6 @@ footer a {
   align-items: center;
   gap: 0.35rem;
 }
-@media (max-width: 64rem) {
-  .compare {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 40rem) {
   .swap-bar {
     flex-direction: column;
@@ -2699,66 +2611,6 @@ footer a {
 }
 .token .fresh {
   margin-left: 0;
-}
-.dash-rail {
-  grid-area: rail;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-  min-width: 0;
-}
-.dash-rail > .card {
-  align-self: stretch;
-}
-.token-top {
-  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
-  grid-template-rows: none;
-  grid-template-areas:
-    'head head'
-    'price rail'
-    'tabs rail'
-    'trading trading'
-    'pools pools';
-}
-.trading-card,
-.tabs-card {
-  align-self: start;
-}
-@media (min-width: 100rem) {
-  .token-top {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-areas: none;
-  }
-  .token-top > .token {
-    grid-area: 1 / 1 / 2 / -1;
-  }
-  .price-card {
-    grid-area: 2 / 1 / 3 / 10;
-  }
-  .dash-rail {
-    grid-area: 2 / 10 / 3 / -1;
-  }
-  .tabs-card {
-    grid-area: 3 / 1 / 4 / 7;
-  }
-  .trading-card {
-    grid-area: 3 / 7 / 4 / -1;
-  }
-  .pools-card {
-    grid-area: 4 / 1 / 5 / -1;
-  }
-}
-@media (max-width: 64rem) {
-  .token-top {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'head'
-      'price'
-      'tabs'
-      'rail'
-      'trading'
-      'pools';
-  }
 }
 @media (max-width: 40rem) {
   .stat-strip {
@@ -2964,4 +2816,380 @@ a.plain:focus-visible {
   place-items: center;
   font-weight: 700;
   color: var(--muted);
+}
+
+/* App shell: on a wide screen every view fits the window and a long card scrolls inside itself. */
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.side-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin: 0.4rem 0;
+  padding: 0.4rem 0;
+  border-block: 1px solid var(--line);
+  list-style: none;
+}
+.side-link {
+  display: block;
+  padding: 0.45rem 0.8rem;
+  border-radius: 0.6rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.side-link:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+.side-link[aria-current='page'] {
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.pane[hidden] {
+  display: none;
+}
+.pane > .card,
+.rail > .card {
+  margin: 0;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+.scrolls,
+.pane > .card,
+.rail {
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-line) transparent;
+}
+@media (min-width: 40.01rem) {
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  .topbar {
+    position: static;
+    flex: none;
+  }
+  .bar {
+    height: 3.25rem;
+  }
+  main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    padding-bottom: 0.5rem;
+    overflow-y: auto;
+  }
+  footer {
+    flex: none;
+    width: 100%;
+    padding-bottom: 0.6rem;
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+  footer p {
+    margin: 0;
+  }
+  .token-top {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-height: 0;
+    margin-top: 0.6rem;
+  }
+  .shell {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 10.5rem minmax(0, 1fr);
+    gap: var(--gap);
+    min-height: 0;
+  }
+  .side-nav {
+    align-self: start;
+  }
+  .panes {
+    min-height: 0;
+    min-width: 0;
+  }
+  .pane {
+    display: grid;
+    gap: var(--gap);
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .pane[hidden] {
+    display: none;
+  }
+  #view-overview {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  }
+  #view-trading,
+  #view-charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pane > .card,
+  .rail {
+    min-height: 0;
+  }
+  #view-overview,
+  #view-ranking,
+  #view-side,
+  #view-charts,
+  #view-watch,
+  #view-update {
+    grid-template-rows: minmax(min-content, 1fr);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-line) transparent;
+  }
+  #view-ranking .bars thead th,
+  #view-side .cmp-table thead th,
+  #view-watch .history-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .rail > .card {
+    flex: none;
+  }
+  .pane[data-more]::after {
+    grid-column: 1 / -1;
+    background: linear-gradient(transparent, var(--bg) 85%);
+  }
+  [data-more]::after {
+    content: 'More below';
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: 2rem;
+    margin-top: -2rem;
+    background: linear-gradient(transparent, var(--panel) 85%);
+    color: var(--accent-fg);
+    font-size: var(--fs-label);
+    font-weight: 650;
+    pointer-events: none;
+  }
+}
+@media (min-width: 64.01rem) {
+  .home {
+    flex: 1;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .home-log,
+  .home-side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .home-side {
+    grid-row: 1 / 4;
+    align-self: stretch;
+    padding-top: 0.5rem;
+  }
+  .home-log > .card,
+  .home-side > .card {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-line) transparent;
+  }
+  .home-log {
+    align-self: stretch;
+    padding-bottom: 0.5rem;
+  }
+}
+@media (min-width: 64.01rem) and (max-height: 800px) {
+  .hero {
+    padding-top: 0.5rem;
+  }
+  .tagline {
+    font-size: 1.7rem;
+  }
+  .headline {
+    margin-bottom: 0.8rem;
+    font-size: 1rem;
+  }
+  .try {
+    margin-top: 0.6rem;
+  }
+  .examples button.example {
+    padding: 0.6rem 0.9rem;
+  }
+}
+@media (max-width: 40rem) {
+  .token-top {
+    margin-top: var(--gap);
+  }
+  .shell {
+    display: block;
+  }
+  .side-nav {
+    flex-direction: row;
+    align-items: center;
+    margin: 0.75rem 0;
+    overflow-x: auto;
+  }
+  .side-nav ul {
+    flex-direction: row;
+    margin: 0;
+    padding: 0 0.4rem;
+    border-block: 0;
+    border-inline: 1px solid var(--line);
+  }
+  .pane {
+    display: grid;
+    gap: var(--gap);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pane[hidden] {
+    display: none;
+  }
+  .panes {
+    min-width: 0;
+  }
+}
+
+@media (min-width: 40.01rem) {
+  .token {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 0 1rem;
+  }
+  .token > img {
+    grid-row: 1 / 3;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    grid-row: 1 / 3;
+    align-items: center;
+    gap: 0.2rem 0.5rem;
+    max-width: 21rem;
+  }
+  .who h2 {
+    flex-basis: 100%;
+    font-size: 1.4rem;
+  }
+  .who .chips,
+  .who .links {
+    margin: 0;
+  }
+  .stat-strip {
+    grid-row: 1 / 3;
+    flex-wrap: nowrap;
+    gap: 0 1.25rem;
+    padding-left: 1rem;
+  }
+  .stat dd {
+    font-size: 1rem;
+  }
+  .token-tools {
+    grid-column: 4;
+    justify-self: end;
+    margin: 0;
+  }
+  .token .fresh {
+    grid-column: 4;
+    justify-self: end;
+    margin: 0;
+  }
+}
+
+@media (min-width: 40.01rem) {
+  #view-trading {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: min-content;
+    overflow-y: auto;
+  }
+  #view-trading .tabs-card .table-scroll {
+    flex: none;
+    max-height: 22rem;
+  }
+  .tabs-card,
+  .pools-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tabs-card [role='tabpanel'] {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .tabs-card .table-scroll,
+  .pools-card .table-scroll {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
+  .pools-card .data thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .stat dd {
+    white-space: nowrap;
+  }
+  .who {
+    max-width: 18rem;
+  }
+}
+
+@media (min-width: 40.01rem) {
+  .pane .data th,
+  .pane .data td {
+    padding: 0.5rem 0.5rem;
+  }
+  .pane .data thead th {
+    padding-top: 0;
+  }
+  [data-more-x] {
+    background: linear-gradient(to left, var(--accent-line), transparent)
+      right / 1.5rem 100% no-repeat scroll;
+  }
+}
+@media (min-width: 64.01rem) {
+  #view-side .cmp-scroll {
+    overflow: visible;
+  }
+}
+@media (min-width: 105rem) {
+  #view-trading {
+    grid-template-columns: minmax(0, 1fr) minmax(46rem, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow-y: visible;
+  }
+  #view-trading .tabs-card .table-scroll {
+    flex: 1;
+    max-height: none;
+  }
 }

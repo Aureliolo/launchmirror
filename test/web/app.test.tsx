@@ -3175,7 +3175,7 @@ describe('the home page', () => {
     expect(document.querySelector('.hero')).toBeNull();
   });
 
-  it('puts the late peer card after the figures so nothing read moves', async () => {
+  it('keeps the late peer card in its own view so nothing read moves', async () => {
     const { fetchFn } = router({
       'GET /api/mirror': mirrorRoute(sailor),
       'GET /api/watch': notWatched,
@@ -3186,13 +3186,12 @@ describe('the home page', () => {
       location: { pathname: '/', search: `?mint=${PUMP}` },
     });
     await until(() => document.querySelector('.grid') !== null);
-    const slot = document.querySelector('.peers');
-    expect(slot).not.toBeNull();
+    const ranking = document.querySelector<HTMLElement>('#view-ranking');
+    expect(ranking?.hidden).toBe(true);
+    expect(ranking?.textContent).toContain('Loading peer comparison');
     expect(
-      (document.querySelector('.grid')?.compareDocumentPosition(slot as Node) ??
-        0) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(document.body.textContent).toContain('Loading peer comparison');
+      document.querySelector('#view-overview')?.hasAttribute('hidden'),
+    ).toBe(false);
   });
 
   it('writes the mint to the address bar and follows Back', async () => {
@@ -3483,6 +3482,78 @@ async function openDetailed(week: Handler, mirror: Mirror = detailed) {
   await until(() => document.querySelector('.price-card') !== null);
   return calls;
 }
+
+describe('the view navigation', () => {
+  const open = async (hash: string) => {
+    window.history.replaceState(null, '', `/?mint=${PUMP}${hash}`);
+    const { fetchFn, calls } = router({
+      'GET /api/mirror': mirrorRoute(sailor),
+      'GET /api/watch': notWatched,
+      'GET /api/cohort': () => Response.json({ error: 'x' }, { status: 502 }),
+    });
+    await mount({
+      fetchFn,
+      location: { pathname: '/', search: `?mint=${PUMP}` },
+    });
+    await until(() => document.querySelector('.side-nav') !== null);
+    return calls;
+  };
+  const current = () =>
+    document
+      .querySelector('.side-nav [aria-current="page"]')
+      ?.textContent.trim();
+  const visible = () =>
+    [...document.querySelectorAll<HTMLElement>('.pane')]
+      .filter((p) => !p.hidden)
+      .map((p) => p.id);
+
+  it('opens the Overview without a hash', async () => {
+    await open('');
+    expect(current()).toBe('Overview');
+    expect(visible()).toEqual(['view-overview']);
+  });
+
+  it('opens the view named by the hash', async () => {
+    await open('#ranking');
+    expect(current()).toBe('Ranking');
+    expect(visible()).toEqual(['view-ranking']);
+  });
+
+  it('falls back to the Overview for an unknown hash', async () => {
+    await open('#nonsense');
+    expect(current()).toBe('Overview');
+  });
+
+  it('switches view, writes the hash, follows Back and does not refetch', async () => {
+    const calls = await open('');
+    const mirrors = () =>
+      calls.filter((c) => c.url.pathname === '/api/mirror').length;
+    const before = mirrors();
+    const link = [...document.querySelectorAll('.side-nav a')].find(
+      (a) => a.textContent.trim() === 'Update',
+    );
+    await click(link);
+    expect(window.location.hash).toBe('#update');
+    expect(window.location.search).toBe(`?mint=${PUMP}`);
+    expect(current()).toBe('Update');
+    expect(visible()).toEqual(['view-update']);
+    expect(mirrors()).toBe(before);
+    await act(() => {
+      window.history.back();
+      return new Promise((r) => setTimeout(r, 20));
+    });
+    await until(() => current() === 'Overview');
+  });
+
+  it('links Home and Verify an update from the nav', async () => {
+    await open('');
+    const hrefs = [...document.querySelectorAll('.side-nav a')].map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).toContain('/');
+    expect(hrefs).toContain('/verify');
+  });
+});
 
 describe('the dashboard', () => {
   it('asks for the 7 day chart only once chosen, and keeps it', async () => {
@@ -3782,7 +3853,7 @@ describe('the dashboard', () => {
     );
   });
 
-  it('copies the mint, and puts the compare slot after the peers', async () => {
+  it('copies the mint', async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -3792,7 +3863,7 @@ describe('the dashboard', () => {
     await click(button('Copy mint'));
     expect(writeText).toHaveBeenCalledWith(sailor.mint);
     await until(() => button('Copied') !== undefined);
-    expect(document.querySelector('.page-grid .token-top')).not.toBeNull();
+    expect(document.querySelector('.token-top')).not.toBeNull();
   });
 
   it('lays the home page out as the hero beside the activity', async () => {
