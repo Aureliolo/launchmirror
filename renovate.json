@@ -13,9 +13,9 @@
   "separateMultipleMajor": false,
   "rangeStrategy": "pin",
   "vulnerabilityAlerts": {
-    "enabled": false
+    "enabled": true
   },
-  "osvVulnerabilityAlerts": false,
+  "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
