@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatFetched } from '../shared/cohort-wording';
 import { ageText, type LaunchList } from '../shared/launches';
+import { shortMint } from '../shared/activity';
+import { EXAMPLE_NAMES } from '../shared/examples';
 import { dexName, formatFigure } from '../shared/format';
 import { Change, SourcesMark } from './ui';
 
@@ -37,6 +39,14 @@ export function LaunchesView({
     };
   }, [now]);
   const at = now ?? clock;
+  const seen = new Map<string, number>();
+  for (const { name } of list.launches) {
+    const key = name.toLowerCase();
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  const alike = (name: string): boolean =>
+    (seen.get(name.toLowerCase()) ?? 0) > 1 ||
+    EXAMPLE_NAMES.includes(name.toLowerCase());
   return (
     <section class="card launches" id="launches" aria-labelledby="launches-h">
       <h2 id="launches-h">New on Solana</h2>
@@ -47,7 +57,7 @@ export function LaunchesView({
       {list.launches.length === 0 ? (
         <p class="muted empty">No new launches right now. Try again shortly.</p>
       ) : (
-        <ul class="launch-list">
+        <ul class="launch-list" data-scroll-list>
           {list.launches.map((launch) => (
             <li key={launch.mint}>
               <a href={`/?mint=${launch.mint}`} class="launch">
@@ -60,6 +70,9 @@ export function LaunchesView({
                 )}
                 <span class="launch-name">
                   <strong>{launch.name}</strong>
+                  {alike(launch.name) && (
+                    <code class="muted">{shortMint(launch.mint)}</code>
+                  )}
                   <span class="muted">
                     {launch.symbol === null ? '' : `${launch.symbol}, `}
                     {dexName(launch.dex)}, {ageText(launch.createdAt, at)}
@@ -76,11 +89,15 @@ export function LaunchesView({
                       {usd(launch.marketCapUsd)} market cap
                     </span>
                   )}
-                  {launch.changeH24Pct !== null && (
-                    <span>
-                      <Change value={launch.changeH24Pct} />{' '}
-                      <span class="muted">24h</span>
-                    </span>
+                  {launch.changeH24Pct === 0 ? (
+                    <span class="muted">new</span>
+                  ) : (
+                    launch.changeH24Pct !== null && (
+                      <span>
+                        <Change value={launch.changeH24Pct} />{' '}
+                        <span class="muted">24h</span>
+                      </span>
+                    )
                   )}
                 </span>
               </a>

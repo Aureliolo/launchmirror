@@ -3,14 +3,7 @@ import { formatFetched, formatUtc } from '../shared/cohort-wording';
 import { dexName } from '../shared/format';
 import type { Mirror, PoolRow, TradingWindow } from './api';
 import type { Figure } from '../shared/evidence';
-import {
-  Change,
-  FigureValue,
-  formatValue,
-  PHONE,
-  SourcesMark,
-  useMedia,
-} from './ui';
+import { Change, FigureValue, formatValue, SourcesMark } from './ui';
 import { useState } from 'preact/hooks';
 
 const DASH = '-';
@@ -26,8 +19,8 @@ const poolUsd = (value: number): string =>
         : formatValue(value, 'USD');
 
 const POOL_LABELS = [
-  ['liquidity_usd', 'Liquidity'],
-  ['volume_24h_usd', 'Volume 24h'],
+  ['liquidity_usd', 'Main pool liquidity'],
+  ['volume_24h_usd', 'Main pool volume 24h'],
   ['buys_24h', 'Buys 24h'],
   ['sells_24h', 'Sells 24h'],
   ['unique_traders_24h', 'Unique traders 24h'],
@@ -86,13 +79,13 @@ export function TradingCard({
         The main pool by window. Buys and sells count trades, buyers and sellers
         count wallets.
       </p>
-      <div class="table-scroll">
+      <div class="table-scroll" data-scroll-list>
         <table class="data stack activity-table">
           <thead>
             <tr>
               <th scope="col">Window</th>
               <th scope="col" class="n">
-                Price change
+                Change
               </th>
               <th scope="col" class="n">
                 Volume
@@ -237,11 +230,10 @@ export function PoolsCard(props: {
       </h2>
       <p class="muted">
         Every pool this token trades in, deepest liquidity first. The share is
-        the pool's part of the token's liquidity across all of them. A reversed
-        pool has our token as the quote, so its change is the other token's
-        move.
+        the pool's part of the token's liquidity across all of them. A pool
+        marked "flipped" shows the price change of the other token in the pair.
       </p>
-      <div class="table-scroll">
+      <div class="table-scroll" data-scroll-list>
         <table class="data stack">
           <thead>
             <tr>
@@ -260,9 +252,6 @@ export function PoolsCard(props: {
               </th>
               <th scope="col" class="share-col">
                 Share of liquidity
-              </th>
-              <th scope="col">
-                <span class="sr-only">Link</span>
               </th>
             </tr>
           </thead>
@@ -311,7 +300,7 @@ export function PoolsCard(props: {
         </p>
       )}
       <p class="muted caption source-row">
-        <span>Opens the pool on GeckoTerminal.</span>
+        <span>Each pool name opens it on GeckoTerminal.</span>
         <SourcesMark
           line
           ariaLabel="Sources of the pools"
@@ -336,7 +325,15 @@ function PoolLine(props: {
     <tr>
       <th scope="row">
         <span title={note}>
-          {name}
+          <a
+            class="pool-link"
+            href={poolPage(pool.address)}
+            target="_blank"
+            rel="noreferrer"
+            title="Open on GeckoTerminal"
+          >
+            {name}
+          </a>
           {note !== undefined && <span class="note-mark">*</span>}
         </span>
         {main && <span class="flag good">Main</span>}
@@ -351,9 +348,9 @@ function PoolLine(props: {
         {reversed && (
           <span
             class="flag neutral"
-            title="Our token is the quote here, so the change is the other token's move."
+            title="This pool lists our token second, so the change shown is the other token's."
           >
-            reversed
+            flipped
           </span>
         )}
         <span class="sub">
@@ -383,17 +380,6 @@ function PoolLine(props: {
       <td class="share-col">
         {share === null ? DASH : <PoolShare share={share} />}
       </td>
-      <td class="n link-col">
-        <a
-          href={poolPage(pool.address)}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Open ${name} on GeckoTerminal`}
-          title="Open on GeckoTerminal"
-        >
-          &#8599;
-        </a>
-      </td>
     </tr>
   );
 }
@@ -407,14 +393,12 @@ export function MainPoolCard(props: {
   readonly figures: readonly Figure[];
 }) {
   const { list, mainPool, mint, figures } = props;
-  const phone = useMedia(PHONE);
   const pool = list.pools.find((p) => p.address === mainPool);
   if (pool === undefined) return null;
   return (
     <section class="card pool-card" aria-labelledby="main-pool-h">
       <h2 id="main-pool-h">Main pool</h2>
-      <details class="fold" open={!phone}>
-        <summary>Show the pool's figures</summary>
+      <div class="pool-body">
         <dl class="pool-facts">
           <div class="cell">
             <dt>Pair</dt>
@@ -466,7 +450,7 @@ export function MainPoolCard(props: {
             <span class="note-mark">*</span> {quoteNote(pool, mint)}
           </p>
         )}
-      </details>
+      </div>
       <p class="muted caption source-row">
         <SourcesMark
           line

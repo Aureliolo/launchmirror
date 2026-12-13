@@ -83,6 +83,16 @@ describe('draftFromTemplate and render', () => {
     expect(rendered.text).not.toContain('/onchain/');
   });
 
+  it('writes the labels after the first in sentence case', () => {
+    const draft = draftFromTemplate({
+      ...input,
+      mirror: [liquidity, holderCount, fdv],
+    });
+    const first = draft.lines[0] ?? '';
+    expect(first).toMatch(/^Right now: Liquidity \{fig:\w+\}, holders \{/);
+    expect(first).toContain(', FDV {');
+  });
+
   it('passes its own number check', () => {
     const draft = draftFromTemplate(input);
     const rendered = render(draft, fixtureLedger());

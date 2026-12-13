@@ -114,26 +114,11 @@ const VOLUME_SHORT = 56;
 const SHORT_BOX = 400;
 const VOLUME_LABEL = 18;
 const MIN_PLOT = 160;
+const PHONE_WIDTH = 480;
+/** A phone screen has no room for the wide-screen minimum plot beside the controls. */
+export const MIN_PLOT_PHONE = 120;
 const TIP = { width: 196, height: 84 };
 const LABEL_CHAR = 7.6;
-
-/** A span as whole days and hours, or hours and minutes under a day. */
-function spanText(seconds: number): string {
-  const [days, hours, minutes] = [
-    Math.floor(seconds / 86_400),
-    Math.floor((seconds % 86_400) / 3600),
-    Math.floor((seconds % 3600) / 60),
-  ];
-  const part = (n: number, unit: string) =>
-    `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
-  if (days > 0)
-    return hours > 0
-      ? `${part(days, 'day')} ${part(hours, 'hour')}`
-      : part(days, 'day');
-  return hours > 0
-    ? `${part(hours, 'hour')} ${part(minutes, 'minute')}`
-    : part(minutes, 'minute');
-}
 
 const usd = (value: number): string => formatValue(value, 'USD');
 
@@ -170,7 +155,10 @@ export function plotHeight(
   if (boxHeight <= 0)
     return Math.round(Math.min(440, Math.max(240, width * 0.3)));
   const spare = boxHeight - PAD.top - PAD.gap - volumeHeight - PAD.axis;
-  return Math.max(MIN_PLOT, Math.round(spare));
+  return Math.max(
+    width <= PHONE_WIDTH ? MIN_PLOT_PHONE : MIN_PLOT,
+    Math.round(spare),
+  );
 }
 
 /** The measured size of the element, so the drawing keeps its text size on any screen and fills what the card gives it. */
@@ -456,17 +444,17 @@ function RangeStats(props: { readonly series: Series; readonly range: Range }) {
   const closes = series.points.map(([, close]) => close);
   const [first = 0, last = 0] = [closes[0], closes.at(-1)];
   const volume = series.volumes.reduce((sum, v) => sum + v, 0);
-  const { low, high, spanSeconds, short } = rangeSummary(
+  const { low, high, short } = rangeSummary(
     series,
     RANGES[range].seconds,
     RANGES[range].step,
   );
   return (
     <dl class="range-stats">
-      {range !== '24h' && (
+      {range !== '24h' && !short && (
         <div>
-          <dt title="First to last point drawn below.">
-            Since {stamp(series.points[0]?.[0] ?? 0)} UTC
+          <dt title="First to last point drawn below. The header holds the 24h change.">
+            Change over this chart
           </dt>
           <dd>
             {first > 0 ? (
@@ -482,9 +470,9 @@ function RangeStats(props: { readonly series: Series; readonly range: Range }) {
           <dt
             title={`CoinGecko holds less history than ${RANGES[range].words}.`}
           >
-            History
+            Chart starts
           </dt>
-          <dd>{spanText(spanSeconds)} only</dd>
+          <dd>{stamp(series.points[0]?.[0] ?? 0)} UTC</dd>
         </div>
       )}
       <div>

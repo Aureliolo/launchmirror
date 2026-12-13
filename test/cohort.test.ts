@@ -509,6 +509,34 @@ describe('peer set', () => {
     expect(asked.widenedFrom).toBeNull();
     expect(asked.halfMinutes).toBe(narrow.halfMinutes);
   });
+
+  it('keeps widening until 20 comparable pools traded, and calls a thinner set too thin to rank', async () => {
+    const own = ownAttributes(token);
+    const at = (minutes: number, i: number): Row =>
+      busy(
+        {
+          attributes: {
+            ...own,
+            pool_created_at: new Date(
+              Date.parse(own.pool_created_at) + minutes * MINUTE_MS,
+            ).toISOString(),
+          },
+        },
+        `ladder${String(i)}`.padEnd(40, 'x'),
+      );
+    const crowd = Array.from({ length: PAGE_SIZE }, (_, i) =>
+      i < 2 ? at(i / 2, i) : idle(at(i / 2, i)),
+    );
+    const near = [1, 2, 3, 4, 5, 6].map((i) => at(30 + i * 3, i + 40));
+    const far = Array.from({ length: 15 }, (_, i) => at(100 + i * 5, i + 60));
+    const thin = await run(token, [crowd, near]);
+    expect(thin.peers.value).toBe(8);
+    expect(thin.thin).toBe(true);
+    const full = await run(token, [crowd, [...near, ...far]]);
+    expect(full.peers.value).toBe(23);
+    expect(full.halfMinutes).toBe(240);
+    expect(full.thin).toBe(false);
+  });
 });
 
 describe('windowName', () => {

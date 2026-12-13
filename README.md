@@ -95,6 +95,10 @@ The key goes in `.dev.vars`. `.env.example` lists the same variable for tools th
 
 Run every check (types, lint, format, tests, build) with `npm run gate`.
 
+## Development
+
+`npm run smoke:fit` builds the app, serves it with the mock worker and opens every view of both examples in headless Chromium at 1920x1080, 1440x900, 1280x800, 1280x720 and 390x844. It fails on a page scroll, on a scrolling pane that is not a long list, and on a phone view that is taller than the screen. It needs a browser once (`npx playwright install chromium`). Set `FIT_SHOTS` to a folder to keep a screenshot of each view.
+
 To deploy to Cloudflare Workers:
 
 ```sh

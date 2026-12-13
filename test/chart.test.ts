@@ -121,6 +121,18 @@ describe('fitAxis', () => {
     }
   });
 
+  it('has a tick at or below the low end of the data', () => {
+    for (const [low, high] of [
+      [0.00052, 0.0013],
+      [1.03, 2],
+      [12_300, 53_000],
+    ] as const) {
+      const { ticks, bottom } = fitAxis(low, high);
+      expect(ticks[0], String(low)).toBeLessThanOrEqual(low);
+      expect(bottom).toBeLessThanOrEqual(ticks[0] ?? 0);
+    }
+  });
+
   it('copes with a flat series', () => {
     const axis = fitAxis(5, 5);
     expect(axis.top).toBeGreaterThan(axis.bottom);

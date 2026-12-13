@@ -40,9 +40,6 @@ export function ViewNav(props: {
   }, [active]);
   return (
     <nav class="side-nav" aria-label="Views" ref={nav}>
-      <a href="/" class="side-link">
-        Home
-      </a>
       <ul>
         {VIEWS.filter((v) => available.includes(v.id)).map((v) => (
           <li key={v.id}>
@@ -62,15 +59,12 @@ export function ViewNav(props: {
           </li>
         ))}
       </ul>
-      <a href="/verify" class="side-link">
-        Verify an update
-      </a>
     </nav>
   );
 }
 
 const SCROLLERS =
-  '.pane, .table-scroll, .home-log > .card, .home-side .launch-list';
+  '.pane, .table-scroll, .cmp-scroll, .chart-scroll, .footnotes, .update, .home-log > .card, .home-side .launch-list';
 
 /** Marks each scrolling box that has more below it, for the "More below" cue. */
 export function useScrollCue(root: RefObject<HTMLElement | null>) {

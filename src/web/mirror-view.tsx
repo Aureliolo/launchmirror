@@ -16,7 +16,12 @@ import {
   type CompareResult,
   type StripMark,
 } from '../shared/compare';
-import { MIN_LIVE_VOLUME_USD, stripAxis } from '../shared/rank';
+import {
+  MIN_ACTIVE_PEERS,
+  MIN_LIVE_VOLUME_USD,
+  MIN_RANKED_PEERS,
+  stripAxis,
+} from '../shared/rank';
 import { sourcePage } from '../shared/evidence';
 import { toSeries } from '../shared/chart';
 import { ownFromMirror } from '../shared/cohort-align';
@@ -62,8 +67,8 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   fdv_usd: 'Fully diluted value',
   market_cap_usd: 'Market cap',
   price_sol: 'Price in SOL',
-  liquidity_usd: 'Liquidity',
-  volume_24h_usd: 'Volume 24h',
+  liquidity_usd: 'Main pool liquidity',
+  volume_24h_usd: 'Main pool volume 24h',
   price_change_24h_pct: 'Price change 24h',
   buys_24h: 'Buys 24h',
   sells_24h: 'Sells 24h',
@@ -119,8 +124,8 @@ const MARKET_IDS = ['fdv_usd', 'price_sol'];
 /** The token-wide figures the header strip carries, so the rail does not repeat them. */
 const STRIP = [
   ['market_cap_usd', 'Market cap'],
-  ['total_liquidity_usd', 'Liquidity'],
-  ['total_volume_24h_usd', 'Volume 24h'],
+  ['total_liquidity_usd', 'Liquidity, all pools'],
+  ['total_volume_24h_usd', 'Volume 24h, all pools'],
   ['holders_count', 'Holders'],
 ] as const;
 const STRIP_IDS: readonly string[] = STRIP.map(([id]) => id);
@@ -212,7 +217,7 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
                 <FigureValue figure={figure} mark={false} />
               )}
               {fallback !== undefined && (
-                <small class="muted"> FDV, no market cap</small>
+                <small class="muted"> (no market cap)</small>
               )}
             </dd>
           </div>
@@ -224,11 +229,10 @@ export function StatStrip({ mirror }: { readonly mirror: Mirror }) {
           data-figure="age"
           title={`Counted to the time CoinGecko was read, ${formatFetched(fetched)}.`}
         >
-          <dt>Age</dt>
-          <dd>
-            {mirror.createdAtIsFloor === true && 'at least '}
-            {formatAge(created, fetched)}
-          </dd>
+          <dt>
+            {mirror.createdAtIsFloor === true ? "Oldest pool's age" : 'Age'}
+          </dt>
+          <dd>{formatAge(created, fetched)}</dd>
         </div>
       )}
     </dl>
@@ -517,10 +521,13 @@ const along = (fraction: number): string =>
 function stripLabels(
   marks: readonly StripMark[],
   medianAt: number,
+  ownAt: number,
+  ownName: string,
   stripPx: number,
 ) {
   const all = [
     { key: 'median', label: 'Median', cls: 'median', at: medianAt },
+    { key: 'ours', label: ownName, cls: 'own', at: ownAt },
     ...marks.map((m) => ({
       key: m.address,
       label: m.name,
@@ -546,7 +553,9 @@ function PoolStrip({
   peerValues,
   median,
   marks,
+  ownName,
 }: {
+  readonly ownName: string;
   readonly rank: Figure;
   readonly own: Figure;
   readonly peerValues: readonly number[];
@@ -560,7 +569,13 @@ function PoolStrip({
   const at = (value: number) =>
     STRIP_EDGE + axis(value) * (STRIP_W - 2 * STRIP_EDGE);
   const { ref, width } = useWidth();
-  const labels = stripLabels(marks, median ? axis(median.value) : 0.5, width);
+  const labels = stripLabels(
+    marks,
+    median ? axis(median.value) : 0.5,
+    axis(own.value),
+    ownName,
+    width,
+  );
   const rows = Math.max(2, ...labels.map((t) => t.row + 1));
   return (
     <div
@@ -640,11 +655,16 @@ function PeerNotice(props: {
       : peers.value === 0
         ? `None of the ${String(launched.value)} ${launched.value === 1 ? 'pool' : 'pools'} launched beside it traded ${usd1k()} or more in the last day.`
         : `Only ${String(peers.value)} of the ${String(launched.value)} pools launched beside it traded ${usd1k()} or more in the last day.`;
+  const verdict = cohort.incomplete
+    ? ''
+    : cohort.thin === true && peers.value >= MIN_ACTIVE_PEERS
+      ? `That set is too thin to rank: we need ${String(MIN_RANKED_PEERS)}.`
+      : 'Too few peers traded to rank.';
   return (
     <section class="card peer-notice" aria-labelledby="cohort-h">
       <h2 id="cohort-h">Against its peers</h2>
       <p class="notice">
-        {text} {!cohort.incomplete && 'Too few peers traded to rank.'}
+        {text} {verdict}
       </p>
       <p class="muted caption">
         Pools created {formatWindow(cohort.window.from, cohort.window.to)}. A
@@ -669,6 +689,7 @@ export function CohortView(props: {
   readonly cohort: CohortResult;
   readonly figures: readonly Figure[];
   readonly compare?: CompareResult | null;
+  readonly ownName?: string;
   readonly onWider?: (halfMinutes: number) => void;
 }) {
   const cohort = ownFromMirror(props.cohort, props.figures);
@@ -685,23 +706,21 @@ export function CohortView(props: {
     const median = cohort.medians[rank.id];
     return median !== undefined && isIdleMedian(median);
   });
-  if (cohort.status === 'too_small')
+  if (cohort.status === 'too_small' || cohort.thin === true)
     return <PeerNotice cohort={cohort} onWider={props.onWider} />;
   return (
     <section class="card" aria-labelledby="cohort-h">
       <h2 id="cohort-h">Against its peers</h2>
       <p>
-        {`Ranked against ${String(peers.value)} ${brand(cohort.dex)} pools that traded ${usd1k()} or more in the last day, out of ${String(launched.value)} launched beside it.`}
+        {`Ranked against ${String(peers.value + 1)} ${brand(cohort.dex)} pools launched beside it that traded ${usd1k()} or more in the last day, ours included.`}
       </p>
       <p class="muted">
-        {field !== undefined &&
-          `Ranks are out of ${String(field)} pools, ours included. `}
         {idleCount > 0 &&
           `${String(idleCount)} ${idleCount === 1 ? 'pool' : 'pools'} that traded less than ${usd1k()} in the last day ${idleCount === 1 ? 'is' : 'are'} left out. `}
         {(cohort.duplicates ?? 0) > 0 &&
           `${String(cohort.duplicates)} more ${cohort.duplicates === 1 ? 'pool' : 'pools'} of tokens already counted ${cohort.duplicates === 1 ? 'is' : 'are'} left out, each token by its biggest pool. `}
         {cohort.widenedFrom != null &&
-          'Fewer than 5 pools traded in the first window, so it was widened once. '}
+          'Too few pools traded at first, so a longer launch window is used. '}
         Pools created {formatWindow(cohort.window.from, cohort.window.to)}.
       </p>
       {phone && cohort.ranks.length > 1 && (
@@ -776,6 +795,7 @@ export function CohortView(props: {
                       own={own}
                       peerValues={values}
                       median={median}
+                      ownName={props.ownName ?? 'Ours'}
                       marks={
                         compare
                           ? stripMarks(compare, rank.id.split('.')[1] ?? '')
@@ -793,17 +813,27 @@ export function CohortView(props: {
           })}
         </tbody>
       </table>
-      {weakest && (
-        <p class="muted">
-          Our lowest standing is {weakest.label.toLowerCase()}, at #
-          {weakest.value} of {String(weakest.outOf)}.
+      <div class="strip-foot">
+        <p class="muted caption strip-legend">
+          <span class="swatch own" aria-hidden="true" />
+          {props.ownName ?? 'Ours'}
+          <span class="swatch pool" aria-hidden="true" />
+          Other pools
+          <span class="swatch median" aria-hidden="true" />
+          Peer median
         </p>
-      )}
+        {weakest && (
+          <p class="muted">
+            Our lowest standing is {weakest.label.toLowerCase()}, at #
+            {weakest.value} of {String(weakest.outOf)}.
+          </p>
+        )}
+      </div>
       <p class="muted caption source-row">
         <span>
           {hasIdle ? `Peer median 0: ${IDLE_PEERS}. ` : ''}
-          Each strip is drawn by value, on a log scale where every figure is
-          above zero, so a gap of 1,000 times shows as a gap.
+          Each strip spaces the pools by how many times bigger one is than
+          another.
         </span>
         <SourcesMark
           line

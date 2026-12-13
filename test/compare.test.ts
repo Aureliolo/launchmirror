@@ -377,4 +377,34 @@ describe('placeLabels', () => {
     expect(placed).toHaveLength(2);
     expect(placed[0]).not.toEqual(placed[1]);
   });
+
+  it('looks further out when every near spot is taken', () => {
+    const label = { text: 'Peer', x: 150, y: 100, radius: 6, size: 11 };
+    const band = { x: 0, y: 70, w: 300, h: 60 };
+    const [spot] = placeLabels([label], [], [band], box);
+    expect(spot?.y).toBeLessThan(70);
+  });
+
+  it('puts a label where it overlaps least when every near spot is taken', () => {
+    const labels = [
+      { text: 'microlaura', x: 100, y: 20, radius: 6, size: 11.2 },
+      { text: 'TERELAC', x: 130, y: 20, radius: 6, size: 11.2 },
+    ];
+    const dots = labels.map((l) => ({ x: l.x - 6, y: l.y - 6, w: 12, h: 12 }));
+    const wall = [{ x: 0, y: 0, w: 300, h: 4 }];
+    const [first, second] = placeLabels(labels, dots, wall, box);
+    if (!first || !second) throw new Error('two labels expected');
+    const spanOf = (l: (typeof labels)[number], p: typeof first) => {
+      const w = l.text.length * l.size * 0.6;
+      const left =
+        p.anchor === 'start' ? p.x : p.anchor === 'end' ? p.x - w : p.x - w / 2;
+      return { left, right: left + w, y: p.y };
+    };
+    const [a, b] = [
+      spanOf(labels[0] as never, first),
+      spanOf(labels[1] as never, second),
+    ];
+    const sameRow = Math.abs(a.y - b.y) < 12;
+    expect(!sameRow || a.right <= b.left || b.right <= a.left).toBe(true);
+  });
 });

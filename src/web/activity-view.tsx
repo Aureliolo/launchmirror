@@ -16,8 +16,10 @@ export function ActivityView({
   readonly rows: readonly ActivityRow[];
 }) {
   const [alertsOnly, setAlertsOnly] = useState(false);
-  const alerts = rows.filter(isAlert).length;
   const shown = alertsOnly ? rows.filter(isAlert) : rows;
+  const entries = groupRuns(shown);
+  const alerts = entries.filter((entry) => entry.rows.some(isAlert)).length;
+  const runs = entries.length - alerts;
   return (
     <section class="card agent-log" aria-labelledby="activity-h">
       <h2 id="activity-h">What the agent did</h2>
@@ -32,9 +34,8 @@ export function ActivityView({
             <p class="muted">
               One snapshot a day per watched token. Alerts are marked in red.
               <span class="log-count">
-                {String(rows.length - alerts)} snapshots, {String(alerts)}{' '}
-                {alerts === 1 ? 'alert' : 'alerts'} in the latest{' '}
-                {String(rows.length)} events
+                {String(runs)} {runs === 1 ? 'snapshot run' : 'snapshot runs'},{' '}
+                {String(alerts)} {alerts === 1 ? 'alert' : 'alerts'} shown
               </span>
             </p>
             <button
@@ -51,8 +52,8 @@ export function ActivityView({
           {shown.length === 0 && (
             <p class="muted empty">No alerts among the latest events.</p>
           )}
-          <ul class="activity">
-            {groupRuns(shown).map((entry, index) => {
+          <ul class="activity" data-scroll-list>
+            {entries.map((entry, index) => {
               const [row] = entry.rows;
               if (row === undefined) return null;
               const when = (

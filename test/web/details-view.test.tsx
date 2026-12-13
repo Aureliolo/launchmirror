@@ -111,7 +111,9 @@ describe('Trades and Holders cards', () => {
     expect(String(fetchFn.mock.calls[1]?.[0])).toContain('/api/holders-trend?');
     expect(el.textContent).toContain('12.50%');
     expect(el.textContent).toContain('LP');
+    expect(el.textContent).toContain('Daily holder count over');
     expect(el.textContent).toContain('100 to 150');
+    expect(el.textContent).toContain('the first ten rows hold 12.5%');
 
     await act(() => {
       render(
@@ -190,6 +192,9 @@ describe('SafetyCard', () => {
     expect(read?.textContent).toContain('trust score is low');
     expect(read?.textContent).toContain('mint authority is still present');
     expect(risky.querySelector('[data-figure=gt_score]')).not.toBeNull();
+    expect(risky.textContent).toContain(
+      'Top 10 holder share, without pool wallets',
+    );
     const calm = await show(
       <SafetyCard
         mirror={{
@@ -225,7 +230,7 @@ describe('SocialLinks and CurveProgress', () => {
       [...el.querySelectorAll('a.icon-link')].map((a) =>
         a.getAttribute('aria-label'),
       ),
-    ).toEqual([expect.stringContaining('sailor.example'), 'X']);
+    ).toEqual([expect.stringContaining('sailor.example'), 'X (Twitter)']);
     expect(el.querySelector('a svg')).not.toBeNull();
     const none = await show(
       <SocialLinks
@@ -361,8 +366,8 @@ describe('token header and pool cards', () => {
     const labels = [...el.querySelectorAll('dt')].map((d) => d.textContent);
     expect(labels).toEqual([
       'Market cap',
-      'Liquidity',
-      'Volume 24h',
+      'Liquidity, all pools',
+      'Volume 24h, all pools',
       'Holders',
       'Age',
     ]);
@@ -382,13 +387,16 @@ describe('token header and pool cards', () => {
         }}
       />,
     );
-    expect(el.querySelector('[data-figure=age] dd')?.textContent).toContain(
-      'at least 4 d 2 h',
+    expect(el.querySelector('[data-figure=age] dd')?.textContent).toBe(
+      '4 d 2 h',
+    );
+    expect(el.querySelector('[data-figure=age] dt')?.textContent).toBe(
+      "Oldest pool's age",
     );
     const first = el.querySelector('dt');
     expect(first?.textContent).toBe('FDV');
     expect(el.querySelector('[data-figure=fdv_usd] dd')?.textContent).toContain(
-      'FDV',
+      '(no market cap)',
     );
   });
 
@@ -455,7 +463,7 @@ describe('token header and pool cards', () => {
       expect(td.getAttribute('data-label')).not.toBeNull();
   });
 
-  it('keeps the tags to their content and shows reversed as neutral', async () => {
+  it('keeps the tags to their content and shows flipped as neutral', async () => {
     const el = await show(
       <PoolsCard
         list={{
@@ -467,7 +475,7 @@ describe('token header and pool cards', () => {
       />,
     );
     const flags = [...el.querySelectorAll('.flag')];
-    expect(flags.map((f) => f.textContent)).toEqual(['Main', 'reversed']);
+    expect(flags.map((f) => f.textContent)).toEqual(['Main', 'flipped']);
     expect(flags[1]?.classList.contains('neutral')).toBe(true);
   });
 });

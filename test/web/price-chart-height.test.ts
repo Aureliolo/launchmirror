@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  MIN_PLOT_PHONE,
   plotHeight,
   rangesFor,
   volumeBarHeight,
@@ -9,16 +10,22 @@ import {
 describe('chart box minimum height', () => {
   it('fits the smallest chart at every width, so the drawing never spills over the legend', () => {
     const css = readFileSync('src/web/style.css', 'utf8');
-    const smallest = (volume: number) => 12 + 160 + 12 + 18 + volume + 40;
+    const smallest = (volume: number, plot = 160) =>
+      12 + plot + 12 + 18 + volume + 40;
     const rules = [
       ...css.matchAll(/\.chart-box\s*\{[^}]*min-height:\s*([\d.]+)rem/g),
     ];
     expect(rules.length).toBeGreaterThan(0);
     for (const m of rules) {
       const media = css.lastIndexOf('@media', m.index);
-      const short = css.slice(media, m.index).includes('max-height');
+      const scope = css.slice(media, m.index);
+      const short = scope.includes('max-height');
+      const phone = scope.includes('max-width: 40rem');
       expect(Number(m[1]) * 16).toBeGreaterThanOrEqual(
-        smallest(short ? volumeBarHeight(300) : volumeBarHeight(0)),
+        smallest(
+          short || phone ? volumeBarHeight(300) : volumeBarHeight(0),
+          phone ? MIN_PLOT_PHONE : 160,
+        ),
       );
     }
   });
@@ -60,6 +67,11 @@ describe('plotHeight', () => {
 
   it('never goes below a readable plot', () => {
     expect(plotHeight(1000, 100, 72)).toBe(160);
+  });
+
+  it('allows a shorter plot on a phone only', () => {
+    expect(plotHeight(360, 100, 56)).toBe(MIN_PLOT_PHONE);
+    expect(plotHeight(600, 100, 56)).toBe(160);
   });
 });
 

@@ -72,12 +72,16 @@ function group(prefix: string, figures: readonly Figure[]): string[] {
   if (figures.length === 0) return [];
   const items = figures
     .slice(0, MAX_PER_GROUP)
-    .map((f) => `${f.label} ${token(f)}`);
+    .map((f, i) => `${i === 0 ? f.label : sentenceCase(f.label)} ${token(f)}`);
   return [`${prefix} ${items.join(', ')}.`];
 }
 
 const lowerFirst = (text: string): string =>
   text.charAt(0).toLowerCase() + text.slice(1);
+
+/** A label in mid-sentence loses its capital, but an acronym like FDV keeps it. */
+const sentenceCase = (label: string): string =>
+  /^[A-Z][a-z]/.test(label) ? lowerFirst(label) : label;
 
 /** Lower position over field size is better. */
 const standing = (f: Figure): number => f.value / (f.outOf ?? f.value);
@@ -175,7 +179,7 @@ export function draftFromTemplate(input: DraftInput): Draft {
       input.name,
       peers,
       LIVE_FLOOR,
-      ...all.map((f) => f.label),
+      ...all.flatMap((f) => [f.label, sentenceCase(f.label)]),
       ...input.cohort.map((f) => lowerFirst(f.label)),
     ],
   };

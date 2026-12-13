@@ -37,8 +37,8 @@ export interface Alert {
   readonly after: Figure;
 }
 
-/** Liquidity is always the token-wide total across its pools, never the main pool alone. */
-export const LIQUIDITY_LABEL = 'Liquidity (whole token)';
+/** Liquidity is always the total across the token's pools, never the main pool alone. */
+export const LIQUIDITY_LABEL = 'Liquidity, all pools';
 
 export const THRESHOLDS = {
   walletSharePoints: 5,

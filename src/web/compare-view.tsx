@@ -9,6 +9,7 @@ import {
   percentSeries,
   ratioLog,
   placeLabels,
+  spacedTicks,
   type ComparePool,
   type CompareResult,
 } from '../shared/compare';
@@ -140,7 +141,7 @@ function Table(props: {
       .filter((p) => p.address !== pool.address && (p.ours || isLivePeer(p)))
       .flatMap((p) => p[metric] ?? []);
   return (
-    <div class="cmp-scroll">
+    <div class="cmp-scroll" data-scroll-list>
       {columns.length > 2 && (
         <label class="cmp-pick">
           Compare ours with
@@ -380,6 +381,12 @@ function Swapper(props: {
 /** Spread of the lines, in percentage points, from which the overlay opens on a log scale. */
 const LOG_FROM = 300;
 
+/** Taller drawings on a big screen, so the panel is not left part empty. */
+const roomy = (boxWidth: number) =>
+  boxWidth >= 900 && typeof innerHeight === 'number' && innerHeight >= 900;
+
+const TICK_GAP = 16;
+
 const OV = { left: 56, right: 16, top: 14, bottom: 30 };
 
 function Overlay(props: {
@@ -391,7 +398,7 @@ function Overlay(props: {
   const [at, setAt] = useState<number | null>(null);
   const [chosen, setChosen] = useState<'linear' | 'log' | null>(null);
   const { ref, width: boxWidth } = useWidth();
-  const boxHeight = boxWidth < 520 ? 220 : 360;
+  const boxHeight = boxWidth < 520 ? 220 : roomy(boxWidth) ? 480 : 360;
   const all = columns.flatMap((pool, i) => {
     const series = data.series.find((s) => s.address === pool.address);
     const points = series ? percentSeries(series.points) : [];
@@ -477,9 +484,14 @@ function Overlay(props: {
               <span class="swatch" aria-hidden="true" />
               {shortName(pool, mirror)}
               <span class="muted">
-                {line === undefined
-                  ? 'no chart'
-                  : `${signed(line.points[line.points.length - 1]?.[1] ?? 0)} since the first candle${skipped ? `, ${skipped}` : ''}`}
+                {line === undefined ? (
+                  'no chart'
+                ) : (
+                  <>
+                    {signed(line.points[line.points.length - 1]?.[1] ?? 0)}
+                    <span class="legend-note">{` from the chart's first candle, not the 24h change${skipped ? `, ${skipped}` : ''}`}</span>
+                  </>
+                )}
               </span>
             </li>
           );
@@ -515,7 +527,7 @@ function Overlay(props: {
           setAt(null);
         }}
       >
-        {ticks.map((v) => (
+        {spacedTicks(ticks, y, TICK_GAP).map((v) => (
           <g key={v}>
             <line
               class={v === 0 ? 'zero-line' : 'grid-line'}
@@ -627,7 +639,7 @@ function Scatter(props: {
   const { data, columns, mirror } = props;
   const [active, setActive] = useState<number | null>(null);
   const { ref, width: boxWidth } = useWidth();
-  const boxHeight = boxWidth < 520 ? 300 : 400;
+  const boxHeight = boxWidth < 520 ? 300 : roomy(boxWidth) ? 540 : 400;
   const drawn = data.pools
     .filter((p) => (p.liquidity ?? 0) > 0)
     .sort((a, b) => (a.liquidity ?? 0) - (b.liquidity ?? 0));

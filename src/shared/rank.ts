@@ -10,6 +10,9 @@ export function medianOf(values: readonly number[]): number | null {
 /** Fewest live peers a rank or a side-by-side comparison needs. */
 export const MIN_ACTIVE_PEERS = 3;
 
+/** Fewest comparable peers a rank is worth stating. A thinner set is reported as too thin to rank. */
+export const MIN_RANKED_PEERS = 20;
+
 /** A pool trading less than this in a day is dust, and a rank against it says nothing. */
 export const MIN_LIVE_VOLUME_USD = 1000;
 

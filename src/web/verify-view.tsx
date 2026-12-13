@@ -81,59 +81,85 @@ const TEXT_BODY: Readonly<Record<TextState, string>> = {
 const textState = (match: SignerMatch, matches: boolean): TextState =>
   !matches ? 'mismatch' : match === 'none' ? 'unsigned' : 'verified';
 
+export function HowAnyoneChecks() {
+  return (
+    <>
+      <h3>How anyone checks it</h3>
+      <ol>
+        <li>The signer posts the exact text from the draft.</li>
+        <li>
+          The wallet signs a memo holding the token and a hash of that text.
+        </li>
+        <li>
+          The verify page recomputes the hash and checks the signer is the
+          token's authority.
+        </li>
+      </ol>
+      <p class="muted small">
+        Change one character and the hash differs, so the page says No.
+      </p>
+    </>
+  );
+}
+
 /** The bare verify page: what to paste, the example, and the form. */
 export function VerifyStart(props: { readonly example: string }) {
   const [empty, setEmpty] = useState(false);
   return (
-    <section class="card" aria-labelledby="verify-h">
-      <h2 id="verify-h">Check a signed update</h2>
-      <p>
-        Paste the signature the team posts with its update to see who signed it
-        and whether the posted text is the text they signed.
-      </p>
-      <form
-        class="verify-form"
-        method="get"
-        action="/verify"
-        onSubmit={(e) => {
-          const sig = new FormData(e.currentTarget).get('sig');
-          if (typeof sig !== 'string' || sig.trim() === '') {
-            e.preventDefault();
-            setEmpty(true);
-          }
-        }}
-      >
-        <label>
-          Transaction signature
-          <input
-            name="sig"
-            spellcheck={false}
-            onInput={() => {
-              setEmpty(false);
-            }}
-          />
-        </label>
-        <label>
-          Network
-          <select name="cluster">
-            <option value="mainnet-beta">Mainnet</option>
-            <option value="devnet">Devnet</option>
-          </select>
-        </label>
-        <button type="submit">Verify</button>
-      </form>
-      {empty && (
-        <p class="error" role="alert">
-          Paste a transaction signature first.
+    <div class="verify-start">
+      <section class="card" aria-labelledby="verify-h">
+        <h2 id="verify-h">Check a signed update</h2>
+        <p>
+          Paste the signature the team posts with its update to see who signed
+          it and whether the posted text is the text they signed.
         </p>
-      )}
-      <p class="muted">
-        No signature to hand? <a href={props.example}>See a devnet example</a>.
-        It is a devnet test token signed by its own update authority. Devnet is
-        Solana's practice network, so the update holds one on-chain figure, its
-        total supply, rather than CoinGecko figures.
-      </p>
-    </section>
+        <form
+          class="verify-form"
+          method="get"
+          action="/verify"
+          onSubmit={(e) => {
+            const sig = new FormData(e.currentTarget).get('sig');
+            if (typeof sig !== 'string' || sig.trim() === '') {
+              e.preventDefault();
+              setEmpty(true);
+            }
+          }}
+        >
+          <label>
+            Transaction signature
+            <input
+              name="sig"
+              spellcheck={false}
+              onInput={() => {
+                setEmpty(false);
+              }}
+            />
+          </label>
+          <label>
+            Network
+            <select name="cluster">
+              <option value="mainnet-beta">Mainnet</option>
+              <option value="devnet">Devnet</option>
+            </select>
+          </label>
+          <button type="submit">Verify</button>
+        </form>
+        {empty && (
+          <p class="error" role="alert">
+            Paste a transaction signature first.
+          </p>
+        )}
+        <p class="muted">
+          No signature to hand? <a href={props.example}>See a devnet example</a>
+          . It is a devnet test token signed by its own update authority. Devnet
+          is Solana's practice network, so the update holds one on-chain figure,
+          its total supply, rather than CoinGecko figures.
+        </p>
+      </section>
+      <aside class="card verify-how">
+        <HowAnyoneChecks />
+      </aside>
+    </div>
   );
 }
 

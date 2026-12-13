@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { placeStripLabels, type StripLabelInput } from '../src/shared/compare';
+import {
+  logPercentAxis,
+  placeStripLabels,
+  ratioLog,
+  spacedTicks,
+  type StripLabelInput,
+} from '../src/shared/compare';
 
 const label = (key: string, at: number): StripLabelInput => ({
   key,
@@ -61,5 +67,21 @@ describe('placeStripLabels', () => {
       0.01,
     );
     expect(spots.map((s) => s.anchor)).toEqual(['start', 'end']);
+  });
+});
+
+describe('spacedTicks', () => {
+  it('drops the log ticks that would print over the zero line, and keeps zero', () => {
+    const { lo, hi, ticks } = logPercentAxis(-5, 100_000);
+    const y = (v: number) =>
+      300 * (1 - (ratioLog(v) - ratioLog(lo)) / (ratioLog(hi) - ratioLog(lo)));
+    expect(ticks).toContain(10);
+    const kept = spacedTicks(ticks, y, 16);
+    expect(kept).toContain(0);
+    expect(kept).not.toContain(10);
+    expect(kept).not.toContain(-10);
+    kept.slice(1).forEach((t, i) => {
+      expect(Math.abs(y(t) - y(kept[i] ?? 0))).toBeGreaterThanOrEqual(16);
+    });
   });
 });

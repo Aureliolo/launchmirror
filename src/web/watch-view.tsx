@@ -102,7 +102,7 @@ function snapshotPoint(snapshot: Snapshot): HistoryPoint {
     ),
     top10: figure(
       'top10',
-      'Top 10 share',
+      'Top 10 share, without pool wallets',
       '%',
       Math.round(topShare(snapshot) * 1e6) / 1e6,
       snapshot.sources.topHolders,
@@ -403,8 +403,12 @@ const chartBox = (w: number) => ({
   h: Math.max(180, Math.round(w * 0.425)),
 });
 
-const percentLabel = (value: number) =>
-  `${value > 0 ? '+' : ''}${String(Math.round(value))}%`;
+const percentLabel = (value: number, unit = '%') =>
+  `${value > 0 ? '+' : ''}${String(Math.round(value))}${unit}`;
+
+/** Width of an axis label at 11px, with the gap to the plot, so a long figure is never clipped at the card's edge. */
+const axisRoom = (labels: readonly string[]) =>
+  Math.max(...labels.map((text) => text.length)) * 7 + 14;
 
 const figureOf = (row: Row, key: SeriesKey): Figure | undefined =>
   'missing' in row ? undefined : row[key];
@@ -442,7 +446,11 @@ function seriesChanges(
   const values = rows.map((row) => figureOf(row, key)?.value);
   const base = baseOf(values);
   return values.map((value) =>
-    value === undefined ? undefined : percentFrom(base, value),
+    value === undefined || base === undefined
+      ? undefined
+      : key === 'top10'
+        ? value - base
+        : percentFrom(base, value),
   );
 }
 
@@ -456,8 +464,8 @@ function HistoryChart(props: {
   readonly active: number | null;
   readonly onActive: (index: number | null) => void;
 }) {
-  const { rows, w, flagged, marks, shown, active, onActive } = props;
-  const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
+  const { w, flagged, marks, shown } = props;
+  const known = props.rows.flatMap((row) => ('missing' in row ? [] : [row]));
   if (known.length === 0)
     return (
       <p class="muted">
@@ -465,12 +473,30 @@ function HistoryChart(props: {
       </p>
     );
   const { top, bottom, right } = CHART;
-  const { left, h } = chartBox(w);
+  const { h } = chartBox(w);
   const plotH = h - top - bottom;
   const drawn = shown.slice(0, 1);
-  const readings = rows.filter(
+  const readings = props.rows.filter(
     (row) => figureOf(row, drawn[0] ?? 'holders') !== undefined,
   ).length;
+  const few = !showsLine(readings);
+  // With few readings the empty days are left off, so the points fill the plot over their own dates.
+  const rows = few
+    ? props.rows.filter(
+        (row) => figureOf(row, drawn[0] ?? 'holders') !== undefined,
+      )
+    : props.rows;
+  const active =
+    props.active === null
+      ? null
+      : rows.findIndex((row) => row.day === props.rows[props.active ?? 0]?.day);
+  const onActive = (index: number | null) => {
+    const day = index === null ? undefined : rows[index]?.day;
+    props.onActive(
+      day === undefined ? null : props.rows.findIndex((row) => row.day === day),
+    );
+  };
+  const unit = drawn[0] === 'top10' ? ' pts' : '%';
   const [label = ''] = drawn.map(
     (key) => SERIES.find((s) => s.key === key)?.label ?? key,
   );
@@ -478,8 +504,15 @@ function HistoryChart(props: {
   const scale = fittedAxis(
     [...changes.values()].flatMap((list) => list.flatMap((n) => n ?? [])),
   );
+  const left = Math.max(
+    chartBox(w).left,
+    axisRoom(scale.ticks.map((tick) => percentLabel(tick, unit))),
+  );
+  const inset = few ? (w - left - right) / (2 * rows.length) : 0;
   const x = (i: number) =>
-    left + (i * (w - left - right)) / Math.max(1, rows.length - 1);
+    left +
+    inset +
+    (i * (w - left - right - 2 * inset)) / Math.max(1, rows.length - 1);
   const yOf = (percent: number) =>
     top + (1 - (percent - scale.lo) / (scale.hi - scale.lo || 1)) * plotH;
   const y = (key: SeriesKey, i: number) => yOf(changes.get(key)?.[i] ?? 0);
@@ -502,9 +535,11 @@ function HistoryChart(props: {
   const dated = rows.flatMap((row, i) =>
     (rows.length - 1 - i) % every === 0 ? [{ day: row.day, i }] : [],
   );
-  const step = (w - left - right) / Math.max(1, rows.length - 1);
+  const step = (w - left - right - 2 * inset) / Math.max(1, rows.length - 1);
   const seededRuns = rows.flatMap((row, i) =>
-    'seeded' in row && row.seeded && known.some((k) => !k.seeded) ? [i] : [],
+    !few && 'seeded' in row && row.seeded && known.some((k) => !k.seeded)
+      ? [i]
+      : [],
   );
   const lastSeeded = seededRuns.at(-1);
   const bandWidth =
@@ -516,7 +551,7 @@ function HistoryChart(props: {
     const px = ((event.clientX - box.left) / box.width) * w;
     return Math.min(
       rows.length - 1,
-      Math.max(0, Math.round((px - left) / step)),
+      Math.max(0, Math.round((px - left - inset) / step)),
     );
   };
   return (
@@ -558,7 +593,7 @@ function HistoryChart(props: {
             width={bandWidth}
             height={plotH}
           />
-          <text class="seeded-label" x={left + 6} y={top + 14}>
+          <text class="seeded-label" x={left + 6} y={h - bottom - 6}>
             {seededLabel(bandWidth)}
           </text>
         </g>
@@ -569,7 +604,7 @@ function HistoryChart(props: {
         y={top + 14}
         text-anchor="end"
       >
-        {label}
+        {unit === '%' ? label : `${label}, change in points`}
       </text>
       {scale.ticks.map((tick) => (
         <line
@@ -598,7 +633,7 @@ function HistoryChart(props: {
           y={yOf(tick) + 4}
           text-anchor="end"
         >
-          {percentLabel(tick)}
+          {percentLabel(tick, unit)}
         </text>
       ))}
       {marks.flatMap((mark) => {
@@ -624,10 +659,10 @@ function HistoryChart(props: {
       })}
       {drawn.flatMap((key) =>
         runs(key)
-          .filter((run) => run.length > 1 && showsLine(readings))
+          .filter((run) => run.length > 1)
           .map((run) => (
             <g key={`${key}${run[0] ?? ''}`}>
-              {key === 'holders' && (
+              {key === 'holders' && !few && (
                 <polygon points={area(run)} fill="url(#holders-fill)" />
               )}
               <polyline class={`trace ${key}`} points={run.join(' ')} />
@@ -688,7 +723,13 @@ function HistoryChart(props: {
           x={x(i)}
           y={h - 8}
           text-anchor={
-            i === 0 ? 'start' : i === rows.length - 1 ? 'end' : 'middle'
+            few
+              ? 'middle'
+              : i === 0
+                ? 'start'
+                : i === rows.length - 1
+                  ? 'end'
+                  : 'middle'
           }
         >
           {shortDate(day)}
@@ -861,9 +902,9 @@ function HolderHistory({
     <>
       <h3>History by day{cut ? `, last ${String(SHOWN_DAYS)} days` : ''}</h3>
       <p class="muted small">
-        Each chart is percent change from its own first value, on its own axis.
-        The chips hold the latest values and the table every day. CG after a
-        figure opens the CoinGecko call and time behind it.
+        Each chart shows the change since its first day. The chips show today's
+        values and the table lists every day. CG after a figure links to its
+        CoinGecko source.
       </p>
       <SeriesChips
         known={known}
@@ -876,7 +917,7 @@ function HolderHistory({
       />
       {drawable ? (
         <>
-          <div class="chart-scroll" ref={box}>
+          <div class="chart-scroll" data-scroll-list ref={box}>
             <div
               class="chart-row"
               style={{ gridTemplateColumns: `repeat(${String(columns)}, 1fr)` }}
@@ -921,7 +962,7 @@ function HolderHistory({
           </span>
           <span>Taken</span>
         </div>
-        <ol class="history">
+        <ol class="history" data-scroll-list>
           {rows.map((row) =>
             'missing' in row ? (
               <li key={row.day} class="missing">

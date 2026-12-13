@@ -16,7 +16,7 @@ import { shortMint } from '../shared/activity';
 import { EXAMPLE_MINTS } from '../shared/examples';
 import { HERO_LINE, TAGLINE } from '../shared/claim';
 import { formatFigure } from '../shared/format';
-import { SEARCH_MIN, looksLikeAddress } from '../shared/search';
+import { SEARCH_MAX, SEARCH_MIN, looksLikeAddress } from '../shared/search';
 import { ActivityView } from './activity-view';
 import type { CompareResult } from '../shared/compare';
 import { CompareView } from './compare-view';
@@ -51,6 +51,8 @@ export const EXAMPLES = [
 
 export const EXAMPLE_VERIFY = devnet.update.verify;
 
+/** Typing pauses this long before a suggestion search, so the per-visitor rate limit holds. */
+const SUGGEST_DELAY_MS = 400;
 const TOO_SHORT = `A name or ticker needs at least ${String(SEARCH_MIN)} characters. Type more, or paste the token's mint address.`;
 
 const NOT_A_MINT =
@@ -82,8 +84,10 @@ function Footer() {
         >
           CoinGecko API
         </a>
-        . Open Sources under a section to see the call and time behind each
-        figure.
+        <span class="footer-more">
+          . Open Sources under a section to see the call and time behind each
+          figure.
+        </span>
       </p>
     </footer>
   );
@@ -159,6 +163,7 @@ function Mirrored(props: {
                       <CohortView
                         cohort={c}
                         figures={data.figures}
+                        ownName={data.symbol ?? data.name ?? 'Ours'}
                         compare={compared}
                         onWider={setHalf}
                       />
@@ -224,6 +229,25 @@ function Logo() {
   );
 }
 
+function SearchIcon() {
+  return (
+    <svg
+      class="btn-icon"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    >
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </svg>
+  );
+}
+
 function ExampleCard(props: {
   readonly example: (typeof EXAMPLES)[number];
   readonly fetchFn: typeof fetch;
@@ -282,13 +306,16 @@ export function App(props: AppProps) {
     linked !== null && !isAddress(linked) ? NOT_A_MINT : null,
   );
 
-  const search = (query: string) => {
+  const search = (query: string, openTop = false) => {
     const key = query.toLowerCase();
     latest.current = key;
     setProblem(null);
     const known = searched.current.get(key);
     if (known) {
-      setLookup(known);
+      const top =
+        openTop && known.status === 'done' ? known.list.hits[0] : undefined;
+      if (top) show(top.mint, true);
+      else setLookup(known);
       return;
     }
     setLookup({ status: 'searching', query });
@@ -296,7 +323,10 @@ export function App(props: AppProps) {
       (list) => {
         const done: Lookup = { status: 'done', query, list };
         searched.current.set(key, done);
-        if (latest.current === key) setLookup(done);
+        const top = openTop ? list.hits[0] : undefined;
+        if (latest.current !== key) return;
+        if (top) show(top.mint, true);
+        else setLookup(done);
       },
       (error: unknown) => {
         if (latest.current === key)
@@ -312,7 +342,7 @@ export function App(props: AppProps) {
     setLookup({ status: 'idle' });
     if (push && next !== '' && !isAddress(next) && !looksLikeAddress(next)) {
       if (next.length < SEARCH_MIN) setProblem(TOO_SHORT);
-      else search(next);
+      else search(next, true);
       return;
     }
     setProblem(
@@ -330,6 +360,27 @@ export function App(props: AppProps) {
       setView('overview');
     }
   };
+
+  useEffect(() => {
+    const query = draft.trim();
+    if (query.length < SEARCH_MIN) {
+      latest.current = '';
+      setLookup({ status: 'idle' });
+      return;
+    }
+    if (
+      query.length > SEARCH_MAX ||
+      isAddress(query) ||
+      looksLikeAddress(query)
+    )
+      return;
+    const timer = setTimeout(() => {
+      if (latest.current !== query.toLowerCase()) search(query);
+    }, SUGGEST_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [draft]);
 
   useEffect(() => {
     const onBack = () => {
@@ -376,30 +427,11 @@ export function App(props: AppProps) {
           }}
         />
       </label>
-      <button type="submit">Show me</button>
+      <button type="submit" aria-label="Show me">
+        <span class="btn-text">Show me</span>
+        {compact && <SearchIcon />}
+      </button>
     </form>
-  );
-  const examples = (
-    <div class="examples">
-      {EXAMPLES.map((example) => {
-        const [title = '', ...rest] = example.name.split(', ');
-        return (
-          <button
-            type="button"
-            class={example.mint === mint ? 'example active' : 'example'}
-            aria-current={example.mint === mint ? 'true' : undefined}
-            key={example.mint}
-            onClick={() => {
-              show(example.mint, true);
-            }}
-          >
-            <strong>{title}</strong>
-            <span>{rest.join(', ')}</span>
-            <code>{shortMint(example.mint)}</code>
-          </button>
-        );
-      })}
-    </div>
   );
   const log = activity.status === 'ok' && (
     <ActivityView rows={activity.data.rows} />
@@ -427,9 +459,9 @@ export function App(props: AppProps) {
       <header class="topbar">
         <div class="bar">
           <h1>
-            <a href="/">
+            <a href="/" aria-label="Launchmirror">
               <Logo />
-              Launchmirror
+              <span class="brand-text">Launchmirror</span>
             </a>
           </h1>
           {!verifying && mint !== null && (
@@ -438,22 +470,17 @@ export function App(props: AppProps) {
               {found}
             </div>
           )}
-          {!verifying && mint !== null && (
-            <div class="try-row">
-              <span class="muted">Examples:</span>
-              {examples}
-            </div>
-          )}
-          {(verifying || mint === null) && (
-            <nav class="nav" aria-label="Pages">
-              <a href="/" aria-current={verifying ? undefined : 'page'}>
-                Home
-              </a>
-              <a href="/verify" aria-current={verifying ? 'page' : undefined}>
-                Verify an update
-              </a>
-            </nav>
-          )}
+          <nav class="nav" aria-label="Pages">
+            <a
+              href="/"
+              aria-current={verifying || mint !== null ? undefined : 'page'}
+            >
+              Home
+            </a>
+            <a href="/verify" aria-current={verifying ? 'page' : undefined}>
+              Verify<span class="nav-more"> an update</span>
+            </a>
+          </nav>
         </div>
       </header>
       <main class={mint !== null && !verifying ? 'token-main' : undefined}>

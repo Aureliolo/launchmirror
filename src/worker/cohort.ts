@@ -2,6 +2,7 @@ import { poolPage, type Figure, type Source } from '../shared/evidence';
 import { dexName } from '../shared/format';
 import {
   MIN_ACTIVE_PEERS,
+  MIN_RANKED_PEERS,
   MIN_LIVE_VOLUME_USD,
   isLivePeer,
   medianOf,
@@ -63,6 +64,8 @@ export interface CohortResult {
   /** The peers' values behind each rank, so the page can rank its own snapshot of our value. */
   readonly peerValues: Readonly<Record<string, readonly number[]>>;
   readonly status: 'ranked' | 'too_small';
+  /** Fewer comparable peers than a rank is worth stating on, even after widening. The page says so and the draft leaves the ranks out. */
+  readonly thin: boolean;
 }
 
 export interface PoolMetrics {
@@ -174,9 +177,6 @@ const biggerPool = (a: PoolMetrics, b: PoolMetrics): boolean =>
   (a.values.volume24h ?? -1) !== (b.values.volume24h ?? -1)
     ? (a.values.volume24h ?? -1) > (b.values.volume24h ?? -1)
     : (a.liquidity ?? -1) > (b.liquidity ?? -1);
-
-/** Fewest live peers a rank should rest on before the window is widened to find more. */
-const COMFORTABLE_PEERS = 5;
 
 export interface PeerSet {
   readonly own: PoolMetrics;
@@ -319,9 +319,9 @@ const liveCount = (set: PeerSet): number =>
 
 /**
  * Reads the peer window, and when no window was asked for and fewer than
- * COMFORTABLE_PEERS traded, the next wider one too, keeping it only when it was
- * read in full and holds more live peers. At most one extra read of pages that
- * the cache keeps.
+ * MIN_RANKED_PEERS traded, each wider one too, up the ladder. A wider read is
+ * kept only when it was read in full and holds more live peers, and a
+ * truncated one ends the climb. Pages the cache keeps cost nothing again.
  */
 export async function readPeerSet(
   env: CohortEnv,
@@ -332,15 +332,17 @@ export async function readPeerSet(
 ): Promise<PeerSet> {
   const first = await readWindow(env, poolAddress, fetchFn, clock, askedHalf);
   if (askedHalf !== undefined || first.truncated) return first;
-  if (liveCount(first) >= COMFORTABLE_PEERS) return first;
-  const next = WIDER_HALF_WINDOWS.find(
+  let best = first;
+  for (const next of WIDER_HALF_WINDOWS.filter(
     (minutes) => minutes > first.halfMinutes,
-  );
-  if (next === undefined) return first;
-  const wider = await readWindow(env, poolAddress, fetchFn, clock, next);
-  return !wider.truncated && liveCount(wider) > liveCount(first)
-    ? { ...wider, widenedFrom: first.halfMinutes }
-    : first;
+  )) {
+    if (liveCount(best) >= MIN_RANKED_PEERS) break;
+    const wider = await readWindow(env, poolAddress, fetchFn, clock, next);
+    if (wider.truncated) break;
+    if (liveCount(wider) > liveCount(best))
+      best = { ...wider, widenedFrom: first.halfMinutes };
+  }
+  return best;
 }
 
 export async function buildCohort(
@@ -443,6 +445,7 @@ export async function buildCohort(
     owns,
     peerValues,
     status: ranks.length > 0 ? 'ranked' : 'too_small',
+    thin: peerList.length < MIN_RANKED_PEERS,
   };
 }
 

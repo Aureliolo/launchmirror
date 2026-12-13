@@ -178,6 +178,25 @@ export function logPercentAxis(low: number, high: number): PercentAxis {
   return { lo, hi, ticks };
 }
 
+/** The ticks that stay at least minGap apart once placed, zero first, then the rest from the outside in. */
+export function spacedTicks(
+  ticks: readonly number[],
+  place: (tick: number) => number,
+  minGap: number,
+): number[] {
+  const order = [...ticks].sort(
+    (a, b) =>
+      Number(b === 0) - Number(a === 0) ||
+      Number(b === ticks[0] || b === ticks.at(-1)) -
+        Number(a === ticks[0] || a === ticks.at(-1)),
+  );
+  const kept: number[] = [];
+  for (const tick of order)
+    if (kept.every((k) => Math.abs(place(k) - place(tick)) >= minGap))
+      kept.push(tick);
+  return ticks.filter((tick) => kept.includes(tick));
+}
+
 /** Each close as a percent move from the first close, so pools of any price share one axis. */
 export function percentSeries(
   points: readonly (readonly [number, number])[],
@@ -297,7 +316,7 @@ const overlaps = (a: LabelBox, b: LabelBox): boolean =>
 /**
  * Puts each label beside its dot in the first of several spots that is clear
  * of the dots, the obstacles, the labels already placed and the plot edge.
- * One that fits nowhere keeps the first spot.
+ * One that fits nowhere takes the spot that overlaps least.
  */
 export function placeLabels(
   labels: readonly Label[],
@@ -317,6 +336,16 @@ export function placeLabels(
       { x: label.x - gap, y: label.y + gap + height - 2, anchor: 'end' },
       { x: label.x, y: label.y - gap - 2, anchor: 'middle' },
       { x: label.x, y: label.y + gap + height, anchor: 'middle' },
+      ...[2, 3].flatMap((ring): PlacedLabel[] => [
+        { x: label.x + gap, y: label.y - gap - ring * height, anchor: 'start' },
+        { x: label.x - gap, y: label.y - gap - ring * height, anchor: 'end' },
+        {
+          x: label.x + gap,
+          y: label.y + gap + ring * height,
+          anchor: 'start',
+        },
+        { x: label.x - gap, y: label.y + gap + ring * height, anchor: 'end' },
+      ]),
     ];
     const boxOf = (spot: PlacedLabel): LabelBox => ({
       x:
@@ -341,7 +370,31 @@ export function placeLabels(
         )
       );
     };
-    const chosen = spots.find(clear) ?? spots[0];
+    const crowd = (spot: PlacedLabel): number => {
+      const box = boxOf(spot);
+      return [...dots, ...obstacles, ...placed].reduce(
+        (sum, other) =>
+          sum +
+          Math.max(
+            0,
+            Math.min(box.x + box.w, other.x + other.w) -
+              Math.max(box.x, other.x),
+          ) *
+            Math.max(
+              0,
+              Math.min(box.y + box.h, other.y + other.h) -
+                Math.max(box.y, other.y),
+            ),
+        0,
+      );
+    };
+    const chosen =
+      spots.find(clear) ??
+      spots.reduce<PlacedLabel | undefined>(
+        (best, spot) =>
+          best === undefined || crowd(spot) < crowd(best) ? spot : best,
+        undefined,
+      );
     if (chosen === undefined) throw new Error('no label spot');
     placed.push(boxOf(chosen));
     return chosen;

@@ -90,6 +90,7 @@ function TradesPanel(props: { readonly remote: Remote<TradeList> }) {
                   ? 'table-scroll more'
                   : 'table-scroll'
               }
+              data-scroll-list
             >
               <table class="data stack">
                 <thead>
@@ -203,7 +204,7 @@ function Trend({ trend }: { readonly trend: HolderTrend }) {
         <polyline points={path} />
       </svg>
       <p class="muted">
-        Holders over {days} days: {first.toLocaleString('en-US')} to{' '}
+        Daily holder count over {days} days: {first.toLocaleString('en-US')} to{' '}
         <strong>{last.toLocaleString('en-US')}</strong>
         <SourcesMark
           ariaLabel="Source of the holder history"
@@ -219,6 +220,13 @@ function HoldersPanel(props: {
   readonly trend: Remote<HolderTrend | null>;
 }) {
   const { list, trend } = props;
+  const firstTen = list?.rows.slice(0, 10) ?? [];
+  const withoutPools = firstTen.some((row) => row.label !== null)
+    ? firstTen.reduce(
+        (sum, row) => sum + (row.label === null ? row.sharePct : 0),
+        0,
+      )
+    : null;
   return (
     <>
       <Async remote={trend} what="the holder history">
@@ -226,7 +234,7 @@ function HoldersPanel(props: {
       </Async>
       {list ? (
         <>
-          <div class="table-scroll">
+          <div class="table-scroll" data-scroll-list>
             <table class="data stack">
               <thead>
                 <tr>
@@ -275,6 +283,9 @@ function HoldersPanel(props: {
           <p class="muted caption source-row">
             <span>
               Top holders of the token. Tagged wallets are pools or vaults.
+              {withoutPools === null
+                ? ''
+                : ` Without them the first ten rows hold ${withoutPools.toFixed(1)}%, the top 10 holder share.`}
             </span>
             <SourcesMark
               line
@@ -398,7 +409,7 @@ function SafetyFigure({ figure }: { readonly figure: Figure }) {
       >
         {figure.id === 'gt_score'
           ? 'GeckoTerminal trust score'
-          : 'Top 10 holder share'}
+          : 'Top 10 holder share, without pool wallets'}
       </dt>
       <dd>
         {figure.id === 'gt_score' ? (
@@ -531,8 +542,12 @@ const ICON_PATHS: Readonly<Record<string, string>> = {
 export function SocialLinks({ links }: { readonly links: Links | undefined }) {
   if (links === undefined) return null;
   const items = [
-    ...links.websites.map((url) => ['web', host(url), url] as const),
-    ...(links.twitter === null ? [] : [['x', 'X', links.twitter] as const]),
+    ...links.websites.map(
+      (url) => ['web', `Website ${host(url)}`, url] as const,
+    ),
+    ...(links.twitter === null
+      ? []
+      : [['x', 'X (Twitter)', links.twitter] as const]),
     ...(links.telegram === null
       ? []
       : [['telegram', 'Telegram', links.telegram] as const]),

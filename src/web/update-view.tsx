@@ -17,8 +17,9 @@ import {
 } from '../shared/verify';
 import { Async, message, useRemote, type Remote } from './ui';
 import { Segments } from './views';
+import { initial } from './launches-view';
 import { buildUpdate } from './update-draft';
-import { SIGNER } from './verify-view';
+import { HowAnyoneChecks, SIGNER } from './verify-view';
 
 const URL_IN_NOTE = /(https:\/\/\S+)/;
 
@@ -34,17 +35,32 @@ const linked = (note: string) =>
     ),
   );
 
-function UpdateText({ rendered }: { readonly rendered: RenderedDraft }) {
+function UpdateText({
+  rendered,
+  name,
+}: {
+  readonly rendered: RenderedDraft;
+  readonly name: string;
+}) {
   return (
-    <article class="update">
-      <h2 id="update-h">{rendered.title}</h2>
-      {rendered.lines.map((line, index) => (
-        <p key={`${String(index)}${line}`}>{line}</p>
-      ))}
+    <article class="update post-card">
+      <div class="post-head">
+        <span class="logo" aria-hidden="true">
+          {initial(name)}
+        </span>
+        <strong>{name}</strong>
+        <span class="muted">Community update</span>
+      </div>
+      <div class="post-body" data-scroll-list>
+        <h2 id="update-h">{rendered.title}</h2>
+        {rendered.lines.map((line, index) => (
+          <p key={`${String(index)}${line}`}>{line}</p>
+        ))}
+      </div>
       <details class="sources">
         <summary>Sources</summary>
         <p class="muted">{rendered.summary}</p>
-        <ul class="footnotes" aria-label="Sources">
+        <ul class="footnotes" aria-label="Sources" data-scroll-list>
           {rendered.footnotes.map((note) => (
             <li key={note}>{linked(note)}</li>
           ))}
@@ -134,50 +150,48 @@ export function UpdateView(props: {
 
   const docCol = (
     <div class="doc-col">
-      <UpdateText rendered={shown} />
+      <UpdateText
+        rendered={shown}
+        name={mirror.name ?? mirror.symbol ?? 'Our token'}
+      />
       {rewrite === null && busy && (
         <p class="muted" role="status">
-          Writing an AI version beside it...
+          Writing an AI rewrite...
         </p>
       )}
       <div class="ai-row">
         <p class="muted version" role="status">
-          {aiVersion === null ? (
-            'Showing the draft as written.'
-          ) : useAi ? (
-            <>
-              Showing the <strong>AI version</strong>. Reworded by{' '}
-              {aiVersion.by}. Every number checked against CoinGecko.
-            </>
-          ) : (
-            <>
-              Showing the <strong>original draft</strong>. AI rewrite available,
-              by {aiVersion.by}.
-            </>
-          )}
+          {aiVersion === null
+            ? 'Showing the draft as written.'
+            : useAi
+              ? 'Showing the AI rewrite. Every number is checked against CoinGecko.'
+              : 'An AI rewrite is ready. Your numbers stay as they are.'}
         </p>
-        {aiVersion !== null && (
-          <button
-            type="button"
-            class="secondary"
-            onClick={() => {
-              setUseAi(!useAi);
-            }}
-          >
-            {useAi ? 'Use the original draft' : 'Use the AI version'}
-          </button>
-        )}
         <button
           type="button"
           class="secondary"
+          disabled={aiVersion === null}
+          title={aiVersion?.by}
+          onClick={() => {
+            setUseAi(!useAi);
+          }}
+        >
+          {useAi ? 'Use the original' : 'Rewrite'}
+        </button>
+      </div>
+      <p class="muted small own-key">
+        <button
+          type="button"
+          class="link"
           aria-expanded={keyOpen}
           onClick={() => {
             setKeyOpen(!keyOpen);
           }}
         >
           Use your own AI key
-        </button>
-      </div>
+        </button>{' '}
+        to write the rewrite with your own Anthropic or OpenAI account.
+      </p>
       {rewrite?.source === 'template' && rewrite.reason !== '' && (
         <div class="notice" role="status">
           <p>
@@ -249,7 +263,7 @@ export function UpdateView(props: {
             );
           }}
         >
-          {busy ? 'Rewording...' : 'Reword'}
+          {busy ? 'Rewriting...' : 'Rewrite with my key'}
         </button>
       </div>
       <p class="muted">
@@ -279,21 +293,7 @@ export function UpdateView(props: {
           {docCol}
           {signView}
           <aside class="verify-note">
-            <h3>How anyone checks it</h3>
-            <ol>
-              <li>The signer posts the exact text from the draft.</li>
-              <li>
-                The wallet signs a memo holding the token and a hash of that
-                text.
-              </li>
-              <li>
-                The verify page recomputes the hash and checks the signer is the
-                token's authority.
-              </li>
-            </ol>
-            <p class="muted small">
-              Change one character and the hash differs, so the page says No.
-            </p>
+            <HowAnyoneChecks />
           </aside>
         </div>
         {keyOpen && byo}

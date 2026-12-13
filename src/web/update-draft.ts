@@ -33,7 +33,7 @@ export function buildUpdate(
 ) {
   const cohort = peers && ownFromMirror(peers, mirror.figures);
   const ledger = new EvidenceLedger();
-  const ranks = cohort?.ranks ?? [];
+  const ranks = cohort?.thin === true ? [] : (cohort?.ranks ?? []);
   for (const f of [
     ...mirror.figures,
     ...(cohort ? [cohort.peers] : []),

@@ -12,6 +12,7 @@
     "dev": "wrangler dev",
     "dev:mock": "vite build && wrangler dev -c dev/wrangler.mock.jsonc",
     "deploy": "npm run build && wrangler deploy",
+    "smoke:fit": "vite build && tsx scripts/fit-smoke.ts",
     "record-fixtures": "tsx scripts/record-fixtures.ts"
   },
   "dependencies": {
@@ -32,6 +33,7 @@
     "@types/node": "^26.6.12",
     "eslint": "^10.16.0",
     "happy-dom": "^21.0.4",
+    "playwright": "^1.66.0",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

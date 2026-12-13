@@ -151,6 +151,8 @@ export interface CohortResult {
   readonly owns?: Readonly<Record<string, Figure>>;
   readonly peerValues?: Readonly<Record<string, readonly number[]>>;
   readonly status: 'ranked' | 'too_small';
+  /** Too few comparable peers to state a rank, even after widening. */
+  readonly thin?: boolean;
 }
 
 export interface SeededPoint {

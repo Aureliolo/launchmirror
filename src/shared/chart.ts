@@ -89,7 +89,7 @@ export function scaleSeries(series: Series, factor: number): Series {
   };
 }
 
-/** An axis that hugs the data, with round tick values inside it. */
+/** An axis that hugs the data, with round tick values inside it and one at or below the lowest value. */
 export function fitAxis(low: number, high: number) {
   const span = high - low || Math.abs(high) * 0.1 || 1;
   const floor = low - span * AXIS_PAD;
@@ -98,7 +98,7 @@ export function fitAxis(low: number, high: number) {
   const magnitude = 10 ** Math.floor(Math.log10((top - bottom) / MAX_TICKS));
   const ticksAt = (step: number) => {
     const ticks: number[] = [];
-    for (let k = Math.ceil(bottom / step); k * step <= top; k += 1)
+    for (let k = Math.floor(low / step + 1e-9); k * step <= top; k += 1)
       ticks.push(Number((k * step).toPrecision(12)));
     return ticks;
   };
@@ -108,10 +108,18 @@ export function fitAxis(low: number, high: number) {
   for (const scale of [magnitude, magnitude * 10]) {
     for (const factor of STEP_FACTORS) {
       const ticks = ticksAt(factor * scale);
-      if (ticks.length <= MAX_TICKS) return { bottom, top, ticks: kept(ticks) };
+      if (ticks.length <= MAX_TICKS) {
+        const shown = kept(ticks);
+        return {
+          bottom: Math.min(bottom, shown[0] ?? bottom),
+          top,
+          ticks: shown,
+        };
+      }
     }
   }
-  return { bottom, top, ticks: kept(ticksAt((top - bottom) / 2)) };
+  const halves = kept(ticksAt((top - bottom) / 2));
+  return { bottom: Math.min(bottom, halves[0] ?? bottom), top, ticks: halves };
 }
 
 /** Subscript prices such as $0.0₅9 and $0.0₅85 get trailing zeros, so every tick has the same digits. */
