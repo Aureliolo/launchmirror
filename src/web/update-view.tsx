@@ -51,7 +51,7 @@ function UpdateText({
         <strong>{name}</strong>
         <span class="muted">Community update</span>
       </div>
-      <div class="post-body" data-scroll-list>
+      <div class="post-body">
         <h2 id="update-h">{rendered.title}</h2>
         {rendered.lines.map((line, index) => (
           <p key={`${String(index)}${line}`}>{line}</p>

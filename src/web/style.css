@@ -4450,3 +4450,106 @@ a.plain:focus-visible {
     display: none;
   }
 }
+
+/* Phone: only the growing lists scroll inside a card, so these panels are made to fit */
+@media (max-width: 40rem) {
+  .cmp-scroll,
+  .watch .chart-scroll,
+  .trading-card .table-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+  .cmp-table .col-name .muted {
+    display: none;
+  }
+  .cmp-pick {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 0.4rem;
+  }
+  .cmp-pick select {
+    flex: 1;
+    min-width: 0;
+  }
+  .cmp-table th,
+  .cmp-table td {
+    padding-block: 0.2rem;
+  }
+  .cmp-table .track {
+    margin: 0.15rem 0;
+  }
+  .holders-card .pressure,
+  .holders-card .meter,
+  .holders-card .pressure .num {
+    min-width: 0;
+  }
+  #view-side > .card > p.muted:not(.source-row) {
+    display: none;
+  }
+  .cmp-table tbody th {
+    width: 5rem;
+    font-size: 0.78rem;
+  }
+  .cmp-table td .rank {
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+  .cmp-table .lead-tag {
+    font-size: 0.68rem;
+  }
+  .activity-table.stack tbody tr {
+    gap: 0.1rem 0.5rem;
+    padding: 0.3rem 0;
+  }
+  .activity-table.stack td[data-label]::before {
+    display: inline;
+    margin-right: 0.3rem;
+    font-size: 0.6rem;
+  }
+  .update {
+    padding: 0.6rem 0.8rem;
+  }
+  .update .post-head .muted {
+    display: none;
+  }
+  .update .post-body h2 {
+    font-size: 1.05rem;
+  }
+  .update .post-body p {
+    margin: 0.4rem 0;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+  .update > .post-body {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+  .update .footnotes,
+  .doc-col .footnotes {
+    max-height: none;
+    overflow: visible;
+  }
+  .update {
+    position: relative;
+  }
+  .update .sources[open] {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    background: var(--bg, canvas);
+    border-radius: inherit;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .update .sources[open]::details-content {
+    display: contents;
+  }
+  .update .sources[open] .footnotes {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}

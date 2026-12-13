@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync('src/web/style.css', 'utf8');
 
+const LISTS = [
+  'activity-view.tsx <ul class="activity" after activity-h',
+  'details-view.tsx <div class="table-scroll" after the holder history',
+  "details-view.tsx <div class={ trades.length > TRADES_VISIBLE ? 'table-scroll more' : 'table-scroll' } after recent trades",
+  'launches-view.tsx <ul class="launch-list" after launches-h',
+  'trading-view.tsx <div class="table-scroll" after pools-h',
+  'update-view.tsx <ul class="footnotes" aria-label="Sources" after update-h',
+  'watch-view.tsx <ol class="history" after holders-fill',
+];
+
 describe('fit layout rules', () => {
   it('treats a 900 px tall window as compact', () => {
     expect(css).not.toContain('max-height: 800px');
@@ -10,7 +20,9 @@ describe('fit layout rules', () => {
   });
 
   it('fits the page to the screen on a phone and fades the tab strip', () => {
-    const phone = css.slice(css.lastIndexOf('@media (max-width: 40rem)'));
+    const phone = css.slice(
+      css.lastIndexOf('@media (max-width: 40rem) {\n  #app {'),
+    );
     expect(phone).toMatch(/#app\s*\{[^}]*height: 100dvh/);
     expect(phone).toMatch(/\.seg-tabs\s*\{[^}]*--fade/);
     expect(phone).toMatch(/\.footer-more\s*\{\s*display: none/);
@@ -55,14 +67,54 @@ describe('fit layout rules', () => {
     expect(smoke).not.toContain("closest('[data-scroll-list]')");
   });
 
-  it('marks only the scrolling list itself, never a whole card', () => {
+  it('marks only the growing lists as scrolling, each on its own element', () => {
     const dir = 'src/web';
+    const found: string[] = [];
     for (const name of readdirSync(dir).filter((f) => f.endsWith('.tsx'))) {
       const source = readFileSync(`${dir}/${name}`, 'utf8');
-      expect(source, name).not.toMatch(
-        /<(section|article|details)\b[^>]*data-scroll-list/,
-      );
+      for (const match of source.matchAll(/data-scroll-list/g)) {
+        const before = source.slice(0, match.index);
+        const tag = before.slice(before.lastIndexOf('<')) + 'data-scroll-list';
+        const where = [...before.matchAll(/(?:id|what)="([^"]+)"/g)].at(
+          -1,
+        )?.[1];
+        found.push(
+          `${name} ${tag.replace(/\s+/g, ' ').replace(/ data-scroll-list$/, '')} after ${where ?? 'nothing'}`,
+        );
+      }
     }
+    expect(found.sort()).toEqual(LISTS);
+  });
+
+  it('lets the compare, chart, trading and post panels grow on a phone', () => {
+    const phone = css.slice(
+      css.lastIndexOf('/* Phone: only the growing lists'),
+    );
+    expect(phone).toMatch(
+      /\.cmp-scroll,\s*\.watch \.chart-scroll,\s*\.trading-card \.table-scroll\s*\{\s*max-height: none;\s*overflow: visible;/,
+    );
+    expect(phone).toMatch(/\.update > \.post-body\s*\{[^}]*overflow: visible/);
+    expect(phone).toMatch(/\.update \.footnotes[^{]*\{[^}]*overflow: visible/);
+  });
+
+  it('keeps the open sources inside the post card on a phone', () => {
+    const smoke = readFileSync('scripts/fit-smoke.ts', 'utf8');
+    expect(smoke).toContain('details.sources');
+    expect(css).toMatch(
+      /\.update \.sources\[open\]\s*\{[^}]*position: absolute/,
+    );
+    expect(smoke).toMatch(
+      /const strip = e\.matches\('nav\.side-nav, \.seg-tabs'\)/,
+    );
+    expect(smoke).not.toMatch(
+      /closest\('[^']*seg-tabs|\|\| e\.matches\('nav\.side-nav/,
+    );
+  });
+
+  it('checks sideways cuts on a phone too', () => {
+    const smoke = readFileSync('scripts/fit-smoke.ts', 'utf8');
+    expect(smoke).not.toMatch(/if \(!phone\)[^\n]*hidden sideways/);
+    expect(smoke).toMatch(/for \(const e of m\.wide\)/);
   });
 
   it('checks sideways cuts inside lists too', () => {

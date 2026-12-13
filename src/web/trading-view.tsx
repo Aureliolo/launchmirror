@@ -79,7 +79,7 @@ export function TradingCard({
         The main pool by window. Buys and sells count trades, buyers and sellers
         count wallets.
       </p>
-      <div class="table-scroll" data-scroll-list>
+      <div class="table-scroll">
         <table class="data stack activity-table">
           <thead>
             <tr>
@@ -123,7 +123,7 @@ export function TradingCard({
               .map((row) => (
                 <tr key={row.window}>
                   <th scope="row">{row.window}</th>
-                  <td class="n" data-label="Price change">
+                  <td class="n" data-label="Change">
                     {row.changePct === null ? (
                       DASH
                     ) : (

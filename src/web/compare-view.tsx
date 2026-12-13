@@ -141,7 +141,7 @@ function Table(props: {
       .filter((p) => p.address !== pool.address && (p.ours || isLivePeer(p)))
       .flatMap((p) => p[metric] ?? []);
   return (
-    <div class="cmp-scroll" data-scroll-list>
+    <div class="cmp-scroll">
       {columns.length > 2 && (
         <label class="cmp-pick">
           Compare ours with

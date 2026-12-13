@@ -45,7 +45,8 @@ const MEASURE = `(() => {
     if (!shown(e) || e.closest('svg') || e.clientHeight <= 2 || e.tagName === 'TEXTAREA') continue;
     const style = getComputedStyle(e);
     const list = e.matches('[data-scroll-list]');
-    if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll|hidden|clip/.test(style.overflowX) && style.textOverflow !== 'ellipsis')
+    const strip = e.matches('nav.side-nav, .seg-tabs');
+    if (!strip && e.scrollWidth > e.clientWidth + 2 && /auto|scroll|hidden|clip/.test(style.overflowX) && style.textOverflow !== 'ellipsis')
       wide.push({ name: name(e), scroll: e.scrollWidth, client: e.clientWidth, list });
     if (e.scrollHeight <= e.clientHeight + 2) continue;
     const overflow = style.overflowY;
@@ -75,7 +76,7 @@ interface Measured {
 const show = (e: Entry) =>
   `${e.name} ${String(e.scroll)} in ${String(e.client)}`;
 
-function problems(m: Measured, phone: boolean): string[] {
+function problems(m: Measured): string[] {
   const found: string[] = [];
   if (m.docH > m.innerH + 1)
     found.push(`page is ${String(m.docH)} px in ${String(m.innerH)}`);
@@ -84,7 +85,7 @@ function problems(m: Measured, phone: boolean): string[] {
   for (const e of m.scrollers) {
     if (!e.list) found.push(`scrolls inside: ${show(e)}`);
   }
-  if (!phone) for (const e of m.wide) found.push(`hidden sideways: ${show(e)}`);
+  for (const e of m.wide) found.push(`hidden sideways: ${show(e)}`);
   for (const e of m.cut) if (!e.list) found.push(`cut off: ${show(e)}`);
   return found;
 }
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
           : null;
         const count = segments === null ? 0 : await segments.count();
         const pass = async (tag: string) => {
-          const found = problems(await measure(page), phone);
+          const found = problems(await measure(page));
           if (SHOTS !== undefined)
             await page.screenshot({
               path: `${SHOTS}/${tag}-${String(width)}x${String(height)}.png`,
@@ -164,10 +165,20 @@ async function main(): Promise<void> {
               `${tag} at ${String(width)}x${String(height)}: ${problem}`,
             );
         };
-        if (count === 0) await pass(label);
+        const withSources = async (tag: string) => {
+          await pass(tag);
+          const summary = page.locator(
+            'main details.sources:visible > summary',
+          );
+          if (!phone || (await summary.count()) === 0) return;
+          await summary.first().click();
+          await pass(`${tag}-sources`);
+          await summary.first().click();
+        };
+        if (count === 0) await withSources(label);
         for (let i = 0; i < count; i++) {
           await segments?.nth(i).click();
-          await pass(`${label}-seg${String(i + 1)}`);
+          await withSources(`${label}-seg${String(i + 1)}`);
         }
       };
       for (const [token, mint] of Object.entries(TOKENS))

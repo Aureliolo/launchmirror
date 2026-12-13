@@ -870,12 +870,16 @@ function HolderHistory({
   const [hover, setHover] = useState<number | null>(null);
   const [width, setWidth] = useState(CHART.w);
   const phone = useMedia(PHONE);
+  const [pick, setPick] = useState<SeriesKey | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const known = rows.flatMap((row) => ('missing' in row ? [] : [row]));
   const present = SERIES.filter(({ key }) =>
     known.some((point) => point[key] !== undefined),
   ).map(({ key }) => key);
-  const shown = present.filter((key) => !hidden.includes(key));
+  const picked = present.find((key) => key === pick) ?? present[0];
+  const shown = phone
+    ? present.filter((key) => key === picked)
+    : present.filter((key) => !hidden.includes(key));
   const drawable = present.some(
     (key) => known.filter((point) => point[key] !== undefined).length > 1,
   );
@@ -910,14 +914,16 @@ function HolderHistory({
         known={known}
         shown={shown}
         onToggle={(key) => {
-          setHidden((now) =>
-            now.includes(key) ? now.filter((k) => k !== key) : [...now, key],
-          );
+          if (phone) setPick(key);
+          else
+            setHidden((now) =>
+              now.includes(key) ? now.filter((k) => k !== key) : [...now, key],
+            );
         }}
       />
       {drawable ? (
         <>
-          <div class="chart-scroll" data-scroll-list ref={box}>
+          <div class="chart-scroll" ref={box}>
             <div
               class="chart-row"
               style={{ gridTemplateColumns: `repeat(${String(columns)}, 1fr)` }}
