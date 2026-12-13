@@ -51,6 +51,38 @@ describe('the mock worker', () => {
     expect(JSON.stringify(cohort)).not.toMatch(/Meteora/);
   });
 
+  it('ranks Heartbeat against a field as full as the live one', async () => {
+    const response = await mock.fetch(
+      new Request(
+        'https://mock.invalid/api/cohort?pool=12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2',
+      ),
+      { CG_API_KEY: 'k', WATCH: kv() },
+    );
+    const cohort = await response.json<{
+      thin?: boolean;
+      ranks: { outOf: number }[];
+    }>();
+    expect(cohort.thin).not.toBe(true);
+    expect(cohort.ranks[0]?.outOf).toBeGreaterThanOrEqual(20);
+  });
+
+  it('watches TwoStrangers with seeded days and several daily snapshots', async () => {
+    const response = await mock.fetch(
+      new Request(
+        'https://mock.invalid/api/watch?mint=7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump',
+      ),
+      { CG_API_KEY: 'k', WATCH: kv() },
+    );
+    const watch = await response.json<{
+      seeded: { day: string }[];
+      snapshots: { day: string }[];
+    }>();
+    expect(watch.seeded).toHaveLength(3);
+    expect(watch.snapshots.length).toBeGreaterThanOrEqual(4);
+    const first = watch.snapshots[0]?.day ?? '';
+    expect(watch.seeded.every((point) => point.day < first)).toBe(true);
+  });
+
   it('answers the Trades tab of the DBC token with an empty list', async () => {
     const response = await mock.fetch(
       new Request(

@@ -5,17 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Segments, ViewNav } from '../../src/web/views';
 
 describe('the view strip', () => {
-  it('scrolls the active view to the middle when the strip overflows', async () => {
-    const sizes = { scrollWidth: 600, clientWidth: 300, offsetWidth: 80 };
-    for (const [key, value] of Object.entries(sizes))
-      Object.defineProperty(HTMLElement.prototype, key, {
-        configurable: true,
-        get: () => value,
-      });
-    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
-      configurable: true,
-      get: () => 400,
-    });
+  it('lists every available view as a link and marks the active one', async () => {
     const host = document.createElement('div');
     document.body.append(host);
     await act(() => {
@@ -29,7 +19,14 @@ describe('the view strip', () => {
         host,
       );
     });
-    expect(host.querySelector('nav')?.scrollLeft).toBe(400 - (300 - 80) / 2);
+    expect([...host.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'Overview',
+      'Trading',
+      'Pools',
+    ]);
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(
+      'Pools',
+    );
     render(null, host);
     host.remove();
   });

@@ -359,7 +359,7 @@ function AlertList(props: {
   return (
     <>
       <h3>Alerts</h3>
-      <ul class="alerts">
+      <ul class="alerts" data-scroll-list>
         {props.alerts.map((alert, index) => (
           <AlertCard
             key={`${alert.kind}${String(index)}`}

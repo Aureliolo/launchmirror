@@ -77,6 +77,15 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   top10_holder_share_pct: 'Top 10 holder share',
 };
 
+/** Short tab names, so the six metric tabs fit two rows on a phone. The row label keeps the full name. */
+const TAB_NAMES: Readonly<Record<string, string>> = {
+  volume24h: 'Volume',
+  fdv: 'FDV',
+  transactions24h: 'Trades',
+  uniqueTraders24h: 'Traders',
+  priceChange24h: 'Price',
+};
+
 /** The figures that lead the header. The market panel shows the rest. */
 const HEADLINE = ['price_usd', 'price_change_24h_pct'];
 
@@ -728,7 +737,7 @@ export function CohortView(props: {
           label="Metrics"
           items={cohort.ranks.map((rank) => ({
             id: rank.id,
-            name: rank.label,
+            name: TAB_NAMES[rank.id.split('.')[1] ?? ''] ?? rank.label,
           }))}
           active={shownRank}
           onSelect={setPicked}

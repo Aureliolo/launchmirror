@@ -30,16 +30,8 @@ export function ViewNav(props: {
   readonly onSelect: (id: ViewId) => void;
 }) {
   const { mint, active, available, onSelect } = props;
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const strip = nav.current;
-    const link = strip?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (strip && link && strip.scrollWidth > strip.clientWidth)
-      strip.scrollLeft =
-        link.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2;
-  }, [active]);
   return (
-    <nav class="side-nav" aria-label="Views" ref={nav}>
+    <nav class="side-nav" aria-label="Views">
       <ul>
         {VIEWS.filter((v) => available.includes(v.id)).map((v) => (
           <li key={v.id}>

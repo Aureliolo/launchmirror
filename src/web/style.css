@@ -3086,17 +3086,22 @@ a.plain:focus-visible {
     display: block;
   }
   .side-nav {
-    flex-direction: row;
-    align-items: center;
     margin: 0.75rem 0;
-    overflow-x: auto;
   }
   .side-nav ul {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.15rem;
     margin: 0;
-    padding: 0 0.4rem;
+    padding: 0;
     border-block: 0;
-    border-inline: 1px solid var(--line);
+  }
+  .side-link {
+    padding: 0.25rem 0.1rem;
+    font-size: 0.8rem;
+    line-height: 1.1;
+    text-align: center;
+    white-space: normal;
   }
   .pane {
     display: grid;
@@ -3679,14 +3684,47 @@ a.plain:focus-visible {
     flex-direction: column;
     min-height: 5rem;
   }
+  #view-watch .daily::details-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
   #view-watch .daily .history {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
   }
+  #view-watch .alerts {
+    flex: 0 1 auto;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  #view-watch .alerts:not(:empty) {
+    min-height: 9.25rem;
+  }
+}
+@media (min-width: 64.01rem) and (max-height: 760px) {
+  #view-watch .note {
+    display: none;
+  }
 }
 @media (min-width: 64.01rem) and (max-height: 900px) {
+  #view-watch .rules .meter {
+    display: none;
+  }
+  #view-watch .rules li {
+    gap: 0;
+    padding-block: 0.1rem;
+    line-height: 1.2;
+  }
+  #view-watch .rules .rule-now {
+    font-size: 0.75rem;
+  }
+  #view-watch > .card.watch {
+    padding-block: 0.6rem;
+  }
   #view-watch .agent-strip {
     flex-wrap: nowrap;
     gap: 0.5rem 1rem;
@@ -3721,7 +3759,8 @@ a.plain:focus-visible {
     margin-bottom: 0.4rem;
   }
   .rules li {
-    padding-block: 0.3rem;
+    padding-block: 0.15rem;
+    row-gap: 0.1rem;
   }
   .rules li .rule-now {
     font-size: 0.75rem;
@@ -3818,9 +3857,13 @@ a.plain:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 0.4rem 0;
   }
-  #view-ranking > .card > p.muted {
-    font-size: 0.8rem;
+  #view-ranking > .card > p {
+    font-size: 0.85rem;
     line-height: 1.35;
+  }
+  #view-ranking > .card > p.muted,
+  .strip-foot p {
+    font-size: 0.8rem;
   }
   .daily .history {
     max-height: 20rem;
@@ -3985,8 +4028,7 @@ a.plain:focus-visible {
 
 @media (max-width: 40rem) {
   .seg-tabs {
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
   }
   .seg-tabs button {
     flex: 1 0 auto;
@@ -4371,22 +4413,6 @@ a.plain:focus-visible {
   .phone-summary .token-tools {
     flex-basis: auto;
   }
-  .side-nav,
-  .seg-tabs {
-    --fade: var(--bg);
-    background:
-      linear-gradient(to right, var(--fade) 30%, transparent) left / 2rem 100%
-        no-repeat local,
-      linear-gradient(to left, var(--fade) 30%, transparent) right / 2rem 100%
-        no-repeat local,
-      linear-gradient(to right, var(--accent-line), transparent) left / 1rem
-        100% no-repeat scroll,
-      linear-gradient(to left, var(--accent-line), transparent) right / 1rem
-        100% no-repeat scroll;
-  }
-  .seg-tabs {
-    --fade: var(--panel);
-  }
   .phone-summary {
     gap: 0.35rem;
   }
@@ -4398,7 +4424,7 @@ a.plain:focus-visible {
     margin: 0;
   }
   .side-nav {
-    margin: 0.4rem 0;
+    margin: 0.25rem 0;
   }
   footer {
     flex: none;
@@ -4551,5 +4577,42 @@ a.plain:focus-visible {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+}
+
+/* Ranking: the rows give back height as the pane gets shorter, so more tick labels or text never push it past the screen */
+@media (min-width: 64.01rem) {
+  #view-ranking {
+    container-type: size;
+  }
+  #view-ranking .strip-box {
+    --tick-row: min(1.3rem, 2cqh);
+  }
+  #view-ranking .strip {
+    height: min(1.6rem, 2.7cqh);
+  }
+  #view-ranking .bars th,
+  #view-ranking .bars td {
+    padding-block: min(0.55rem, 0.43cqh);
+  }
+}
+@media (min-width: 64.01rem) and (max-height: 900px) {
+  #view-ranking .strip-box {
+    --tick-row: min(0.85rem, 1.8cqh);
+  }
+  #view-ranking .strip {
+    height: min(1.1rem, 2.33cqh);
+  }
+  #view-ranking .tick {
+    font-size: max(0.58rem, min(0.68rem, 1.44cqh));
+  }
+  #view-ranking .bars th,
+  #view-ranking .bars td {
+    padding-block: min(0.1rem, 0.43cqh);
+  }
+}
+@container (max-height: 40rem) {
+  #view-ranking thead .scale {
+    display: none;
   }
 }

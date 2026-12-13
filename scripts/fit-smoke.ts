@@ -45,8 +45,7 @@ const MEASURE = `(() => {
     if (!shown(e) || e.closest('svg') || e.clientHeight <= 2 || e.tagName === 'TEXTAREA') continue;
     const style = getComputedStyle(e);
     const list = e.matches('[data-scroll-list]');
-    const strip = e.matches('nav.side-nav, .seg-tabs');
-    if (!strip && e.scrollWidth > e.clientWidth + 2 && /auto|scroll|hidden|clip/.test(style.overflowX) && style.textOverflow !== 'ellipsis')
+    if (e.scrollWidth > e.clientWidth + 2 && /auto|scroll|hidden|clip/.test(style.overflowX) && style.textOverflow !== 'ellipsis')
       wide.push({ name: name(e), scroll: e.scrollWidth, client: e.clientWidth, list });
     if (e.scrollHeight <= e.clientHeight + 2) continue;
     const overflow = style.overflowY;

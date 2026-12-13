@@ -11,6 +11,7 @@ const LISTS = [
   'trading-view.tsx <div class="table-scroll" after pools-h',
   'update-view.tsx <ul class="footnotes" aria-label="Sources" after update-h',
   'watch-view.tsx <ol class="history" after holders-fill',
+  'watch-view.tsx <ul class="alerts" after nothing',
 ];
 
 describe('fit layout rules', () => {
@@ -19,12 +20,16 @@ describe('fit layout rules', () => {
     expect(css).toMatch(/max-height: 900px/);
   });
 
-  it('fits the page to the screen on a phone and fades the tab strip', () => {
+  it('fits the page to the screen on a phone and wraps the tabs instead of scrolling them', () => {
     const phone = css.slice(
       css.lastIndexOf('@media (max-width: 40rem) {\n  #app {'),
     );
     expect(phone).toMatch(/#app\s*\{[^}]*height: 100dvh/);
-    expect(phone).toMatch(/\.seg-tabs\s*\{[^}]*--fade/);
+    expect(css).toMatch(/\.seg-tabs\s*\{[^}]*flex-wrap: wrap/);
+    expect(css).toMatch(
+      /\.side-nav ul\s*\{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/,
+    );
+    expect(css).not.toMatch(/\.(side-nav|seg-tabs)\s*\{[^}]*overflow-x/);
     expect(phone).toMatch(/\.footer-more\s*\{\s*display: none/);
   });
 
@@ -103,12 +108,7 @@ describe('fit layout rules', () => {
     expect(css).toMatch(
       /\.update \.sources\[open\]\s*\{[^}]*position: absolute/,
     );
-    expect(smoke).toMatch(
-      /const strip = e\.matches\('nav\.side-nav, \.seg-tabs'\)/,
-    );
-    expect(smoke).not.toMatch(
-      /closest\('[^']*seg-tabs|\|\| e\.matches\('nav\.side-nav/,
-    );
+    expect(smoke).not.toMatch(/matches\('nav\.side-nav/);
   });
 
   it('checks sideways cuts on a phone too', () => {
@@ -125,6 +125,27 @@ describe('fit layout rules', () => {
   it('makes the smoke test fail on content hidden sideways', () => {
     expect(readFileSync('scripts/fit-smoke.ts', 'utf8')).toContain(
       'hidden sideways',
+    );
+  });
+
+  it('lets the watch card pass its height on to the daily list inside the details box', () => {
+    expect(css).toMatch(
+      /#view-watch \.daily::details-content\s*\{[^}]*display: flex;[^}]*min-height: 0/,
+    );
+    expect(css).toMatch(/#view-watch \.alerts\s*\{[^}]*overflow-y: auto/);
+  });
+
+  it('keeps one whole alert card visible in the watch list and drops the rule meters on a short screen', () => {
+    expect(css).toMatch(
+      /#view-watch \.alerts:not\(:empty\)\s*\{\s*min-height: 9\.25rem/,
+    );
+    expect(css).toMatch(/#view-watch \.rules \.meter\s*\{\s*display: none/);
+  });
+
+  it('sizes the ranking rows from the pane height, so extra tick rows or text never push it past the screen', () => {
+    expect(css).toMatch(/#view-ranking\s*\{\s*container-type: size/);
+    expect(css).toMatch(
+      /#view-ranking \.strip-box\s*\{\s*--tick-row: min\([^)]*cqh\)/,
     );
   });
 

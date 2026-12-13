@@ -67,6 +67,21 @@ const FIXTURES: Record<string, { data: unknown }> = {
   'search/pools': searchPools,
 };
 
+FIXTURES[`${TWO_STRANGERS_MINT}/holders_chart`] = {
+  ...heartbeatHolders,
+  data: {
+    ...heartbeatHolders.data,
+    data: {
+      ...heartbeatHolders.data.data,
+      attributes: {
+        token_holders_list: [2000, 2100, 2238].map((count, i) => [
+          `2026-12-0${String(i + 1)}T00:00:00.000Z`,
+          count,
+        ]),
+      },
+    },
+  },
+};
 for (const part of ['info', 'pools', 'top_holders'])
   FIXTURES[`${TWO_STRANGERS_MINT}/${part}`] = twoStrangers(
     FIXTURES[`2UtVPeBPYWgb8Z2A1CyAwK8J6NbJBFgoNe2oeTi8BWeY/${part}`] ?? {
@@ -208,8 +223,10 @@ const COHORTS: Record<
   },
   [HEARTBEAT_MAIN_POOL]: {
     pool: { data: { data: heartbeatMainPool } },
-    recording: rename(heartbeatMega, [['"meteora"', '"pumpswap"']]) as never,
-    synthetic: false,
+    recording: tradedRecording(
+      rename(heartbeatMega, [['"meteora"', '"pumpswap"']]) as never,
+    ),
+    synthetic: true,
   },
   '2CTdi27HQwdxvjrMGJfBb6ma8CJi68xuHHu6xGzuYBAj': {
     pool: dbcPool,
@@ -258,13 +275,39 @@ const stampAt = (source: Snapshot['sources']['info'], at: Date) => ({
   fetchedAt: at.toISOString(),
 });
 
+interface MockWatch {
+  readonly mint: string;
+  readonly created: string;
+  /** Daily runs after the seeded days, at most. */
+  readonly runs: number;
+  /** Seeded days to keep, newest ones, placed just before the first run. Null keeps the days since creation. */
+  readonly seededDays: number | null;
+}
+
+const MOCK_WATCHES: readonly MockWatch[] = [
+  {
+    mint: EXAMPLE_MINT,
+    created: heartbeatPool.data.data.attributes.pool_created_at,
+    runs: 10,
+    seededDays: null,
+  },
+  // Like the live TwoStrangers: three seeded days, then several daily runs.
+  {
+    mint: TWO_STRANGERS_MINT,
+    created: dbcPool.data.data.attributes.pool_created_at,
+    runs: 5,
+    seededDays: 3,
+  },
+];
+
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
 /** Snapshots from the pool's creation day to today, with a liquidity drop three days after it. */
-async function seedMockWatch(env: {
-  CG_API_KEY: string;
-  WATCH: KVNamespace;
-}): Promise<void> {
-  const mint = MOCK_MINTS[0];
-  if ((await env.WATCH.get('list')) !== null) return;
+async function seedMockWatch(
+  env: { CG_API_KEY: string; WATCH: KVNamespace },
+  watch: MockWatch,
+): Promise<void> {
+  const { mint } = watch;
   await handleWatch(
     new Request('https://mock.invalid/api/watch', {
       method: 'POST',
@@ -273,26 +316,31 @@ async function seedMockWatch(env: {
     env,
     fixtureFetch,
   );
-  const created = new Date(heartbeatPool.data.data.attributes.pool_created_at);
-  const seed = await env.WATCH.get<SeededPoint[]>(`seed:${mint}`, 'json');
-  if (seed !== null)
-    await env.WATCH.put(
-      `seed:${mint}`,
-      JSON.stringify(
-        seed.filter((point) => point.day >= created.toISOString().slice(0, 10)),
-      ),
-    );
+  const created = new Date(watch.created);
   const base = await fetchSnapshot(env, mint, fixtureFetch);
   const first = Date.UTC(
     created.getUTCFullYear(),
     created.getUTCMonth(),
     created.getUTCDate(),
   );
-  const days = Math.min(Math.floor((Date.now() - first) / DAY), 9);
+  const today = Math.floor(Date.now() / DAY) * DAY;
+  const days = Math.min(Math.floor((today - first) / DAY), watch.runs - 1);
+  const seed = await env.WATCH.get<SeededPoint[]>(`seed:${mint}`, 'json');
+  if (seed !== null)
+    await env.WATCH.put(
+      `seed:${mint}`,
+      JSON.stringify(
+        watch.seededDays === null
+          ? seed.filter((point) => point.day >= isoDay(first))
+          : seed.slice(-watch.seededDays).map((point, i, kept) => ({
+              ...point,
+              day: isoDay(today - (days + kept.length - i) * DAY),
+            })),
+      ),
+    );
   let previous: Snapshot | null = null;
   for (let i = 0; i <= days; i += 1) {
-    const midnight =
-      first + (Math.floor((Date.now() - first) / DAY) - days + i) * DAY;
+    const midnight = today - (days - i) * DAY;
     const at = new Date(
       i === 0 && midnight === first
         ? created.getTime() + 35 * 60_000
@@ -320,6 +368,14 @@ async function seedMockWatch(env: {
       await env.WATCH.put(`alerts:${mint}:${day}`, JSON.stringify(alerts));
     previous = snapshot;
   }
+}
+
+async function seedMockWatches(env: {
+  CG_API_KEY: string;
+  WATCH: KVNamespace;
+}): Promise<void> {
+  if ((await env.WATCH.get('list')) !== null) return;
+  for (const watch of MOCK_WATCHES) await seedMockWatch(env, watch);
 }
 
 function mockActivity(): ActivityRow[] {
@@ -402,7 +458,7 @@ export default {
       );
     }
     if (pathname === '/api/watch' && request.method === 'GET')
-      await seedMockWatch(env);
+      await seedMockWatches(env);
     return (
       (await handleWatch(request, env, fixtureFetch)) ??
       Response.json({ error: 'not found' }, { status: 404 })
